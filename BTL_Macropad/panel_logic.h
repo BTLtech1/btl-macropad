@@ -1,0 +1,218 @@
+// BTL Dial Panel - pure logic (no Arduino calls), so it can be unit-tested on a PC.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+
+namespace panel {
+
+// ---------- Quadrature decoding ----------
+// state = (A << 1) | B. With INPUT_PULLUP an EC11 (20 detents / 20 pulses)
+// rests at state 3 (both high) between clicks and runs one full gray-code
+// cycle per click.
+inline int8_t quadStep(uint8_t prev, uint8_t next) {
+  // index = prev*4 + next ; +1 = clockwise, -1 = counter-clockwise, 0 = none/invalid
+  static const int8_t table[16] = {
+     0, +1, -1,  0,
+    -1,  0,  0, +1,
+    +1,  0,  0, -1,
+     0, -1, +1,  0 };
+  return table[((prev & 3) << 2) | (next & 3)];
+}
+
+// Turns raw transitions into whole clicks. Only emits when the encoder is back
+// at its rest state, so contact bounce mid-click can't produce extra steps.
+struct DetentCounter {
+  uint8_t state = 3;
+  int8_t acc = 0;
+  // returns +1, -1, or 0 (no completed click)
+  int8_t feed(uint8_t next) {
+    int8_t s = quadStep(state, next);
+    state = next & 3;
+    acc += s;
+    if (state == 3) {
+      int8_t out = 0;
+      if (acc >= 2) out = 1;
+      else if (acc <= -2) out = -1;
+      acc = 0;
+      return out;
+    }
+    if (acc > 8) acc = 8;
+    if (acc < -8) acc = -8;
+    return 0;
+  }
+};
+
+// ---------- Helpers ----------
+inline int clampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// Faster turning = bigger steps. msSinceLast = time since the previous click.
+inline int accelSteps(int clicks, uint32_t msSinceLast) {
+  int mult = 1;
+  if (msSinceLast < 40) mult = 4;
+  else if (msSinceLast < 100) mult = 2;
+  return clicks * mult;
+}
+
+// ---------- Minimal JSON reading (WLED /json/state) ----------
+// Finds "key": after position `from`; returns pointer to the value or nullptr.
+inline const char* findKey(const char* json, const char* key, const char* from = nullptr) {
+  if (!json || !key) return nullptr;
+  char pat[32];
+  snprintf(pat, sizeof(pat), "\"%s\":", key);
+  const char* p = strstr(from ? from : json, pat);
+  return p ? p + strlen(pat) : nullptr;
+}
+
+inline bool readInt(const char* json, const char* key, int& out, const char* from = nullptr) {
+  const char* v = findKey(json, key, from);
+  if (!v) return false;
+  while (*v == ' ') v++;
+  if ((*v < '0' || *v > '9') && *v != '-') return false;
+  out = atoi(v);
+  return true;
+}
+
+inline bool readBool(const char* json, const char* key, bool& out, const char* from = nullptr) {
+  const char* v = findKey(json, key, from);
+  if (!v) return false;
+  while (*v == ' ') v++;
+  if (strncmp(v, "true", 4) == 0) { out = true; return true; }
+  if (strncmp(v, "false", 5) == 0) { out = false; return true; }
+  return false;
+}
+
+struct LightState {
+  bool on = true;
+  int bri = 128;
+  int speed = 128;
+  bool reverse = false;
+  bool mirror = false;
+  int fx = 0;            // effect id of segment 0
+  int segStart = 0;      // segment 0 range (stop is exclusive)
+  int segStop = 0;
+  int offset = 0;        // segment 0 "of"
+  int playlist = -1;     // id of the running playlist, -1 = none
+  int liveOverride = 0;  // WLED "lor": 1/2 = ignore live data (blocks the toy)
+};
+
+// Top-level "on"/"bri" come before "seg" in WLED's state JSON; segment values
+// are read from the first segment.
+inline bool parseState(const char* json, LightState& st) {
+  if (!json) return false;
+  const char* seg = strstr(json, "\"seg\":");
+  bool ok = readBool(json, "on", st.on);
+  ok = readInt(json, "bri", st.bri) && ok;
+  st.playlist = -1;
+  { int lo; const char* v = findKey(json, "lor"); if (v && (!seg || v < seg) && readInt(json, "lor", lo)) st.liveOverride = lo; }
+  { int pl; const char* v = findKey(json, "pl"); if (v && (!seg || v < seg) && readInt(json, "pl", pl)) st.playlist = pl; }
+  if (seg) {
+    readInt(json, "sx", st.speed, seg);
+    readBool(json, "rev", st.reverse, seg);
+    readBool(json, "mi", st.mirror, seg);
+    readInt(json, "fx", st.fx, seg);
+    readInt(json, "start", st.segStart, seg);
+    readInt(json, "stop", st.segStop, seg);
+    readInt(json, "of", st.offset, seg);
+  }
+  return ok;
+}
+
+// ---------- Move dial modes ----------
+// Push the dial to step through these; each changes what turning it does.
+enum class MoveMode : uint8_t { Direction, Slide, Fill, Shift, Count };
+inline MoveMode nextMode(MoveMode m) {
+  return (MoveMode)(((uint8_t)m + 1) % (uint8_t)MoveMode::Count);
+}
+
+const int FX_PERCENT = 98;   // WLED "Percent" effect: intensity 0-100 = % of segment lit
+
+// Keeps a block of `width` LEDs inside [lo, hi). Returns the block's start.
+inline int slideClamp(int pos, int width, int lo, int hi) {
+  if (width > hi - lo) width = hi - lo;
+  return clampInt(pos, lo, hi - width);
+}
+// Wraps v into 0..m-1 (works for negatives).
+inline int wrapMod(int v, int m) { return m <= 0 ? 0 : ((v % m) + m) % m; }
+
+// ---------- Command payloads (WLED JSON API, POST /json/state) ----------
+// segAll=true sends "seg" as an object, which WLED applies to every selected
+// segment. segAll=false targets segment 0 only.
+inline void segWrap(char* out, size_t n, bool segAll, const char* body) {
+  if (segAll) snprintf(out, n, "{\"seg\":{%s}}", body);
+  else snprintf(out, n, "{\"seg\":[{\"id\":0,%s}]}", body);
+}
+
+inline void payloadBrightness(char* out, size_t n, int bri) {
+  snprintf(out, n, "{\"on\":true,\"bri\":%d}", clampInt(bri, 1, 255));
+}
+inline void payloadToggle(char* out, size_t n) { snprintf(out, n, "{\"on\":\"t\"}"); }
+inline void payloadSpeed(char* out, size_t n, bool segAll, int sx) {
+  char b[24]; snprintf(b, sizeof(b), "\"sx\":%d", clampInt(sx, 0, 255)); segWrap(out, n, segAll, b);
+}
+inline void payloadReverse(char* out, size_t n, bool segAll, bool rev) {
+  segWrap(out, n, segAll, rev ? "\"rev\":true" : "\"rev\":false");
+}
+inline void payloadMirror(char* out, size_t n, bool segAll, bool mi) {
+  segWrap(out, n, segAll, mi ? "\"mi\":true" : "\"mi\":false");
+}
+inline void payloadEffect(char* out, size_t n, bool segAll, bool next) {
+  segWrap(out, n, segAll, next ? "\"fx\":\"~\"" : "\"fx\":\"~-\"");
+}
+// Slide: move segment 0 so only LEDs start..stop-1 are lit.
+inline void payloadWindow(char* out, size_t n, int start, int stop) {
+  snprintf(out, n, "{\"seg\":[{\"id\":0,\"start\":%d,\"stop\":%d}]}", start, stop);
+}
+// Fill: Percent effect, pct 0-100.
+inline void payloadFill(char* out, size_t n, bool segAll, int pct) {
+  char b[32]; snprintf(b, sizeof(b), "\"fx\":%d,\"ix\":%d", FX_PERCENT, clampInt(pct, 0, 100));
+  segWrap(out, n, segAll, b);
+}
+inline void payloadFx(char* out, size_t n, bool segAll, int fx) {
+  char b[24]; snprintf(b, sizeof(b), "\"fx\":%d", fx < 0 ? 0 : fx); segWrap(out, n, segAll, b);
+}
+// Shift: rotate where the pattern starts.
+inline void payloadOffset(char* out, size_t n, bool segAll, int of) {
+  char b[24]; snprintf(b, sizeof(b), "\"of\":%d", of); segWrap(out, n, segAll, b);
+}
+
+// Presets: apply / save current look (with brightness and segment bounds)
+inline void payloadPreset(char* out, size_t n, int id) { snprintf(out, n, "{\"ps\":%d}", id); }
+inline void payloadPresetSave(char* out, size_t n, int id) {
+  snprintf(out, n, "{\"psave\":%d,\"ib\":true,\"sb\":true}", id);
+}
+
+// /json/info -> "leds":{"count":300,...}
+inline bool parseLedCount(const char* json, int& count) {
+  if (!json) return false;
+  const char* leds = strstr(json, "\"leds\":");
+  if (!leds) return false;
+  int c = 0;
+  if (!readInt(json, "count", c, leds) || c <= 0) return false;
+  count = c;
+  return true;
+}
+
+// ---------- Button debounce ----------
+enum class Press : uint8_t { None, Short, Long };
+struct Button {
+  bool stable = true;       // true = released (pull-up)
+  bool lastRaw = true;
+  uint32_t changedAt = 0, downAt = 0;
+  bool longFired = false;
+  // raw: true = released. Long press fires while still held.
+  Press update(bool raw, uint32_t now, uint32_t longMs = 700, uint32_t debounceMs = 30) {
+    if (raw != lastRaw) { lastRaw = raw; changedAt = now; }
+    Press out = Press::None;
+    if ((now - changedAt) >= debounceMs && raw != stable) {
+      stable = raw;
+      if (!stable) { downAt = now; longFired = false; }
+      else if (!longFired) out = Press::Short;
+    }
+    if (!stable && !longFired && (now - downAt) >= longMs) { longFired = true; out = Press::Long; }
+    return out;
+  }
+};
+
+}  // namespace panel

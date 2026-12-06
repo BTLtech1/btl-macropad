@@ -1,0 +1,85 @@
+name: Build firmware and install page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 core and ArduinoJson
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.9
+          arduino-cli lib install ArduinoJson@7.4.2
+          pip install pyserial
+
+      - name: Unit tests (toy physics, settings, actions, Improv, WebSocket)
+        run: tests/run.sh "$HOME/Arduino/libraries/ArduinoJson/src"
+
+      - name: Compile (ESP32 DevKit and ESP32-C3 SuperMini)
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32 --export-binaries --output-dir build/esp32 BTL_Macropad
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --export-binaries --output-dir build/c3 BTL_Macropad
+          ls -la build/esp32 build/c3
+
+      - name: Assemble install page
+        run: |
+          ESPTOOL=$(ls ~/.arduino15/packages/esp32/tools/esptool_py/*/esptool.py | head -1)
+          BOOTAPP=$(ls ~/.arduino15/packages/esp32/hardware/esp32/*/tools/partitions/boot_app0.bin | head -1)
+          mkdir -p site/firmware
+          python3 "$ESPTOOL" --chip esp32 merge_bin -o build/esp32-full.bin --flash_mode dio --flash_freq 80m --flash_size 4MB \
+            0x1000 build/esp32/BTL_Macropad.ino.bootloader.bin 0x8000 build/esp32/BTL_Macropad.ino.partitions.bin \
+            0xe000 "$BOOTAPP" 0x10000 build/esp32/BTL_Macropad.ino.bin
+          python3 "$ESPTOOL" --chip esp32c3 merge_bin -o build/c3-full.bin --flash_mode dio --flash_freq 80m --flash_size 4MB \
+            0x0 build/c3/BTL_Macropad.ino.bootloader.bin 0x8000 build/c3/BTL_Macropad.ino.partitions.bin \
+            0xe000 "$BOOTAPP" 0x10000 build/c3/BTL_Macropad.ino.bin
+          # Trim the blank (0xFF) tail so the browser downloads less (same firmware).
+          python3 - <<'PY'
+          for src, dst in [('build/esp32-full.bin', 'site/firmware/btl-macropad-esp32.bin'),
+                           ('build/c3-full.bin', 'site/firmware/btl-macropad-c3.bin')]:
+              data = open(src, 'rb').read().rstrip(b'\xff')
+              data += b'\xff' * (-len(data) % 4096)
+              open(dst, 'wb').write(data)
+              print(dst, len(data), 'bytes')
+          PY
+          cp build/esp32/BTL_Macropad.ino.bin site/firmware/btl-macropad-esp32-update.bin
+          cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
+          cp web/index.html web/wiring-esp32.png site/
+          FW=$(grep -oP '^#define FW_VERSION "\K[^"]+' BTL_Macropad/BTL_Macropad.ino | head -1)
+          echo "{\"version\":\"$FW\"}" > site/version.json
+          sed "s/__VERSION__/${FW}/" web/manifest.json > site/manifest.json
+          cat site/manifest.json
+          ls -la site site/firmware
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

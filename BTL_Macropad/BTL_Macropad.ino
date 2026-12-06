@@ -1,0 +1,828 @@
+/*
+  BTL Macropad — dials + keys for WLED, set up from your phone
+  Boards: ESP32 DevKit (30/38-pin) or ESP32-C3 SuperMini.  MIT license.
+
+  Everything is configured on the pad's own web page: http://btl-macropad-xxxx.local
+    - what each key does on press and hold (presets, all lights on/off, colors, effects,
+      the light toy, any web address such as a Shelly switch, custom WLED commands)
+    - what each dial does when turned / pushed / held, and its direction
+    - which pins everything is wired to (with a live wiring checker)
+    - Wi-Fi updates, factory reset
+
+  Wi-Fi setup: the web installer asks for Wi-Fi over USB right after installing (Improv).
+  Or join the pad's own network "BTL-Macropad-xxxx" from a phone. Hold Dial 1 while plugging
+  in to get that network back. Hold both dials for 10 s to erase everything.
+
+  Default layout (ESP32 DevKit), matching the BTL wiring diagram:
+    Dial 1  brightness       push = all WLED lights on/off
+    Dial 2  light toy        push = next toy mode, hold = stop toy
+    Keys 1-9                 press = preset 1-9, hold = save current look to that preset
+*/
+
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <HTTPClient.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <Update.h>
+#include <LittleFS.h>
+#include <Preferences.h>
+#include <ArduinoJson.h>
+#include "driver/gpio.h"
+#include "panel_logic.h"
+#include "toy_logic.h"
+#include "config.h"
+#include "improv.h"
+#include "ws_proto.h"
+#include "setup_portal.h"
+#include "web_page.h"
+
+#define FW_NAME    "BTL Macropad"
+#define FW_VERSION "1.0.0"
+#if CONFIG_IDF_TARGET_ESP32C3
+  #define BOARD_ID  "c3"
+  #define CHIP_NAME "ESP32-C3"
+#else
+  #define BOARD_ID  "esp32"
+  #define CHIP_NAME "ESP32"
+#endif
+
+// ---------- Tuning ----------
+const int      BRI_STEP         = 8;       // brightness per click (0-255)
+const int      SPEED_STEP       = 8;       // effect speed per click
+const uint16_t WLED_UDP_PORT    = 21324;   // WLED realtime port
+const uint8_t  RT_TIMEOUT_S     = 1;       // WLED goes back to normal this long after the toy stops
+const uint32_t TOY_IDLE_MS      = 8000;    // toy ends this long after the last turn (once still)
+const uint32_t KEY_HOLD_MS      = 1500;
+const uint32_t DIAL_HOLD_MS     = 1200;
+const uint32_t PRESS_GUARD_MS   = 350;     // dial presses this soon after turning are ignored
+const uint32_t RESET_HOLD_MS    = 10000;   // both dials held = factory reset
+const uint32_t SETUP_TIMEOUT_MS = 180000;  // phone setup network waits 3 min, then retries Wi-Fi
+const uint32_t REDISCOVER_MS    = 600000;  // look for new WLED lights every 10 min (idle only)
+const uint32_t ECHO_IGNORE_MS   = 1500;    // ignore WLED's state echoes this long after a local change
+const int      MAX_LEDS         = 1200;
+
+// ---------- State ----------
+cfg::Config conf;
+const cfg::Board& BOARD = cfg::board(BOARD_ID);
+String devId, hostName, apName, devName;
+WebServer server(80);
+WiFiClient wifiClient;
+WiFiUDP udp;
+panel::LightState st;
+
+// Encoders
+struct Enc {
+  int8_t a = -1, b = -1;
+  panel::DetentCounter dc;
+  volatile int16_t clicks = 0;
+};
+Enc enc[2];
+portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
+void IRAM_ATTR encISR(void* arg) {
+  Enc* e = (Enc*)arg;
+  uint8_t s = (gpio_get_level((gpio_num_t)e->a) << 1) | gpio_get_level((gpio_num_t)e->b);
+  portENTER_CRITICAL_ISR(&encMux);
+  e->clicks += e->dc.feed(s);
+  portEXIT_CRITICAL_ISR(&encMux);
+}
+int16_t takeClicks(Enc& e) {
+  portENTER_CRITICAL(&encMux);
+  int16_t c = e.clicks; e.clicks = 0;
+  portEXIT_CRITICAL(&encMux);
+  return c;
+}
+
+panel::Button dialBtn[2], keyBtn[cfg::MAX_KEYS];
+uint32_t lastTurnMs[2] = {0, 0};
+int cycleState[2 + cfg::MAX_KEYS][2];          // last preset used by each Cycle action
+int pendingSteps[2] = {0, 0};                   // effect/palette dial steps waiting to send
+bool briDirty = false, speedDirty = false;
+uint32_t lastInputMs = 0, lastSendMs = 0, lastRefreshMs = 0, lastDiscoverMs = 0;
+uint32_t bothHeldSince = 0, wifiLostSince = 0, lastReconnectMs = 0;
+
+// Toy
+toy::Toy game;
+bool toyActive = false;
+int savedPlaylist = -1;
+uint32_t lastFrameUs = 0, lastToyInput = 0;
+uint8_t frame[MAX_LEDS * 3];
+uint8_t packet[toy::DNRGB_PACKET];
+int ledCount = 300;
+
+// WLED lights found on the network
+const int MAX_FOUND = 12;
+String found[MAX_FOUND];
+int foundCount = 0;
+
+// Wiring checker
+struct PinWatch { int8_t g; uint8_t v; uint32_t changes; };
+PinWatch watch[24];
+int watchCount = 0;
+
+// ---------- Status LED ----------
+void led(bool on) { if (conf.led >= 0) digitalWrite(conf.led, (on ^ conf.ledInv) ? HIGH : LOW); }
+void flash(int times) {
+  for (int i = 0; i < times; i++) { led(true); delay(70); led(false); delay(90); }
+}
+
+// ---------- Always-open link to the main light (WebSocket) ----------
+// Commands go out instantly (no new connection per click) and WLED pushes its state back,
+// so the pad doesn't have to keep asking.
+struct WledLink {
+  WiFiClient c;
+  bool up = false;
+  uint32_t lastTry = 0, retryMs = 2000;
+  ws::Decoder dec;
+  String host;
+
+  bool open(const char* h) {
+    lastTry = millis();
+    host = h;
+    c.stop();
+    up = false;
+    if (!c.connect(h, 80, 400)) { retryMs = min<uint32_t>(retryMs * 2, 60000); return false; }
+    c.setNoDelay(true);
+    c.printf("GET /ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+             "Sec-WebSocket-Key: QlRMTWFjcm9wYWQgV1M9PQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", h);
+    // read the reply headers (until a blank line) and check for "101 Switching Protocols"
+    String head; uint32_t t0 = millis();
+    while (millis() - t0 < 1200) {
+      while (c.available()) {
+        char ch = c.read(); head += ch;
+        if (head.endsWith("\r\n\r\n")) goto gotHead;
+        if (head.length() > 1024) goto fail;
+      }
+      delay(2);
+    }
+  fail:
+    c.stop(); retryMs = min<uint32_t>(retryMs * 2, 60000); return false;
+  gotHead:
+    if (head.indexOf(" 101") < 0) goto fail;
+    dec = ws::Decoder();
+    up = true; retryMs = 2000;
+    Serial.printf("Live link to %s open\n", h);
+    return true;
+  }
+  bool send(const char* json) {
+    if (!up) return false;
+    uint8_t buf[300];
+    size_t n = ws::encode(buf, sizeof(buf), ws::OP_TEXT, (const uint8_t*)json, strlen(json), esp_random());
+    if (!n || c.write(buf, n) != n) { up = false; c.stop(); return false; }
+    return true;
+  }
+  void poll() {
+    if (!up) return;
+    if (!c.connected()) { up = false; return; }
+    int budget = 4096;
+    while (c.available() && budget-- > 0) {
+      int op = dec.feed((uint8_t)c.read());
+      if (op == ws::OP_TEXT && !dec.truncated) {
+        // WLED's state push. Skip echoes right after a local change so the dial doesn't jump back.
+        if (millis() - lastInputMs > ECHO_IGNORE_MS) panel::parseState(dec.msg, st);
+      } else if (op == ws::OP_PING) {
+        uint8_t buf[140];
+        size_t n = ws::encode(buf, sizeof(buf), ws::OP_PONG, (const uint8_t*)dec.msg, dec.msgLen > 125 ? 125 : dec.msgLen, esp_random());
+        if (n) c.write(buf, n);
+      } else if (op == ws::OP_CLOSE) { up = false; c.stop(); return; }
+    }
+  }
+};
+WledLink live;
+
+// ---------- Settings storage ----------
+// Wi-Fi and light IPs live in Preferences (shared with the phone setup page); the rest in /config.json.
+void loadLights() {
+  setup_portal::Config w; setup_portal::load(w);
+  conf.lightCount = 0;
+  Preferences p; p.begin("btl", true); bool hasHosts = p.isKey("hosts"); p.end();
+  if (!hasHosts) return;                     // nothing saved yet (load() would give a default IP)
+  for (int i = 0; i < w.hostCount && i < cfg::MAX_LIGHTS; i++)
+    cfg::copyStr(conf.lights[conf.lightCount++], sizeof(conf.lights[0]), w.hosts[i].c_str());
+}
+void saveLights() {
+  setup_portal::Config w; setup_portal::load(w);
+  String csv;
+  for (int i = 0; i < conf.lightCount; i++) { if (i) csv += ","; csv += conf.lights[i]; }
+  setup_portal::save(w.ssid, w.pass, csv);
+}
+void loadConfig() {
+  conf = cfg::defaults(BOARD_ID);
+  File f = LittleFS.open("/config.json", "r");
+  if (f) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, f)) cfg::fromJson(doc, conf);
+    f.close();
+  }
+  char err[96];
+  if (!cfg::validate(conf, BOARD, err, sizeof(err))) {     // broken file: fall back to factory layout
+    Serial.printf("Settings problem (%s), using defaults\n", err);
+    conf = cfg::defaults(BOARD_ID);
+  }
+  Preferences p; p.begin("btl", true);
+  conf.toyMode = p.getUChar("mode", conf.toyMode); p.end();
+  if (conf.toyMode >= (uint8_t)toy::Mode::Count) conf.toyMode = 0;
+  loadLights();
+}
+bool saveConfig() {
+  JsonDocument doc; cfg::toJson(conf, doc);
+  doc.remove("lights");                                      // stored in Preferences
+  File f = LittleFS.open("/config.json", "w");
+  if (!f) return false;
+  serializeJson(doc, f);
+  f.close();
+  saveLights();
+  return true;
+}
+void saveToyMode() { Preferences p; p.begin("btl", false); p.putUChar("mode", (uint8_t)game.mode); p.end(); }
+void factoryReset() {
+  Serial.println("Factory reset");
+  LittleFS.remove("/config.json");
+  Preferences p; p.begin("btl", false); p.clear(); p.end();
+  for (int i = 0; i < 6; i++) { led(true); delay(150); led(false); delay(150); }
+  ESP.restart();
+}
+
+// ---------- WLED over HTTP ----------
+bool postOne(const char* host, const char* body) {
+  if (WiFi.status() != WL_CONNECTED || !host || !host[0]) return false;
+  HTTPClient http;
+  http.setConnectTimeout(300);
+  http.setTimeout(500);
+  if (!http.begin(wifiClient, String("http://") + host + "/json/state")) return false;
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST((uint8_t*)body, strlen(body));
+  http.end();
+  Serial.printf("-> %s %s %s\n", host, body, code == 200 ? "ok" : "FAILED");
+  return code == 200;
+}
+// My lights (from settings). The main light goes over the live link when it's open.
+bool postMine(const char* body) {
+  bool any = false, all = true;
+  for (int i = 0; i < conf.lightCount; i++) {
+    bool ok = (i == 0 && live.send(body)) || postOne(conf.lights[i], body);
+    any |= ok; all &= ok;
+  }
+  if (conf.lightCount && !all) flash(3);
+  return any;
+}
+// My lights + every WLED light found on the network
+bool postEverywhere(const char* body) {
+  bool any = false;
+  for (int i = 0; i < conf.lightCount; i++) any |= (i == 0 && live.send(body)) || postOne(conf.lights[i], body);
+  for (int i = 0; i < foundCount; i++) {
+    bool dup = false;
+    for (int j = 0; j < conf.lightCount; j++) if (found[i] == conf.lights[j]) dup = true;
+    if (!dup) any |= postOne(found[i].c_str(), body);
+  }
+  if (!any) flash(3);
+  return any;
+}
+bool getJson(const char* host, const char* path, String& out, uint32_t timeout = 900) {
+  if (WiFi.status() != WL_CONNECTED || !host || !host[0]) return false;
+  HTTPClient http;
+  http.setConnectTimeout(400);
+  http.setTimeout(timeout);
+  if (!http.begin(wifiClient, String("http://") + host + path)) return false;
+  bool ok = http.GET() == 200;
+  if (ok) out = http.getString();
+  http.end();
+  return ok;
+}
+// Brings `st` up to date. With the live link open, WLED already keeps it current.
+bool refreshState() {
+  if (!conf.lightCount) return false;
+  if (live.up) return true;
+  String body;
+  return getJson(conf.lights[0], "/json/state", body) && panel::parseState(body.c_str(), st);
+}
+void readLedCount() {
+  String body; int n = 0;
+  if (conf.lightCount && getJson(conf.lights[0], "/json/info", body) && panel::parseLedCount(body.c_str(), n))
+    ledCount = n > MAX_LEDS ? MAX_LEDS : n;
+}
+void discoverLights() {
+  lastDiscoverMs = millis();
+  int n = MDNS.queryService("wled", "tcp");
+  foundCount = 0;
+  for (int i = 0; i < n && foundCount < MAX_FOUND; i++) {
+    String ip = MDNS.IP(i).toString();
+    if (ip == "0.0.0.0") continue;
+    bool dup = false;
+    for (int j = 0; j < foundCount; j++) if (found[j] == ip) dup = true;
+    if (!dup) found[foundCount++] = ip;
+  }
+  Serial.printf("Found %d WLED light(s)\n", foundCount);
+}
+
+// ---------- Light toy ----------
+void sendFrame() {
+  for (int h = 0; h < conf.lightCount; h++)
+    for (int start = 0; start < ledCount; start += toy::DNRGB_MAX) {
+      int len = toy::buildDnrgb(packet, RT_TIMEOUT_S, start, frame, ledCount - start);
+      udp.beginPacket(conf.lights[h], WLED_UDP_PORT);
+      udp.write(packet, len);
+      udp.endPacket();
+    }
+}
+void startToy() {
+  if (toyActive || !conf.lightCount) return;
+  memset(frame, 0, sizeof(frame));
+  float keep = game.pos;
+  bool fresh = (game.len != ledCount);
+  game.begin(ledCount);
+  if (!fresh) game.place(keep);
+  if (refreshState()) {
+    char buf[64];
+    if (st.playlist >= 0) {                     // a playlist would take the strip back: pause it
+      savedPlaylist = st.playlist;
+      panel::payloadFx(buf, sizeof(buf), false, st.fx);
+      postMine(buf);
+    }
+    if (st.liveOverride != 0) { postMine("{\"lor\":0}"); st.liveOverride = 0; }  // "Override" in the WLED app hides the toy
+    if (!st.on) { postMine("{\"on\":true}"); st.on = true; }
+  }
+  toyActive = true;
+  lastFrameUs = micros();
+  lastToyInput = millis();
+}
+void stopToy(bool resumePlaylist = true) {
+  if (!toyActive) return;
+  toyActive = false;
+  if (savedPlaylist >= 0 && resumePlaylist) {
+    char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPlaylist); postMine(buf);
+  }
+  savedPlaylist = -1;
+}
+void runToy() {
+  if (!toyActive) return;
+  uint32_t nowUs = micros();
+  if (nowUs - lastFrameUs < 20000) return;   // ~50 fps
+  float dt = (nowUs - lastFrameUs) / 1e6f;
+  lastFrameUs = nowUs;
+  game.step(dt);
+  toy::render(game, frame, dt);
+  sendFrame();
+  if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy();
+}
+void setToyMode(toy::Mode m, bool blink) {
+  game.setMode(m);
+  saveToyMode();
+  if (m == toy::Mode::Paint) memset(frame, 0, sizeof(frame));
+  startToy();
+  lastToyInput = millis();
+  if (blink) flash((int)m + 1);
+}
+
+// ---------- Actions ----------
+// cycle: this control's memory for Cycle actions. Returns true if the command went out.
+bool runAction(const cfg::Action& a, int* cycle) {
+  using cfg::Act;
+  char buf[260];
+  cfg::Target to;
+  switch (a.a) {
+    case Act::None: return true;
+    case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
+    case Act::ToyNext: setToyMode(toy::next(game.mode), true); return true;
+    case Act::ToyStop: stopToy(); flash(1); return true;
+    case Act::AllToggle: {
+      stopToy(false);
+      refreshState();
+      bool on = !st.on;
+      snprintf(buf, sizeof(buf), "{\"on\":%s}", on ? "true" : "false");
+      bool ok = postEverywhere(buf);
+      if (ok) st.on = on;
+      return ok;
+    }
+    case Act::LightToggle: {
+      bool ok = postOne(a.text, "{\"on\":\"t\"}");
+      if (!ok) flash(3);
+      return ok;
+    }
+    case Act::Cycle: {
+      int next = cfg::cycleNext(a.text, cycle ? *cycle : 0);
+      if (next < 0) return false;
+      if (cycle) *cycle = next;
+      stopToy(false);
+      panel::payloadPreset(buf, sizeof(buf), next);
+      return postMine(buf);
+    }
+    case Act::Url: {
+      if (WiFi.status() != WL_CONNECTED || strncmp(a.text, "http", 4) != 0) { flash(3); return false; }
+      HTTPClient http;
+      http.setConnectTimeout(600); http.setTimeout(1500);
+      if (!http.begin(wifiClient, a.text)) { flash(3); return false; }
+      int code = (strcmp(a.text2, "POST") == 0) ? http.POST((uint8_t*)a.body, strlen(a.body)) : http.GET();
+      http.end();
+      Serial.printf("-> %s %d\n", a.text, code);
+      if (code < 200 || code >= 300) { flash(3); return false; }
+      return true;
+    }
+    default:
+      if (!cfg::wledBody(a, buf, sizeof(buf), to)) { flash(3); return false; }
+      if (a.a != Act::Brightness && a.a != Act::SavePreset) stopToy(false);
+      if (a.a == Act::Brightness) st.bri = a.n;
+      return to == cfg::Target::Everywhere ? postEverywhere(buf) : postMine(buf);
+  }
+}
+
+// ---------- Inputs ----------
+void setupInputs() {
+  for (int i = 0; i < 2; i++) {
+    enc[i].a = conf.dial[i].a; enc[i].b = conf.dial[i].b;
+    if (enc[i].a >= 0 && enc[i].b >= 0) { pinMode(enc[i].a, INPUT_PULLUP); pinMode(enc[i].b, INPUT_PULLUP); }
+    if (conf.dial[i].sw >= 0) pinMode(conf.dial[i].sw, INPUT_PULLUP);
+  }
+  for (int i = 0; i < conf.keyCount; i++) if (conf.key[i].pin >= 0) pinMode(conf.key[i].pin, INPUT_PULLUP);
+  delay(5);
+  for (int i = 0; i < 2; i++) {
+    if (enc[i].a < 0 || enc[i].b < 0) continue;
+    enc[i].dc.state = (digitalRead(enc[i].a) << 1) | digitalRead(enc[i].b);
+    attachInterruptArg(digitalPinToInterrupt(enc[i].a), encISR, &enc[i], CHANGE);
+    attachInterruptArg(digitalPinToInterrupt(enc[i].b), encISR, &enc[i], CHANGE);
+  }
+  // Wiring checker watches every usable pin (unassigned ones get a pull-up too)
+  watchCount = 0;
+  auto addWatch = [](int8_t g) {
+    if (watchCount >= 24 || g == conf.led) return;
+    bool assigned = false;
+    for (int i = 0; i < 2; i++) if (conf.dial[i].a == g || conf.dial[i].b == g || conf.dial[i].sw == g) assigned = true;
+    for (int i = 0; i < conf.keyCount; i++) if (conf.key[i].pin == g) assigned = true;
+    if (!assigned) pinMode(g, INPUT_PULLUP);
+    watch[watchCount++] = {g, (uint8_t)digitalRead(g), 0};
+  };
+  for (int i = 0; i < BOARD.okCount; i++) addWatch(BOARD.okPins[i]);
+  for (int i = 0; i < BOARD.warnCount; i++) addWatch(BOARD.warnPins[i]);
+}
+
+void handleDials(uint32_t now) {
+  for (int i = 0; i < 2; i++) {
+    int16_t c = takeClicks(enc[i]);
+    if (!c) continue;
+    if (conf.dial[i].rev) c = -c;
+    int steps = panel::accelSteps(c, now - lastTurnMs[i]);
+    lastTurnMs[i] = now; lastInputMs = now;
+    switch (conf.dial[i].role) {
+      case cfg::Role::Brightness:
+        st.bri = panel::clampInt(st.bri + steps * BRI_STEP, 1, 255); st.on = true; briDirty = true; break;
+      case cfg::Role::Speed:
+        st.speed = panel::clampInt(st.speed + steps * SPEED_STEP, 0, 255); speedDirty = true; break;
+      case cfg::Role::Toy:
+        startToy(); game.input(steps); lastToyInput = now; break;
+      case cfg::Role::Effect:
+      case cfg::Role::Palette:
+        pendingSteps[i] = panel::clampInt(pendingSteps[i] + c, -10, 10); break;
+      default: break;
+    }
+  }
+}
+
+void handleButtons(uint32_t now) {
+  using panel::Press;
+  // Factory reset: both dial buttons held 10 s
+  bool b0 = conf.dial[0].sw >= 0 && digitalRead(conf.dial[0].sw) == LOW;
+  bool b1 = conf.dial[1].sw >= 0 && digitalRead(conf.dial[1].sw) == LOW;
+  if (b0 && b1) { if (!bothHeldSince) bothHeldSince = now; else if (now - bothHeldSince > RESET_HOLD_MS) factoryReset(); }
+  else bothHeldSince = 0;
+
+  for (int i = 0; i < 2; i++) {
+    if (conf.dial[i].sw < 0) continue;
+    Press p = dialBtn[i].update(digitalRead(conf.dial[i].sw), now, DIAL_HOLD_MS);
+    if (p == Press::None || bothHeldSince) continue;
+    // a push while turning is usually an accident
+    bool turned = lastTurnMs[i] && (int32_t)(lastTurnMs[i] - (dialBtn[i].downAt - PRESS_GUARD_MS)) >= 0;
+    if (turned) continue;
+    bool hold = (p == Press::Long && conf.dial[i].hold.a != cfg::Act::None);
+    runAction(hold ? conf.dial[i].hold : conf.dial[i].push, &cycleState[i][hold ? 1 : 0]);
+    lastInputMs = now;
+  }
+  for (int i = 0; i < conf.keyCount; i++) {
+    if (conf.key[i].pin < 0) continue;
+    Press p = keyBtn[i].update(digitalRead(conf.key[i].pin), now, KEY_HOLD_MS);
+    if (p == Press::None) continue;
+    bool hold = (p == Press::Long && conf.key[i].hold.a != cfg::Act::None);
+    const cfg::Action& a = hold ? conf.key[i].hold : conf.key[i].press;
+    bool ok = runAction(a, &cycleState[2 + i][hold ? 1 : 0]);
+    if (hold && ok && a.a == cfg::Act::SavePreset) flash(2);
+    lastInputMs = now;
+  }
+}
+
+void sendPending(uint32_t now) {
+  if (now - lastSendMs < (live.up ? 30u : 60u)) return;     // the live link can keep up with faster turning
+  char buf[64];
+  if (briDirty)   { panel::payloadBrightness(buf, sizeof(buf), st.bri); postMine(buf); briDirty = false; }
+  if (speedDirty) { panel::payloadSpeed(buf, sizeof(buf), true, st.speed); postMine(buf); speedDirty = false; }
+  for (int i = 0; i < 2; i++) {
+    if (!pendingSteps[i]) continue;
+    bool fwd = pendingSteps[i] > 0;
+    const char* key = conf.dial[i].role == cfg::Role::Palette ? "pal" : "fx";
+    snprintf(buf, sizeof(buf), "{\"seg\":{\"%s\":\"%s\"}}", key, fwd ? "~" : "~-");
+    stopToy(false);
+    postMine(buf);
+    pendingSteps[i] += fwd ? -1 : 1;           // one step per send, so fast turns don't flood WLED
+  }
+  lastSendMs = millis();
+}
+
+void watchPins() {
+  for (int i = 0; i < watchCount; i++) {
+    uint8_t v = digitalRead(watch[i].g);
+    if (v != watch[i].v) { watch[i].v = v; watch[i].changes++; }
+  }
+}
+
+// ---------- Wi-Fi setup over USB (Improv) ----------
+improv::Parser improvParser;
+bool inPortal = false;
+void improvSend(const uint8_t* b, int n) { Serial.write(b, n); Serial.write('\n'); Serial.flush(); }
+void improvState(improv::State s) { uint8_t b[16]; improvSend(b, improv::stateFrame(b, s)); }
+void improvError(improv::Error e) { uint8_t b[16]; improvSend(b, improv::errorFrame(b, e)); }
+void improvUrl(uint8_t cmd) {
+  String url = "http://" + WiFi.localIP().toString() + "/";
+  const char* s[] = {url.c_str()};
+  uint8_t b[128]; improvSend(b, improv::resultFrame(b, cmd, s, 1));
+}
+void improvHandle(const improv::Command& c) {
+  uint8_t b[300];
+  switch (c.cmd) {
+    case improv::CMD_STATE:
+      if (!inPortal && WiFi.status() == WL_CONNECTED) { improvState(improv::PROVISIONED); improvUrl(improv::CMD_STATE); }
+      else improvState(improv::READY);
+      break;
+    case improv::CMD_INFO: {
+      const char* s[] = {FW_NAME, FW_VERSION, CHIP_NAME, devName.c_str()};
+      improvSend(b, improv::resultFrame(b, improv::CMD_INFO, s, 4));
+      break;
+    }
+    case improv::CMD_SCAN: {
+      int n = WiFi.scanNetworks();
+      for (int i = 0; i < n && i < 20; i++) {
+        String ssid = WiFi.SSID(i), rssi = String(WiFi.RSSI(i));
+        const char* s[] = {ssid.c_str(), rssi.c_str(), WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "NO" : "YES"};
+        improvSend(b, improv::resultFrame(b, improv::CMD_SCAN, s, 3));
+      }
+      improvSend(b, improv::resultFrame(b, improv::CMD_SCAN, nullptr, 0));
+      break;
+    }
+    case improv::CMD_WIFI: {
+      improvState(improv::PROVISIONING);
+      WiFi.disconnect();
+      WiFi.mode(inPortal ? WIFI_AP_STA : WIFI_STA);
+      WiFi.begin(c.ssid, c.pass);
+      uint32_t t0 = millis();
+      while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) { delay(100); led(((millis() / 100) % 2) == 0); }
+      if (WiFi.status() == WL_CONNECTED) {
+        Preferences p; p.begin("btl", true); String hosts = p.getString("hosts", ""); p.end();
+        setup_portal::save(c.ssid, c.pass, hosts);
+        improvState(improv::PROVISIONED);
+        improvUrl(improv::CMD_WIFI);
+        delay(800);
+        ESP.restart();                          // come back up normally on the new network
+      } else {
+        improvError(improv::ERR_UNABLE_TO_CONNECT);
+        improvState(improv::READY);
+      }
+      break;
+    }
+    default: improvError(improv::ERR_UNKNOWN_RPC);
+  }
+}
+void improvLoop() {
+  while (Serial.available()) {
+    improv::Command c;
+    int r = improvParser.feed((uint8_t)Serial.read(), c);
+    if (r == 1) improvHandle(c);
+    else if (r == -1) improvError(improv::ERR_INVALID_RPC);
+  }
+}
+
+// ---------- Web settings page ----------
+bool authed() {
+  if (!conf.pagePass[0]) return true;
+  if (server.authenticate("btl", conf.pagePass)) return true;
+  server.requestAuthentication();
+  return false;
+}
+void sendJson(JsonDocument& doc, int code = 200) {
+  String out; serializeJson(doc, out);
+  server.send(code, "application/json", out);
+}
+void sendOk(bool ok, const char* err = nullptr, bool restart = false) {
+  JsonDocument d; d["ok"] = ok; if (err) d["err"] = err; if (restart) d["restart"] = true;
+  sendJson(d);
+}
+String lightsCsv() {
+  String csv; for (int i = 0; i < conf.lightCount; i++) { if (i) csv += ","; csv += conf.lights[i]; }
+  return csv;
+}
+
+void setupWeb() {
+  server.on("/", HTTP_GET, []() { if (!authed()) return; server.send_P(200, "text/html", WEB_PAGE); });
+
+  server.on("/api/meta", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    d["board"] = BOARD.id; d["boardName"] = BOARD.name;
+    JsonArray ok = d["ok"].to<JsonArray>();   for (int i = 0; i < BOARD.okCount; i++) ok.add(BOARD.okPins[i]);
+    JsonArray w = d["warn"].to<JsonArray>();  for (int i = 0; i < BOARD.warnCount; i++) w.add(BOARD.warnPins[i]);
+    d["maxKeys"] = cfg::MAX_KEYS;
+    sendJson(d);
+  });
+
+  server.on("/api/config", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d; cfg::toJson(conf, d); sendJson(d);
+  });
+
+  server.on("/api/config", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Couldn't read the settings"); return; }
+    cfg::Config next = conf;
+    cfg::fromJson(d, next);
+    char err[96];
+    if (!cfg::validate(next, BOARD, err, sizeof(err))) { sendOk(false, err); return; }
+    bool restart = cfg::pinsChanged(conf, next);
+    bool mainChanged = strcmp(conf.lights[0], next.lights[0]) != 0 || conf.lightCount != next.lightCount;
+    conf = next;
+    if (!saveConfig()) { sendOk(false, "Couldn't save to memory"); return; }
+    game.mode = (toy::Mode)conf.toyMode; saveToyMode();
+    if (mainChanged) { live.c.stop(); live.up = false; live.lastTry = 0; readLedCount(); }
+    sendOk(true, nullptr, restart);
+    if (restart) { delay(600); ESP.restart(); }
+  });
+
+  server.on("/api/test", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad action"); return; }
+    cfg::Action a; cfg::actionFromJson(d.as<JsonVariantConst>(), a);
+    static int testCycle = 0;
+    bool ok = runAction(a, &testCycle);
+    sendOk(ok, ok ? nullptr : "The light or address didn't answer");
+  });
+
+  server.on("/api/status", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    d["name"] = devName; d["host"] = hostName; d["ip"] = WiFi.localIP().toString();
+    d["version"] = FW_VERSION; d["boardName"] = BOARD.name; d["rssi"] = WiFi.RSSI();
+    d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = ledCount; d["live"] = live.up;
+    JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
+    sendJson(d);
+  });
+
+  server.on("/api/discover", HTTP_POST, []() {
+    if (!authed()) return;
+    discoverLights();
+    JsonDocument d; JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
+    sendJson(d);
+  });
+
+  server.on("/api/pins", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d; JsonArray a = d["pins"].to<JsonArray>();
+    for (int i = 0; i < watchCount; i++) { JsonObject o = a.add<JsonObject>(); o["g"] = watch[i].g; o["v"] = watch[i].v; o["c"] = watch[i].changes; }
+    sendJson(d);
+  });
+
+  // Effect / palette / preset names from the main light, for the drop-downs
+  server.on("/api/wled", HTTP_GET, []() {
+    if (!authed()) return;
+    String p = server.arg("p");
+    if (p != "/json/eff" && p != "/json/pal" && p != "/presets.json") { server.send(400, "text/plain", "path not allowed"); return; }
+    String body;
+    if (!conf.lightCount || !getJson(conf.lights[0], p.c_str(), body, 2500)) { server.send(502, "text/plain", "main light didn't answer"); return; }
+    server.send(200, "application/json", body);
+  });
+
+  server.on("/api/wifi", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain")) || !(d["ssid"] | "")[0]) { sendOk(false, "Enter a Wi-Fi name"); return; }
+    setup_portal::Config w; setup_portal::load(w);
+    String pass = d["pass"] | ""; if (!pass.length()) pass = w.pass;
+    setup_portal::save(String((const char*)(d["ssid"] | "")), pass, lightsCsv());
+    sendOk(true);
+    delay(600); ESP.restart();
+  });
+
+  server.on("/api/reset", HTTP_POST, []() { if (!authed()) return; sendOk(true); delay(400); factoryReset(); });
+
+  // Firmware update over Wi-Fi
+  server.on("/update", HTTP_POST,
+    []() {
+      if (!authed()) return;
+      bool ok = !Update.hasError();
+      server.send(ok ? 200 : 500, "text/plain", ok ? "OK" : Update.errorString());
+      if (ok) { delay(800); ESP.restart(); }
+    },
+    []() {
+      if (conf.pagePass[0] && !server.authenticate("btl", conf.pagePass)) return;
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) { stopToy(false); Update.begin(UPDATE_SIZE_UNKNOWN); }
+      else if (up.status == UPLOAD_FILE_WRITE) Update.write(up.buf, up.currentSize);
+      else if (up.status == UPLOAD_FILE_END) Update.end(true);
+    });
+
+  server.onNotFound([]() { server.send(404, "text/plain", "Not found"); });
+  server.begin();
+}
+
+// ---------- Wi-Fi ----------
+bool connectWiFi() {
+  setup_portal::Config w; setup_portal::load(w);
+  if (!w.ssid.length()) return false;
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(hostName.c_str());
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(w.ssid.c_str(), w.pass.c_str());
+  WiFi.setSleep(false);                      // low latency for the toy
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) {
+    led(((millis() / 250) % 2) == 0);
+    improvLoop();
+    delay(20);
+  }
+  led(false);
+  Serial.printf("WiFi %s, IP %s\n", WiFi.status() == WL_CONNECTED ? "connected" : "NOT connected", WiFi.localIP().toString().c_str());
+  return WiFi.status() == WL_CONNECTED;
+}
+void runPortal() {
+  inPortal = true;
+  setup_portal::run(apName.c_str(), conf.led, SETUP_TIMEOUT_MS, improvLoop, hostName.c_str());
+}
+
+// ---------- Setup / loop ----------
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  WiFi.mode(WIFI_STA);
+  uint8_t mac[6]; WiFi.macAddress(mac);
+  char id[5]; snprintf(id, sizeof(id), "%02x%02x", mac[4], mac[5]);
+  devId = id;
+  hostName = "btl-macropad-" + devId;
+  apName = "BTL-Macropad-" + devId;
+  devName = "BTL Macropad " + devId;
+  Serial.printf("\n%s %s on %s (%s)\n", FW_NAME, FW_VERSION, BOARD.name, devName.c_str());
+
+  LittleFS.begin(true);                      // formats on first run
+  loadConfig();
+  if (conf.led >= 0) { pinMode(conf.led, OUTPUT); led(false); }
+  setupInputs();
+  game.mode = (toy::Mode)conf.toyMode;
+  game.setSeed(esp_random());
+  memset(cycleState, 0, sizeof(cycleState));
+
+  // Phone setup network: no Wi-Fi saved, Dial 1 held at power-up, or Wi-Fi won't connect
+  setup_portal::Config w; setup_portal::load(w);
+  bool dial1Held = conf.dial[0].sw >= 0 && digitalRead(conf.dial[0].sw) == LOW;
+  if (!w.ssid.length() || dial1Held) runPortal();
+  if (!connectWiFi()) runPortal();
+
+  udp.begin(WLED_UDP_PORT + 1);
+  if (MDNS.begin(hostName.c_str())) {
+    MDNS.addService("http", "tcp", 80);
+    discoverLights();
+  }
+  if (!conf.lightCount && foundCount) {      // first run: use the first WLED light found as the main light
+    cfg::copyStr(conf.lights[0], sizeof(conf.lights[0]), found[0].c_str());
+    conf.lightCount = 1;
+    saveLights();
+  }
+  readLedCount();
+  game.begin(ledCount);
+  setupWeb();
+  if (conf.lightCount) live.open(conf.lights[0]);
+  if (refreshState()) flash(1);
+  lastRefreshMs = millis();
+  Serial.printf("Settings page: http://%s.local  or  http://%s\n", hostName.c_str(), WiFi.localIP().toString().c_str());
+}
+
+void loop() {
+  uint32_t now = millis();
+  handleDials(now);
+  handleButtons(now);
+  sendPending(now);
+  runToy();
+  live.poll();
+  watchPins();
+  server.handleClient();
+  improvLoop();
+
+  // Reopen the live link if it dropped (backs off up to a minute if the light is off), never mid-use
+  if (!live.up && conf.lightCount && WiFi.status() == WL_CONNECTED && !toyActive &&
+      now - lastInputMs > 2000 && now - live.lastTry > live.retryMs) live.open(conf.lights[0]);
+  // Without the live link, check the light now and then (only when idle)
+  if (!live.up && !toyActive && now - lastInputMs > 5000 && now - lastRefreshMs > 15000) { refreshState(); lastRefreshMs = now; }
+  if (!toyActive && now - lastInputMs > 60000 && now - lastDiscoverMs > REDISCOVER_MS) discoverLights();
+
+  // Wi-Fi watchdog: reconnect, and restart if it stays down
+  if (WiFi.status() != WL_CONNECTED) {
+    if (!wifiLostSince) wifiLostSince = now;
+    if (now - wifiLostSince > 20000 && now - lastReconnectMs > 20000) { WiFi.reconnect(); lastReconnectMs = now; }
+    if (now - wifiLostSince > 120000) ESP.restart();
+  } else wifiLostSince = 0;
+  delay(1);
+}

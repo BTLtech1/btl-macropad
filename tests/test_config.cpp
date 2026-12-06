@@ -1,0 +1,103 @@
+#include "../BTL_Macropad/config.h"
+#include "../BTL_Macropad/toy_logic.h"
+#include <cstdio>
+#include <string>
+using namespace cfg;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+int main() {
+  // Defaults match the BTL wiring
+  Config d = defaults("esp32");
+  CHECK(d.dial[0].a == 32 && d.dial[0].b == 33 && d.dial[0].sw == 25);
+  CHECK(d.dial[1].a == 26 && d.dial[1].b == 27 && d.dial[1].sw == 14);
+  CHECK(d.keyCount == 9 && d.key[0].pin == 23 && d.key[5].pin == 17 && d.key[8].pin == 13);
+  CHECK(d.dial[0].role == Role::Brightness && d.dial[1].role == Role::Toy);
+  CHECK(d.dial[0].push.a == Act::AllToggle && d.dial[1].push.a == Act::ToyNext && d.dial[1].hold.a == Act::ToyStop);
+  CHECK(d.key[2].press.a == Act::Preset && d.key[2].press.n == 3 && d.key[2].hold.a == Act::SavePreset);
+  char err[96];
+  CHECK(validate(d, board("esp32"), err, sizeof err));
+  Config c3 = defaults("c3");
+  CHECK(c3.keyCount == 4 && c3.led == 8 && c3.ledInv);
+  CHECK(validate(c3, board("c3"), err, sizeof err));
+  CHECK(!validate(d, board("c3"), err, sizeof err));   // ESP32 pins don't exist on C3
+
+  // Validation catches bad wiring
+  Config bad = d; bad.dial[0].b = 35;                 // D35: no pull-up
+  CHECK(!validate(bad, board("esp32"), err, sizeof err)); CHECK(strstr(err, "35") != nullptr);
+  bad = d; bad.key[1].pin = 23;                       // used twice
+  CHECK(!validate(bad, board("esp32"), err, sizeof err)); CHECK(strstr(err, "already used") != nullptr);
+  bad = d; bad.dial[1].a = -1;                        // A without B
+  CHECK(!validate(bad, board("esp32"), err, sizeof err));
+  bad = d; bad.dial[1].a = -1; bad.dial[1].b = -1;    // dial disabled entirely is fine
+  CHECK(validate(bad, board("esp32"), err, sizeof err));
+
+  // JSON round trip keeps everything
+  d.dial[0].rev = true; d.toyMode = 3; copyStr(d.pagePass, sizeof d.pagePass, "pw");
+  d.lightCount = 2; copyStr(d.lights[0], 40, "192.168.1.148"); copyStr(d.lights[1], 40, "192.168.1.128");
+  d.key[4].press = makeAction(Act::Url, 1, "http://192.168.1.50/relay/0?turn=toggle", "GET");
+  d.key[5].press = makeAction(Act::Json, 1, "", "all", "{\"seg\":{\"col\":[[0,0,255]]}}");
+  d.key[6].press = makeAction(Act::Cycle, 1, "3,5,7");
+  JsonDocument doc; toJson(d, doc);
+  std::string s; serializeJson(doc, s);
+  CHECK(s.size() < 6000);
+  JsonDocument doc2; CHECK(!deserializeJson(doc2, s));
+  Config r = defaults("esp32"); r.lightCount = 0; fromJson(doc2, r);
+  CHECK(r.dial[0].rev && r.toyMode == 3 && strcmp(r.pagePass, "pw") == 0);
+  CHECK(r.lightCount == 2 && strcmp(r.lights[1], "192.168.1.128") == 0);
+  CHECK(r.key[4].press.a == Act::Url && strcmp(r.key[4].press.text, "http://192.168.1.50/relay/0?turn=toggle") == 0);
+  CHECK(r.key[5].press.a == Act::Json && strcmp(r.key[5].press.text2, "all") == 0);
+  CHECK(r.key[6].press.a == Act::Cycle && r.keyCount == 9);
+  CHECK(!pinsChanged(d, r));
+  r.key[0].pin = 4; CHECK(pinsChanged(d, r));
+  // Partial JSON only changes what's given
+  Config p = defaults("esp32");
+  JsonDocument pd; deserializeJson(pd, "{\"toyMode\":1}"); fromJson(pd, p);
+  CHECK(p.toyMode == 1 && p.keyCount == 9 && p.dial[0].a == 32);
+  // Garbage values are safe
+  JsonDocument gd; deserializeJson(gd, "{\"toyMode\":99,\"keys\":[{\"pin\":\"x\",\"press\":{\"t\":\"nope\"}}]}");
+  Config g = defaults("esp32"); fromJson(gd, g);
+  CHECK(g.toyMode == 0 && g.keyCount == 1 && g.key[0].pin == -1 && g.key[0].press.a == Act::None);
+  // 13 keys get capped at 12
+  std::string many = "{\"keys\":[";
+  for (int i = 0; i < 13; i++) { if (i) many += ","; many += "{\"pin\":-1}"; }
+  many += "]}";
+  JsonDocument md; deserializeJson(md, many); Config m = defaults("esp32"); fromJson(md, m);
+  CHECK(m.keyCount == MAX_KEYS);
+
+  // WLED commands
+  char b[200]; Target to;
+  CHECK(wledBody(makeAction(Act::Preset, 7), b, sizeof b, to) && strcmp(b, "{\"ps\":7}") == 0 && to == Target::Mine);
+  CHECK(wledBody(makeAction(Act::Preset, 999), b, sizeof b, to) && strcmp(b, "{\"ps\":250}") == 0);
+  CHECK(wledBody(makeAction(Act::AllOff), b, sizeof b, to) && to == Target::Everywhere);
+  CHECK(wledBody(makeAction(Act::Color, 1, "#FF8800"), b, sizeof b, to) && strcmp(b, "{\"on\":true,\"seg\":{\"col\":[[255,136,0]]}}") == 0);
+  CHECK(!wledBody(makeAction(Act::Color, 1, "orange"), b, sizeof b, to));
+  CHECK(wledBody(makeAction(Act::Brightness, 300), b, sizeof b, to) && strcmp(b, "{\"on\":true,\"bri\":255}") == 0);
+  CHECK(wledBody(makeAction(Act::EffectNext), b, sizeof b, to) && strcmp(b, "{\"seg\":{\"fx\":\"~\"}}") == 0);
+  CHECK(wledBody(makeAction(Act::Json, 1, "", "all", "{\"on\":true}"), b, sizeof b, to) && to == Target::Everywhere);
+  CHECK(!wledBody(makeAction(Act::Toy), b, sizeof b, to));
+  CHECK(!wledBody(makeAction(Act::Url, 1, "http://x"), b, sizeof b, to));
+  CHECK(!wledBody(makeAction(Act::None), b, sizeof b, to));
+  // Every action id survives the name lookup
+  for (int i = 0; i < ACT_COUNT; i++) CHECK(actFromId(actId(ACTS[i].a)) == ACTS[i].a);
+  for (int i = 0; i < (int)Role::Count; i++) CHECK(roleFromId(roleId((Role)i)) == (Role)i);
+
+  // Preset cycling
+  CHECK(cycleNext("3,5,7", 0) == 3);
+  CHECK(cycleNext("3,5,7", 3) == 5);
+  CHECK(cycleNext("3, 5 ,7", 7) == 3);
+  CHECK(cycleNext("", 1) == -1);
+  CHECK(cycleNext("0,999", 1) == -1);
+
+  // Wander mode moves on its own, stays on the strip
+  toy::Toy w; w.begin(300); w.setMode(toy::Mode::Wander); w.setSeed(42);
+  float start = w.pos, minP = 1e9, maxP = -1e9;
+  for (int i = 0; i < 50 * 20; i++) { w.step(0.02f); if (w.pos < minP) minP = w.pos; if (w.pos > maxP) maxP = w.pos; }
+  CHECK(maxP - minP > 30);                 // it really wandered
+  CHECK(minP >= 0 && maxP <= 299);
+  CHECK(w.moving());
+  (void)start;
+
+  printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
+  return fails != 0;
+}

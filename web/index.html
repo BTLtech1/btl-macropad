@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTL Macropad Installer</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--ink:#1b1b1b;--mute:#5c5c5c;--line:#d6d6d2;--acc:#0b6bcb}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--ink:#ececec;--mute:#a0a0a0;--line:#333;--acc:#5aa9ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 60px}h1{font-size:28px;margin:0 0 4px}h2{font-size:19px;margin:28px 0 8px}
+.sub{color:var(--mute)}section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin:16px 0}
+ol,ul{padding-left:22px}li{margin:5px 0}code{font-family:ui-monospace,Consolas,monospace;font-size:14px;background:var(--bg);padding:1px 5px;border-radius:3px}
+.install{text-align:center;padding:24px 16px}
+esp-web-install-button button{font:inherit;font-weight:600;font-size:17px;padding:12px 26px;border:0;border-radius:5px;background:var(--acc);color:#fff;cursor:pointer}
+img{max-width:100%;border:1px solid var(--line);border-radius:6px;background:#fff}a{color:var(--acc)}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left}
+</style></head><body><main>
+<h1>BTL Macropad</h1>
+<div class="sub">A Wi-Fi knob-and-button pad for WLED lights, with a built-in light toy. Set every button from your phone.</div>
+
+<section class="install">
+  <esp-web-install-button manifest="manifest.json">
+    <button slot="activate">Install on my board</button>
+    <span slot="unsupported">Your browser can't install from a web page. Use <b>Chrome</b> or <b>Edge</b> on a computer.</span>
+    <span slot="not-allowed">This page has to be opened over https.</span>
+  </esp-web-install-button>
+  <p class="sub">Works with an <b>ESP32 DevKit</b> (30 or 38 pin) or an <b>ESP32-C3 SuperMini</b>.</p>
+</section>
+
+<h2>How to install</h2>
+<ol>
+  <li>Plug the board into your computer with a USB <b>data</b> cable (charge-only cables won't work).</li>
+  <li>Click <b>Install on my board</b>, pick the port that appears (often "CP210x", "CH340" or "USB JTAG/serial"), then <b>Install</b>.</li>
+  <li>When it finishes, it asks for your <b>Wi-Fi</b>. Type it in and the pad joins your network.</li>
+  <li>Click <b>Visit device</b>, or open <code>http://btl-macropad-xxxx.local</code> (the last 4 letters are shown in the installer), and set up your buttons.</li>
+</ol>
+<p class="sub">No port shown? Install the <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a> or <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340</a> USB driver for your board. Stuck on "Connecting"? Hold the board's <b>BOOT</b> button while it connects.</p>
+<p class="sub">No computer handy? After installing, the pad also makes its own Wi-Fi network called <b>BTL-Macropad-xxxx</b>. Join it from a phone and a setup page opens.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li><b>Every key and dial is set from a web page</b> on the pad itself: WLED presets, cycling through presets, all lights on/off, one light on/off, color, effect, palette, brightness, any web address (Shelly switches and more), or a custom WLED command. Each key has a press and a hold action.</li>
+  <li><b>Finds your WLED lights</b> on the network by itself.</li>
+  <li><b>Light toy:</b> turn a dial and play with your strip in real time. 12 modes: Ball, Follow, Paint, Wander, Fireworks, Swing, Spring, Bounce, Campfire, Rain, Swarm, and Rain vs Fire.</li>
+  <li><b>Wiring checker</b> on the settings page shows which pin each button is really connected to, so a wire on the wrong pin is a setting, not a resolder.</li>
+  <li><b>Updates over Wi-Fi</b> from the settings page. Hold both dials for 10 seconds to erase everything.</li>
+</ul>
+
+<h2>Wiring (ESP32 DevKit default)</h2>
+<p>Every key and dial connects to one pin plus a shared ground wire. No resistors needed. You can change any pin later on the settings page.</p>
+<table>
+<tr><th>Control</th><th>Pins</th></tr>
+<tr><td>Dial 1 (brightness)</td><td>A → D32, B → D33, push → D25, middle pin → GND</td></tr>
+<tr><td>Dial 2 (light toy)</td><td>A → D26, B → D27, push → D14, middle pin → GND</td></tr>
+<tr><td>Keys 1-9</td><td>D23, D22, D21, D19, D18, TX2, RX2, D4, D13 (other leg → GND)</td></tr>
+</table>
+<p><img src="wiring-esp32.png" alt="Wiring diagram for the ESP32 DevKit"></p>
+<p class="sub">ESP32-C3 SuperMini default: Dial 1 = 0 / 1 / push 3, Dial 2 = 4 / 5 / push 6, Keys 1-4 = 7, 10, 20, 21.</p>
+
+<h2>Updating</h2>
+<p>Download the update file for your board, then on the pad's settings page open <b>Settings → Update firmware</b> and upload it. Your settings are kept.</p>
+<ul>
+  <li><a href="firmware/btl-macropad-esp32-update.bin" download>ESP32 DevKit update (.bin)</a></li>
+  <li><a href="firmware/btl-macropad-c3-update.bin" download>ESP32-C3 SuperMini update (.bin)</a></li>
+</ul>
+<p class="sub">In WLED, keep <b>Config → Sync Interfaces → Receive UDP realtime</b> ticked so the light toy can show. Source, wiring and build guide: <a href="https://github.com/BTLtech1/btl-macropad">github.com/BTLtech1/btl-macropad</a>. MIT licensed, by BTL.</p>
+</main></body></html>

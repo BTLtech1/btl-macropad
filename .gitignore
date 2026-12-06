@@ -1,0 +1,5 @@
+build/
+*.elf
+*.map
+tests/*.out
+tests/*.ppm

@@ -1,0 +1,166 @@
+// BTL Macropad - settings page served by the macropad (http://btl-macropad-xxxx.local)
+#pragma once
+static const char WEB_PAGE[] = R"BTLPAGE(<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTL Macropad</title>
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--ink:#1b1b1b;--mute:#666;--line:#d6d6d2;--acc:#0b6bcb;--ok:#1a7f37;--bad:#c62828;--hi:#ffe08a}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--ink:#ececec;--mute:#9a9a9a;--line:#333;--acc:#5aa9ff;--ok:#4cc26a;--bad:#ff6b6b;--hi:#6b5500}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px;border-bottom:1px solid var(--line);background:var(--card)}
+h1{margin:0;font-size:20px;letter-spacing:.2px}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:0 0 8px}
+.sub{color:var(--mute);font-size:13px}main{max-width:820px;margin:0 auto;padding:12px 16px 120px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.ctl{border:1px solid var(--line);border-radius:6px;padding:12px}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 3px}
+input,select,textarea,button{font:inherit;color:inherit}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+textarea{min-height:60px;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+input[type=color]{width:100%;height:36px;border:1px solid var(--line);border-radius:4px;background:none;padding:2px}
+input[type=range]{width:100%}
+button{padding:7px 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.sm{padding:4px 9px;font-size:13px}button.bad{color:var(--bad)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.row>button{flex:0 0 auto}
+.act{border-left:3px solid var(--line);padding-left:9px;margin-top:8px}
+.chk{display:flex;gap:6px;align-items:center;margin-top:8px;color:var(--ink);font-size:14px}
+details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
+.pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.pin{border:1px solid var(--line);border-radius:4px;padding:6px 8px;font-size:13px;transition:background .25s}
+.pin b{font-family:ui-monospace,Consolas,monospace}.pin.low{border-color:var(--acc)}.pin.hit{background:var(--hi)}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px}
+#bar .in{max-width:820px;margin:0 auto;display:flex;gap:10px;align-items:center}
+#msg{flex:1;font-size:14px}.ok{color:var(--ok)}.err{color:var(--bad)}
+.lights li{margin:4px 0}ul{padding-left:18px;margin:6px 0}
+</style></head><body>
+<header><h1>BTL Macropad</h1><div class="sub" id="who">Loading…</div></header>
+<main>
+<section><h2>Lights</h2>
+<div class="sub">WLED lights this pad controls. The first one is the main light (brightness, toy, presets). "All lights on/off" also reaches every WLED light found on your network.</div>
+<div id="lights"></div>
+<div class="row" style="margin-top:8px"><button class="sm" onclick="addLight()">Add light</button><button class="sm" onclick="findLights()">Find lights on my network</button></div>
+<div id="found" class="sub"></div>
+</section>
+
+<section><h2>Dials</h2><div class="grid" id="dials"></div></section>
+
+<section><h2>Keys</h2><div class="sub">Press and hold actions for each key. If a key has no hold action, holding it does the press action.</div>
+<div class="grid" id="keys" style="margin-top:10px"></div>
+<div class="row" style="margin-top:10px"><button class="sm" id="addKey" onclick="addKey()">Add key</button></div>
+</section>
+
+<section><h2>Light toy</h2>
+<label>Mode it starts in</label><select id="toyMode"></select>
+<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Wander</b>: moves on its own. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn to throw the ball up. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes.</div>
+</section>
+
+<section><h2>Wiring checker</h2>
+<details id="pinbox"><summary>Open, then press keys and turn dials: the pins they're wired to light up</summary>
+<div class="sub" style="margin:8px 0">Highlighted = changing right now. Outlined = connected to ground (pressed, or a dial resting on a contact). If a key lights up a pin you didn't expect, pick that pin for it above.</div>
+<div class="pins" id="pins"></div></details>
+</section>
+
+<section><h2>Settings</h2>
+<label>Settings page password (optional; user name "btl")</label><input type="password" id="pagePass" placeholder="No password">
+<details><summary>Change Wi-Fi network</summary>
+<label>Wi-Fi name</label><input type="text" id="wssid"><label>Wi-Fi password</label><input type="password" id="wpass">
+<div class="row" style="margin-top:8px"><button class="sm" onclick="saveWifi()">Save Wi-Fi &amp; restart</button></div></details>
+<details><summary>Update firmware</summary>
+<div class="sub" style="margin:8px 0">Choose a BTL Macropad update file (.bin). Your settings are kept.</div>
+<input type="file" id="fw" accept=".bin"><div class="row" style="margin-top:8px"><button class="sm" onclick="upload()">Upload update</button></div><div id="upst" class="sub"></div></details>
+<details><summary>Factory reset</summary>
+<div class="sub" style="margin:8px 0">Erases Wi-Fi and all button settings. You can also hold both dials down for 10 seconds.</div>
+<button class="sm bad" onclick="factory()">Erase everything</button></details>
+</section>
+</main>
+<div id="bar"><div class="in"><span id="msg"></span><button class="pri" onclick="save()">Save</button></div></div>
+<script>
+const $=s=>document.querySelector(s);
+const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
+const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
+const TOYS=["Ball (flick it)","Follow","Paint","Wander (moves on its own)","Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire"];
+let C=null,M=null,FX=[],PAL=[],PRE={},FOUND=[],dirty=false;
+function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x=="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(x in e&&x!="list")e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
+function opt(v,t,sel){const o=el("option",{value:v},t);if(String(v)===String(sel))o.selected=true;return o}
+function msg(t,c){const m=$("#msg");m.textContent=t;m.className=c||""}
+function touch(){dirty=true;msg("Unsaved changes","")}
+async function api(p,o){const r=await fetch(p,o);if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
+function post(p,b){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}
+function pinName(n){n=+n;if(n<0)return"— not used —";if(M.board=="esp32"){if(n==16)return"RX2 (GPIO 16)";if(n==17)return"TX2 (GPIO 17)";return"D"+n}return"GPIO "+n}
+function pinSel(val,set){const s=el("select",{on:{change:e=>{set(+e.target.value);touch()}}});s.append(opt(-1,"— not used —",val));for(const p of M.ok)s.append(opt(p,pinName(p),val));for(const p of M.warn)s.append(opt(p,pinName(p)+" (boot pin, avoid)",val));return s}
+function numSel(list,val,set,first){// list: array of names (index=id) or object id->name
+  const ent=Array.isArray(list)?list.map((n,i)=>[i,n]).filter(x=>x[1]&&x[1]!="RSVD"&&x[1]!="-"):Object.entries(list).map(([i,o])=>[+i,o]);
+  if(!ent.length){return el("input",{type:"number",value:val,min:first,on:{input:e=>{set(+e.target.value);touch()}}})}
+  const s=el("select",{on:{change:e=>{set(+e.target.value);touch()}}});let has=false;
+  for(const[i,n]of ent){if(i<first)continue;if(i==val)has=true;s.append(opt(i,i+": "+n,val))}
+  if(!has)s.prepend(opt(val,val+": (not found)",val));return s}
+function actEditor(a,title,testable){
+  const box=el("div",{class:"act"});const params=el("div");
+  const type=el("select",{on:{change:e=>{a.t=e.target.value;a.n=a.t=="bri"?128:1;delete a.s;delete a.s2;delete a.b;if(a.t=="url")a.s2="GET";if(a.t=="json")a.s2="main";if(a.t=="color")a.s="FF8800";if(a.t=="toy")a.n=0;draw();touch()}}});
+  for(const[i,t]of ACTS)type.append(opt(i,t,a.t||"none"));
+  function draw(){params.innerHTML="";const t=a.t||"none";
+    if(t=="preset"||t=="save"){params.append(el("label",{},"Preset"),numSel(PRE,a.n||1,v=>a.n=v,1))}
+    if(t=="cycle"){params.append(el("label",{},"Preset numbers, in order"),el("input",{type:"text",value:a.s||"",placeholder:"e.g. 1,2,5",on:{input:e=>{a.s=e.target.value;touch()}}}))}
+    if(t=="light"){const id="dl"+Math.random().toString(36).slice(2);const dl=el("datalist",{id});for(const h of [...C.lights,...FOUND])dl.append(el("option",{value:h}));params.append(el("label",{},"Light IP address"),el("input",{type:"text",value:a.s||"",list:id,placeholder:"192.168.1.128",on:{input:e=>{a.s=e.target.value;touch()}}}),dl)}
+    if(t=="bri"){const v=el("span",{},String(a.n||128));params.append(el("label",{},"Brightness ",v),el("input",{type:"range",min:1,max:255,value:a.n||128,on:{input:e=>{a.n=+e.target.value;v.textContent=a.n;touch()}}}))}
+    if(t=="color"){params.append(el("label",{},"Color"),el("input",{type:"color",value:"#"+(a.s||"FF8800"),on:{input:e=>{a.s=e.target.value.slice(1).toUpperCase();touch()}}}))}
+    if(t=="fx"){params.append(el("label",{},"Effect"),numSel(FX,a.n||0,v=>a.n=v,0))}
+    if(t=="pal"){params.append(el("label",{},"Palette"),numSel(PAL,a.n||0,v=>a.n=v,0))}
+    if(t=="toy"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});TOYS.forEach((n,i)=>s.append(opt(i,n,a.n||0)));params.append(el("label",{},"Mode"),s)}
+    if(t=="url"){const m=el("select",{on:{change:e=>{a.s2=e.target.value;draw();touch()}}});m.append(opt("GET","GET",a.s2),opt("POST","POST",a.s2));
+      params.append(el("label",{},"Web address"),el("input",{type:"text",value:a.s||"",placeholder:"http://192.168.1.50/relay/0?turn=toggle",on:{input:e=>{a.s=e.target.value;touch()}}}),el("label",{},"Method"),m);
+      if(a.s2=="POST")params.append(el("label",{},"Body (optional)"),el("textarea",{value:a.b||"",on:{input:e=>{a.b=e.target.value;touch()}}}))}
+    if(t=="json"){const g=el("select",{on:{change:e=>{a.s2=e.target.value;touch()}}});g.append(opt("main","My lights (from the list above)",a.s2),opt("all","Every WLED light found",a.s2));
+      params.append(el("label",{},"WLED JSON command"),el("textarea",{value:a.b||"",placeholder:'{"on":true,"bri":200}',on:{input:e=>{a.b=e.target.value;touch()}}}),el("label",{},"Send to"),g)}
+  }
+  draw();
+  const head=el("div",{class:"row"},el("div",{},el("label",{},title),type));
+  if(testable)head.append(el("button",{class:"sm",title:"Try this action now",on:{click:()=>test(a)}},"Test"));
+  box.append(head,params);return box}
+async function test(a){try{const r=await post("/api/test",a);msg(r.ok?"Test sent":"Test failed: "+(r.err||"no reply"),r.ok?"ok":"err")}catch(e){msg("Test failed: "+e.message,"err")}}
+function renderLights(){const d=$("#lights");d.innerHTML="";if(!C.lights.length)d.append(el("div",{class:"sub",style:"margin-top:8px"},"No lights yet. Add one or use Find lights."));
+  C.lights.forEach((h,i)=>d.append(el("div",{class:"row",style:"margin-top:8px"},el("input",{type:"text",value:h,placeholder:"192.168.1.50",on:{input:e=>{C.lights[i]=e.target.value.trim();touch()}}}),el("button",{class:"sm",on:{click:()=>{C.lights.splice(i,1);renderLights();touch()}}},"Remove"))))}
+function addLight(){if(C.lights.length>=4){msg("Up to 4 lights","err");return}C.lights.push("");renderLights();touch()}
+async function findLights(){$("#found").textContent="Searching…";try{const r=await post("/api/discover",{});FOUND=r.found||[];showFound()}catch(e){$("#found").textContent="Search failed"}}
+function showFound(){const f=$("#found");f.innerHTML="";if(!FOUND.length){f.textContent="No WLED lights found yet.";return}
+  f.append(el("div",{style:"margin-top:8px"},"Found on your network:"));const ul=el("ul",{class:"lights"});
+  for(const h of FOUND){const li=el("li",{},h+" ");if(!C.lights.includes(h))li.append(el("button",{class:"sm",on:{click:()=>{if(C.lights.length<4){C.lights.push(h);renderLights();showFound();touch()}}}},"Add"));else li.append(el("span",{class:"sub"},"(added)"));ul.append(li)}f.append(ul)}
+function renderDials(){const d=$("#dials");d.innerHTML="";C.dials.forEach((x,i)=>{const role=el("select",{on:{change:e=>{x.role=e.target.value;touch()}}});for(const[r,t]of ROLES)role.append(opt(r,t,x.role));
+  d.append(el("div",{class:"ctl"},el("h3",{},"Dial "+(i+1)),el("label",{},"Turning it"),role,
+    el("label",{class:"chk"},el("input",{type:"checkbox",checked:!!x.rev,on:{change:e=>{x.rev=e.target.checked;touch()}}}),"Reverse direction"),
+    actEditor(x.push,"Push",true),actEditor(x.hold,"Hold (1.2 s)",true),
+    el("details",{},el("summary",{},"Wiring"),el("label",{},"A pin"),pinSel(x.a,v=>x.a=v),el("label",{},"B pin"),pinSel(x.b,v=>x.b=v),el("label",{},"Push pin"),pinSel(x.sw,v=>x.sw=v))))})}
+function renderKeys(){const d=$("#keys");d.innerHTML="";C.keys.forEach((k,i)=>{const sum=el("summary",{},"Wiring: "+pinName(k.pin));
+  d.append(el("div",{class:"ctl"},el("div",{class:"row"},el("input",{type:"text",value:k.name||"",placeholder:"Key "+(i+1),on:{input:e=>{k.name=e.target.value;touch()}}}),el("button",{class:"sm bad",title:"Remove key",on:{click:()=>{C.keys.splice(i,1);renderKeys();touch()}}},"✕")),
+    actEditor(k.press,"Press",true),actEditor(k.hold,"Hold (1.5 s)",true),
+    el("details",{},sum,el("label",{},"Pin"),pinSel(k.pin,v=>{k.pin=v;sum.textContent="Wiring: "+pinName(v)}))))});
+  $("#addKey").disabled=C.keys.length>=12}
+function addKey(){if(C.keys.length>=12)return;const n=C.keys.length+1;C.keys.push({pin:-1,name:"Key "+n,press:{t:"preset",n:n},hold:{t:"save",n:n}});renderKeys();touch()}
+function renderAll(){renderLights();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>t.append(opt(i,n,C.toyMode)));t.onchange=e=>{C.toyMode=+e.target.value;touch()};
+  $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
+async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;
+  if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
+async function saveWifi(){const s=$("#wssid").value.trim();if(!s){msg("Enter a Wi-Fi name","err");return}
+  if(!confirm("The pad will restart and join "+s+". If the password is wrong it opens its setup network again."))return;
+  try{await post("/api/wifi",{ssid:s,pass:$("#wpass").value});msg("Restarting…","ok")}catch(e){msg(e.message,"err")}}
+function upload(){const f=$("#fw").files[0];if(!f){msg("Choose a .bin file first","err");return}const fd=new FormData();fd.append("update",f,f.name);
+  const x=new XMLHttpRequest();x.open("POST","/update");x.upload.onprogress=e=>{if(e.lengthComputable)$("#upst").textContent="Uploading "+Math.round(e.loaded*100/e.total)+"%"};
+  x.onload=()=>{if(x.status==200){$("#upst").textContent="Updated! Restarting…";setTimeout(()=>location.reload(),9000)}else $("#upst").textContent="Update failed: "+x.responseText};
+  x.onerror=()=>$("#upst").textContent="Upload failed";x.send(fd)}
+async function factory(){if(!confirm("Erase Wi-Fi and every button setting? This can't be undone."))return;try{await post("/api/reset",{});msg("Erased. The pad is restarting into setup mode.","ok")}catch(e){msg(e.message,"err")}}
+// Wiring checker
+let pinTimer=null,pinPrev={};
+function usedBy(p){const u=[];C.dials.forEach((x,i)=>{if(x.a==p)u.push("Dial "+(i+1)+" A");if(x.b==p)u.push("Dial "+(i+1)+" B");if(x.sw==p)u.push("Dial "+(i+1)+" push")});C.keys.forEach((k,i)=>{if(k.pin==p)u.push(k.name||"Key "+(i+1))});return u.join(", ")||"not used"}
+async function pollPins(){try{const r=await api("/api/pins");const d=$("#pins");d.innerHTML="";for(const p of r.pins){const hit=pinPrev[p.g]!==undefined&&p.c!=pinPrev[p.g];pinPrev[p.g]=p.c;
+  d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
+$("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
+async function status(){try{const s=await api("/api/status");$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"");FOUND=s.found||FOUND}catch(e){$("#who").textContent="Can't reach the pad"}}
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
+(async()=>{try{M=await api("/api/meta");C=await api("/api/config");renderAll();status();setInterval(status,8000);
+  const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);
+  if(fx.status=="fulfilled"&&Array.isArray(fx.value))FX=fx.value;if(pal.status=="fulfilled"&&Array.isArray(pal.value))PAL=pal.value;
+  if(pre.status=="fulfilled"&&typeof pre.value=="object"){for(const[i,o]of Object.entries(pre.value))if(+i>0&&o&&o.n!==undefined)PRE[i]=o.n||("Preset "+i)}
+  renderAll();msg("")}catch(e){msg("Couldn't load settings: "+e.message,"err")}})();
+</script></body></html>)BTLPAGE";

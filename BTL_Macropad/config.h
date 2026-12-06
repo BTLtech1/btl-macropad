@@ -1,0 +1,361 @@
+// BTL Macropad - settings and button actions.
+// Pure logic + ArduinoJson only (no Arduino calls) so it can be unit-tested on a PC.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <ArduinoJson.h>
+
+namespace cfg {
+
+// ---------------- Actions ----------------
+enum class Act : uint8_t {
+  None = 0,
+  Preset,      // n = preset id
+  SavePreset,  // n = preset id: save the current look there
+  Cycle,       // text = "1,2,3": each press steps to the next preset in the list
+  AllToggle,   // every WLED light on/off together
+  AllOn, AllOff,
+  LightToggle, // text = one light's IP
+  Brightness,  // n = 1-255
+  Color,       // text = "FF8800"
+  Effect,      // n = effect id
+  EffectNext, EffectPrev,
+  Palette,     // n = palette id
+  Toy,         // n = toy mode 0-11 (see toy_logic.h)
+  ToyNext, ToyStop,
+  Url,         // text = URL, text2 = "GET"/"POST", body = POST body
+  Json,        // body = raw WLED JSON, text2 = "main" or "all"
+  Count
+};
+
+struct ActInfo { Act a; const char* id; const char* label; };
+static const ActInfo ACTS[] = {
+  {Act::None,        "none",     "Nothing"},
+  {Act::Preset,      "preset",   "WLED preset"},
+  {Act::SavePreset,  "save",     "Save current look to preset"},
+  {Act::Cycle,       "cycle",    "Cycle through presets"},
+  {Act::AllToggle,   "all",      "All WLED lights on/off"},
+  {Act::AllOn,       "allon",    "All WLED lights on"},
+  {Act::AllOff,      "alloff",   "All WLED lights off"},
+  {Act::LightToggle, "light",    "One light on/off"},
+  {Act::Brightness,  "bri",      "Set brightness"},
+  {Act::Color,       "color",    "Set color"},
+  {Act::Effect,      "fx",       "Set effect"},
+  {Act::EffectNext,  "fxnext",   "Next effect"},
+  {Act::EffectPrev,  "fxprev",   "Previous effect"},
+  {Act::Palette,     "pal",      "Set palette"},
+  {Act::Toy,         "toy",      "Start light toy"},
+  {Act::ToyNext,     "toynext",  "Next toy mode"},
+  {Act::ToyStop,     "toystop",  "Stop light toy"},
+  {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
+  {Act::Json,        "json",     "Custom WLED command"},
+};
+const int ACT_COUNT = sizeof(ACTS) / sizeof(ACTS[0]);
+
+inline const char* actId(Act a) {
+  for (int i = 0; i < ACT_COUNT; i++) if (ACTS[i].a == a) return ACTS[i].id;
+  return "none";
+}
+inline Act actFromId(const char* id) {
+  if (!id) return Act::None;
+  for (int i = 0; i < ACT_COUNT; i++) if (strcmp(ACTS[i].id, id) == 0) return ACTS[i].a;
+  return Act::None;
+}
+
+struct Action {
+  Act a = Act::None;
+  int n = 1;
+  char text[96] = "";    // light IP, color hex, preset list, URL
+  char text2[8] = "";    // URL method, JSON target
+  char body[192] = "";   // POST body / custom JSON
+};
+
+inline void copyStr(char* dst, size_t cap, const char* src) {
+  if (!src) src = "";
+  strncpy(dst, src, cap - 1);
+  dst[cap - 1] = 0;
+}
+
+inline Action makeAction(Act a, int n = 1, const char* text = "", const char* text2 = "", const char* body = "") {
+  Action x; x.a = a; x.n = n;
+  copyStr(x.text, sizeof(x.text), text);
+  copyStr(x.text2, sizeof(x.text2), text2);
+  copyStr(x.body, sizeof(x.body), body);
+  return x;
+}
+
+inline void actionFromJson(JsonVariantConst v, Action& x) {
+  x = Action();
+  if (v.isNull()) return;
+  x.a = actFromId(v["t"] | "none");
+  x.n = v["n"] | 1;
+  copyStr(x.text, sizeof(x.text), v["s"] | "");
+  copyStr(x.text2, sizeof(x.text2), v["s2"] | "");
+  copyStr(x.body, sizeof(x.body), v["b"] | "");
+}
+
+inline void actionToJson(const Action& x, JsonObject o) {
+  o["t"] = actId(x.a);
+  o["n"] = x.n;
+  if (x.text[0])  o["s"] = x.text;
+  if (x.text2[0]) o["s2"] = x.text2;
+  if (x.body[0])  o["b"] = x.body;
+}
+
+// Next preset in a "1,2,3" list after `current` (wraps). Returns -1 if the list is empty.
+inline int cycleNext(const char* list, int current) {
+  int vals[32], n = 0;
+  const char* p = list;
+  while (*p && n < 32) {
+    while (*p == ' ' || *p == ',') p++;
+    if (!*p) break;
+    int v = atoi(p);
+    if (v > 0 && v <= 250) vals[n++] = v;
+    while (*p && *p != ',') p++;
+  }
+  if (n == 0) return -1;
+  for (int i = 0; i < n; i++) if (vals[i] == current) return vals[(i + 1) % n];
+  return vals[0];
+}
+
+// Valid 6-digit hex color -> r,g,b
+inline bool parseHex(const char* s, uint8_t& r, uint8_t& g, uint8_t& b) {
+  if (!s) return false;
+  if (*s == '#') s++;
+  if (strlen(s) != 6) return false;
+  for (int i = 0; i < 6; i++) {
+    char c = s[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+  }
+  unsigned long v = strtoul(s, nullptr, 16);
+  r = (v >> 16) & 0xFF; g = (v >> 8) & 0xFF; b = v & 0xFF;
+  return true;
+}
+
+// Who a WLED command goes to
+enum class Target : uint8_t { Mine, Everywhere, One };
+
+// For actions that are a plain WLED JSON command: fills `out` and the target.
+// Returns false for actions that need special handling (toy, URL, cycle, one-light toggle, none).
+inline bool wledBody(const Action& x, char* out, size_t cap, Target& to) {
+  to = Target::Mine;
+  uint8_t r, g, b;
+  switch (x.a) {
+    case Act::Preset:     snprintf(out, cap, "{\"ps\":%d}", x.n < 1 ? 1 : (x.n > 250 ? 250 : x.n)); return true;
+    case Act::SavePreset: snprintf(out, cap, "{\"psave\":%d,\"ib\":true,\"sb\":true}", x.n < 1 ? 1 : (x.n > 250 ? 250 : x.n)); return true;
+    case Act::AllOn:      to = Target::Everywhere; snprintf(out, cap, "{\"on\":true}"); return true;
+    case Act::AllOff:     to = Target::Everywhere; snprintf(out, cap, "{\"on\":false}"); return true;
+    case Act::Brightness: snprintf(out, cap, "{\"on\":true,\"bri\":%d}", x.n < 1 ? 1 : (x.n > 255 ? 255 : x.n)); return true;
+    case Act::Color:
+      if (!parseHex(x.text, r, g, b)) return false;
+      snprintf(out, cap, "{\"on\":true,\"seg\":{\"col\":[[%d,%d,%d]]}}", r, g, b); return true;
+    case Act::Effect:     snprintf(out, cap, "{\"on\":true,\"seg\":{\"fx\":%d}}", x.n < 0 ? 0 : x.n); return true;
+    case Act::EffectNext: snprintf(out, cap, "{\"seg\":{\"fx\":\"~\"}}"); return true;
+    case Act::EffectPrev: snprintf(out, cap, "{\"seg\":{\"fx\":\"~-\"}}"); return true;
+    case Act::Palette:    snprintf(out, cap, "{\"seg\":{\"pal\":%d}}", x.n < 0 ? 0 : x.n); return true;
+    case Act::Json:
+      if (!x.body[0]) return false;
+      to = (strcmp(x.text2, "all") == 0) ? Target::Everywhere : Target::Mine;
+      copyStr(out, cap, x.body); return true;
+    default: return false;
+  }
+}
+
+// ---------------- Dials ----------------
+enum class Role : uint8_t { None = 0, Brightness, Toy, Speed, Effect, Palette, Count };
+static const char* ROLE_IDS[]    = {"none", "bri", "toy", "speed", "fx", "pal"};
+inline const char* roleId(Role r) { return ROLE_IDS[(int)r < (int)Role::Count ? (int)r : 0]; }
+inline Role roleFromId(const char* id) {
+  for (int i = 0; i < (int)Role::Count; i++) if (id && strcmp(ROLE_IDS[i], id) == 0) return (Role)i;
+  return Role::None;
+}
+
+const int MAX_KEYS = 12;
+const int MAX_LIGHTS = 4;
+
+struct Dial {
+  int8_t a = -1, b = -1, sw = -1;
+  bool rev = false;
+  Role role = Role::None;
+  Action push, hold;
+};
+
+struct Key {
+  int8_t pin = -1;
+  char name[20] = "";
+  Action press, hold;
+};
+
+struct Config {
+  int8_t led = 2;
+  bool ledInv = false;          // C3 SuperMini LED is on when LOW
+  Dial dial[2];
+  uint8_t keyCount = 0;
+  Key key[MAX_KEYS];
+  uint8_t toyMode = 0;
+  char pagePass[33] = "";       // optional password for the settings page
+  char lights[MAX_LIGHTS][40];  // WLED light IPs this pad controls (first = main)
+  uint8_t lightCount = 0;
+  Config() { for (auto& l : lights) l[0] = 0; }
+};
+
+// ---------------- Boards ----------------
+struct Board {
+  const char* id;
+  const char* name;
+  const int8_t* okPins; int okCount;      // pins allowed for buttons/dials
+  const int8_t* warnPins; int warnCount;  // allowed but risky (boot pins)
+  int8_t led; bool ledInv;
+};
+// ESP32 DevKit: 15 pins with built-in pull-ups that don't affect booting
+static const int8_t ESP32_OK[]   = {4, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
+static const int8_t ESP32_WARN[] = {5, 15};                 // boot-strapping pins: work, but avoid
+// ESP32-C3 SuperMini
+static const int8_t C3_OK[]   = {0, 1, 3, 4, 5, 6, 7, 10, 20, 21};
+static const int8_t C3_WARN[] = {2, 9};                     // 9 = BOOT button; 8 = LED (not offered)
+static const Board BOARDS[] = {
+  {"esp32", "ESP32 DevKit",       ESP32_OK, sizeof(ESP32_OK), ESP32_WARN, sizeof(ESP32_WARN), 2, false},
+  {"c3",    "ESP32-C3 SuperMini", C3_OK,    sizeof(C3_OK),    C3_WARN,    sizeof(C3_WARN),    8, true},
+};
+inline const Board& board(const char* id) {
+  for (auto& b : BOARDS) if (strcmp(b.id, id) == 0) return b;
+  return BOARDS[0];
+}
+inline bool pinAllowed(const Board& b, int pin) {
+  for (int i = 0; i < b.okCount; i++) if (b.okPins[i] == pin) return true;
+  for (int i = 0; i < b.warnCount; i++) if (b.warnPins[i] == pin) return true;
+  return false;
+}
+
+// Factory settings for each board (the ESP32 layout matches the BTL wiring diagram).
+inline Config defaults(const char* boardId) {
+  Config c;
+  const Board& b = board(boardId);
+  c.led = b.led; c.ledInv = b.ledInv;
+  bool c3 = strcmp(b.id, "c3") == 0;
+  // Dial 1: brightness, push = all lights, Dial 2: toy
+  c.dial[0].a = c3 ? 0 : 32;  c.dial[0].b = c3 ? 1 : 33;  c.dial[0].sw = c3 ? 3 : 25;
+  c.dial[0].role = Role::Brightness;
+  c.dial[0].push = makeAction(Act::AllToggle);
+  c.dial[1].a = c3 ? 4 : 26;  c.dial[1].b = c3 ? 5 : 27;  c.dial[1].sw = c3 ? 6 : 14;
+  c.dial[1].role = Role::Toy;
+  c.dial[1].push = makeAction(Act::ToyNext);
+  c.dial[1].hold = makeAction(Act::ToyStop);
+  static const int8_t esp32Keys[] = {23, 22, 21, 19, 18, 17, 16, 4, 13};
+  static const int8_t c3Keys[]    = {7, 10, 20, 21};
+  c.keyCount = c3 ? 4 : 9;
+  for (int i = 0; i < c.keyCount; i++) {
+    c.key[i].pin = c3 ? c3Keys[i] : esp32Keys[i];
+    snprintf(c.key[i].name, sizeof(c.key[i].name), "Key %d", i + 1);
+    c.key[i].press = makeAction(Act::Preset, i + 1);
+    c.key[i].hold  = makeAction(Act::SavePreset, i + 1);
+  }
+  return c;
+}
+
+// ---------------- JSON ----------------
+inline void toJson(const Config& c, JsonDocument& doc) {
+  doc.clear();
+  doc["v"] = 1;
+  doc["led"] = c.led;
+  doc["ledInv"] = c.ledInv;
+  doc["toyMode"] = c.toyMode;
+  doc["pagePass"] = c.pagePass;
+  JsonArray L = doc["lights"].to<JsonArray>();
+  for (int i = 0; i < c.lightCount; i++) L.add(c.lights[i]);
+  JsonArray D = doc["dials"].to<JsonArray>();
+  for (int i = 0; i < 2; i++) {
+    JsonObject d = D.add<JsonObject>();
+    d["a"] = c.dial[i].a; d["b"] = c.dial[i].b; d["sw"] = c.dial[i].sw;
+    d["rev"] = c.dial[i].rev;
+    d["role"] = roleId(c.dial[i].role);
+    actionToJson(c.dial[i].push, d["push"].to<JsonObject>());
+    actionToJson(c.dial[i].hold, d["hold"].to<JsonObject>());
+  }
+  JsonArray K = doc["keys"].to<JsonArray>();
+  for (int i = 0; i < c.keyCount; i++) {
+    JsonObject k = K.add<JsonObject>();
+    k["pin"] = c.key[i].pin;
+    k["name"] = c.key[i].name;
+    actionToJson(c.key[i].press, k["press"].to<JsonObject>());
+    actionToJson(c.key[i].hold, k["hold"].to<JsonObject>());
+  }
+}
+
+// Reads settings over `base` (missing fields keep base values).
+inline void fromJson(JsonVariantConst doc, Config& c) {
+  c.led = doc["led"] | c.led;
+  c.ledInv = doc["ledInv"] | c.ledInv;
+  c.toyMode = doc["toyMode"] | c.toyMode;
+  if (c.toyMode > 11) c.toyMode = 0;
+  if (doc["pagePass"].is<const char*>()) copyStr(c.pagePass, sizeof(c.pagePass), doc["pagePass"]);
+  if (doc["lights"].is<JsonArrayConst>()) {
+    c.lightCount = 0;
+    for (JsonVariantConst v : doc["lights"].as<JsonArrayConst>()) {
+      const char* s = v | "";
+      if (s[0] && c.lightCount < MAX_LIGHTS) copyStr(c.lights[c.lightCount++], sizeof(c.lights[0]), s);
+    }
+  }
+  if (doc["dials"].is<JsonArrayConst>()) {
+    int i = 0;
+    for (JsonVariantConst d : doc["dials"].as<JsonArrayConst>()) {
+      if (i >= 2) break;
+      Dial& x = c.dial[i++];
+      x.a = d["a"] | x.a; x.b = d["b"] | x.b; x.sw = d["sw"] | x.sw;
+      x.rev = d["rev"] | x.rev;
+      if (d["role"].is<const char*>()) x.role = roleFromId(d["role"]);
+      if (!d["push"].isNull()) actionFromJson(d["push"], x.push);
+      if (!d["hold"].isNull()) actionFromJson(d["hold"], x.hold);
+    }
+  }
+  if (doc["keys"].is<JsonArrayConst>()) {
+    c.keyCount = 0;
+    for (JsonVariantConst k : doc["keys"].as<JsonArrayConst>()) {
+      if (c.keyCount >= MAX_KEYS) break;
+      Key& x = c.key[c.keyCount++];
+      x = Key();
+      x.pin = k["pin"] | -1;
+      copyStr(x.name, sizeof(x.name), k["name"] | "");
+      actionFromJson(k["press"], x.press);
+      actionFromJson(k["hold"], x.hold);
+    }
+  }
+}
+
+// Checks pins: allowed on this board and not used twice. Writes a reason into err.
+inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
+  int used[64]; int n = 0;
+  auto check = [&](int pin, const char* what) -> bool {
+    if (pin < 0) return true;                         // unused
+    if (!pinAllowed(b, pin)) { snprintf(err, cap, "%s: GPIO %d can't be used on the %s", what, pin, b.name); return false; }
+    for (int i = 0; i < n; i++) if (used[i] == pin) { snprintf(err, cap, "%s: GPIO %d is already used by another control", what, pin); return false; }
+    used[n++] = pin;
+    return true;
+  };
+  char what[40];
+  for (int i = 0; i < 2; i++) {
+    snprintf(what, sizeof(what), "Dial %d A", i + 1);    if (!check(c.dial[i].a, what)) return false;
+    snprintf(what, sizeof(what), "Dial %d B", i + 1);    if (!check(c.dial[i].b, what)) return false;
+    snprintf(what, sizeof(what), "Dial %d push", i + 1); if (!check(c.dial[i].sw, what)) return false;
+    if ((c.dial[i].a < 0) != (c.dial[i].b < 0)) { snprintf(err, cap, "Dial %d needs both A and B pins (or neither)", i + 1); return false; }
+  }
+  for (int i = 0; i < c.keyCount; i++) {
+    snprintf(what, sizeof(what), "%s", c.key[i].name[0] ? c.key[i].name : "Key");
+    if (!check(c.key[i].pin, what)) return false;
+  }
+  err[0] = 0;
+  return true;
+}
+
+// True if anything that needs a restart (pins, LED) changed.
+inline bool pinsChanged(const Config& x, const Config& y) {
+  if (x.led != y.led || x.ledInv != y.ledInv || x.keyCount != y.keyCount) return true;
+  for (int i = 0; i < 2; i++)
+    if (x.dial[i].a != y.dial[i].a || x.dial[i].b != y.dial[i].b || x.dial[i].sw != y.dial[i].sw) return true;
+  for (int i = 0; i < x.keyCount; i++) if (x.key[i].pin != y.key[i].pin) return true;
+  return false;
+}
+
+}  // namespace cfg

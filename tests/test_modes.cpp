@@ -1,0 +1,95 @@
+#include "../BTL_Macropad/toy_logic.h"
+#include <cstdio>
+#include <vector>
+using namespace toy;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire"};
+int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
+int main() {
+  CHECK((int)Mode::Count == 12);
+  // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
+  for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
+    Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
+    std::vector<uint8_t> px(len * 3 + 3, 0); px[len * 3] = 0xAB; px[len * 3 + 1] = 0xCD; px[len * 3 + 2] = 0xEF;
+    for (int f = 0; f < 50 * 15; f++) {
+      if (f % 7 == 0) t.input((f / 7) % 5 - 2);
+      if (f == 300) t.input(500);
+      if (f == 301) t.input(-500);
+      t.step(0.02f); render(t, px.data(), 0.02f);
+      CHECK(t.pos >= 0 && t.pos <= len - 1);
+      if (fails > 5) return 1;
+    }
+    CHECK(px[len * 3] == 0xAB && px[len * 3 + 1] == 0xCD && px[len * 3 + 2] == 0xEF);   // no writes past the end
+    for (auto& q : t.parts) if (q.live) CHECK(q.pos >= 0 && q.pos <= len - 1);
+  }
+  // Swing: pumping in rhythm grows the swing; it then dies down
+  { Toy t; t.begin(300); t.setMode(Mode::Swing); float maxD = 0;
+    for (int f = 0; f < 50 * 6; f++) { if (f % 55 == 0) t.input(t.vel >= 0 ? 2 : -2); t.step(0.02f); maxD = fmaxf(maxD, fabsf(t.pos - t.center())); }
+    CHECK(maxD > 20);
+    for (int f = 0; f < 50 * 40; f++) t.step(0.02f);
+    CHECK(!t.moving()); }
+  // Spring: stretches while turning, overshoots the middle after letting go, settles
+  { Toy t; t.begin(300); t.setMode(Mode::Spring);
+    for (int i = 0; i < 20; i++) { t.input(2); t.step(0.02f); }
+    float stretched = t.pos - t.center(); CHECK(stretched > 30);
+    float minRel = 0; for (int f = 0; f < 50 * 2; f++) { t.step(0.02f); minRel = fminf(minRel, t.pos - t.center()); }
+    CHECK(minRel < -5);                        // wobbled past the middle
+    for (int f = 0; f < 50 * 10; f++) t.step(0.02f);
+    CHECK(!t.moving()); }
+  // Bounce: thrown up, falls, bounces lower each time, comes to rest on the floor
+  { Toy t; t.begin(300); t.setMode(Mode::Bounce); t.input(8);
+    std::vector<float> peaks; float last = 0; bool up = true;
+    for (int f = 0; f < 50 * 15; f++) { t.step(0.02f); if (up && t.pos < last) { peaks.push_back(last); up = false; } if (!up && t.pos > last) up = true; last = t.pos; }
+    CHECK(peaks.size() >= 3); if (peaks.size() >= 3) CHECK(peaks[0] > peaks[1] && peaks[1] > peaks[2]);
+    CHECK(!t.moving() && t.pos == 0); }
+  // Campfire: stoking makes it taller; it dies out if left alone
+  { Toy t; t.begin(300); t.setMode(Mode::Campfire); std::vector<uint8_t> px(900, 0);
+    for (int f = 0; f < 50; f++) { t.step(0.02f); render(t, px.data(), 0.02f); } int small = lit(px);
+    for (int i = 0; i < 12; i++) t.input(1);
+    for (int f = 0; f < 50; f++) { t.step(0.02f); render(t, px.data(), 0.02f); } int big = lit(px);
+    CHECK(big > small + 40);
+    for (int f = 0; f < 50 * 40; f++) t.step(0.02f);
+    CHECK(!t.moving()); }
+  // Rain: wind pushes drops one way
+  { Toy t; t.begin(300); t.setMode(Mode::Rain); for (int i = 0; i < 10; i++) t.input(3);
+    for (int f = 0; f < 25; f++) t.step(0.02f);
+    int right = 0, left = 0; for (auto& q : t.parts) if (q.live) { if (q.vel > 0) right++; else left++; }
+    CHECK(right > left * 3); CHECK(t.moving()); }
+  // Swarm: fireflies gather around the dial position
+  { Toy t; t.begin(300); t.setMode(Mode::Swarm); for (int i = 0; i < 40; i++) t.input(2);  // target ~229
+    for (int f = 0; f < 50 * 4; f++) t.step(0.02f);
+    float avg = 0; int n = 0; for (auto& q : t.parts) if (q.live) { avg += q.pos; n++; } avg /= n;
+    CHECK(n == 24 && fabsf(avg - t.target) < 25); }
+  // Rain vs Fire: clash point follows the dial; bigger explosions near the ends
+  { auto sparksAt = [](int clicks) { Toy t; t.begin(300); t.setSeed(5); t.setMode(Mode::RainVsFire);
+      for (int i = 0; i < abs(clicks); i++) t.input(clicks > 0 ? 1 : -1);
+      int total = 0; for (int f = 0; f < 50 * 3; f++) { t.step(0.02f); for (auto& s : t.sparks) total += s.live; }
+      return std::make_pair(total, t.front); };
+    auto mid = sparksAt(0), edge = sparksAt(70);           // target = 149.5 + 140
+    CHECK(fabsf(edge.second - 289.5f) < 3);
+    CHECK(edge.first > mid.first * 2);
+    printf("Rain vs Fire sparks: middle %d, near the end %d\n", mid.first, edge.first); }
+  printf(fails ? "%d FAILED\n" : "all new mode tests passed\n", fails);
+  // Pictures: each new mode over 8 s
+  int modes[] = {5, 6, 7, 8, 9, 10, 11};
+  for (int m : modes) {
+    Toy t; t.begin(300); t.setSeed(1234); t.setMode((Mode)m);
+    std::vector<uint8_t> px(900, 0), img;
+    for (int f = 0; f < 400; f++) {
+      switch (m) {
+        case 5: if (f < 160 && f % 55 == 0) t.input(t.vel >= 0 ? 3 : -3); break;
+        case 6: if ((f > 20 && f < 40) || (f > 200 && f < 230)) t.input(f < 100 ? 3 : -3); break;
+        case 7: if (f == 10 || f == 11 || f == 12 || f == 230 || f == 231) t.input(4); break;
+        case 8: if (f > 100 && f < 140 && f % 3 == 0) t.input(1); break;
+        case 9: if (f > 120 && f < 160) t.input(2); if (f > 260 && f < 300) t.input(-2); break;
+        case 10: if (f > 50 && f < 120) t.input(2); if (f > 220 && f < 330) t.input(-2); break;
+        case 11: if (f > 60 && f < 130) t.input(2); if (f > 200 && f < 330) t.input(-2); break;
+      }
+      t.step(0.02f); render(t, px.data(), 0.02f); img.insert(img.end(), px.begin(), px.end());
+    }
+    char fn[32]; snprintf(fn, sizeof fn, "mode_%d.ppm", m);
+    FILE* o = fopen(fn, "wb"); fprintf(o, "P6\n300 400\n255\n"); fwrite(img.data(), 1, img.size(), o); fclose(o);
+  }
+  return fails != 0;
+}

@@ -1,0 +1,117 @@
+#include "../BTL_Macropad/panel_logic.h"
+#include <cassert>
+#include <cstdio>
+using namespace panel;
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+int feedSeq(DetentCounter& d, const uint8_t* s, int n) { int t = 0; for (int i = 0; i < n; i++) t += d.feed(s[i]); return t; }
+
+int main() {
+  // One clockwise click: 3 -> 2 -> 0 -> 1 -> 3 (A leads)
+  const uint8_t cw[] = {2, 0, 1, 3};
+  const uint8_t ccw[] = {1, 0, 2, 3};
+  DetentCounter d;
+  CHECK(feedSeq(d, cw, 4) == 1);
+  CHECK(feedSeq(d, ccw, 4) == -1);
+  // 5 clicks each way
+  int t = 0; for (int i = 0; i < 5; i++) t += feedSeq(d, cw, 4); CHECK(t == 5);
+  t = 0; for (int i = 0; i < 5; i++) t += feedSeq(d, ccw, 4); CHECK(t == -5);
+  // Bounce mid-click (2->0->2->0) still one click
+  const uint8_t bouncy[] = {2, 0, 2, 0, 1, 3};
+  CHECK(feedSeq(d, bouncy, 6) == 1);
+  // Half turn then back: no click
+  const uint8_t wobble[] = {2, 0, 2, 3};
+  CHECK(feedSeq(d, wobble, 4) == 0);
+  // Bounce at rest position: no click
+  const uint8_t restBounce[] = {2, 3, 2, 3};
+  CHECK(feedSeq(d, restBounce, 4) == 0);
+  // Missed transition (3 -> 0 skips) does not create a click by itself
+  const uint8_t skip[] = {0, 3};
+  CHECK(feedSeq(d, skip, 2) == 0);
+
+  // Acceleration
+  CHECK(accelSteps(1, 500) == 1);
+  CHECK(accelSteps(1, 60) == 2);
+  CHECK(accelSteps(-1, 10) == -4);
+
+  // State parsing (trimmed real WLED /json/state shape)
+  const char* js = "{\"on\":false,\"bri\":77,\"transition\":7,\"ps\":-1,\"seg\":[{\"id\":0,\"start\":0,\"stop\":50,"
+                   "\"bri\":255,\"fx\":28,\"sx\":201,\"ix\":128,\"rev\":true,\"mi\":false,\"on\":true}]}";
+  LightState st;
+  CHECK(parseState(js, st));
+  CHECK(st.on == false);
+  CHECK(st.bri == 77);
+  CHECK(st.speed == 201);
+  CHECK(st.reverse == true);
+  CHECK(st.mirror == false);
+  CHECK(!parseState("garbage", st));
+
+  // Payloads
+  char b[96];
+  payloadBrightness(b, sizeof b, 300); CHECK(strcmp(b, "{\"on\":true,\"bri\":255}") == 0);
+  payloadBrightness(b, sizeof b, -4);  CHECK(strcmp(b, "{\"on\":true,\"bri\":1}") == 0);
+  payloadSpeed(b, sizeof b, true, 140); CHECK(strcmp(b, "{\"seg\":{\"sx\":140}}") == 0);
+  payloadSpeed(b, sizeof b, false, 140); CHECK(strcmp(b, "{\"seg\":[{\"id\":0,\"sx\":140}]}") == 0);
+  payloadReverse(b, sizeof b, true, true); CHECK(strcmp(b, "{\"seg\":{\"rev\":true}}") == 0);
+  payloadMirror(b, sizeof b, true, false); CHECK(strcmp(b, "{\"seg\":{\"mi\":false}}") == 0);
+  payloadEffect(b, sizeof b, true, false); CHECK(strcmp(b, "{\"seg\":{\"fx\":\"~-\"}}") == 0);
+  payloadToggle(b, sizeof b); CHECK(strcmp(b, "{\"on\":\"t\"}") == 0);
+
+  // Buttons: bounce, short, long
+  Button btn; uint32_t t0 = 1000; Press p; int shorts = 0, longs = 0;
+  bool seq[] = {false, true, false, true, false}; // bouncy press
+  for (int i = 0; i < 5; i++) { p = btn.update(seq[i], t0 + i); if (p == Press::Short) shorts++; }
+  for (uint32_t ms = 10; ms < 200; ms++) { p = btn.update(false, t0 + ms); if (p == Press::Short) shorts++; if (p == Press::Long) longs++; }
+  for (uint32_t ms = 200; ms < 300; ms++) { p = btn.update(true, t0 + ms); if (p == Press::Short) shorts++; if (p == Press::Long) longs++; }
+  CHECK(shorts == 1 && longs == 0);
+  shorts = longs = 0;
+  for (uint32_t ms = 300; ms < 1500; ms++) { p = btn.update(false, t0 + ms); if (p == Press::Short) shorts++; if (p == Press::Long) longs++; }
+  for (uint32_t ms = 1500; ms < 1600; ms++) { p = btn.update(true, t0 + ms); if (p == Press::Short) shorts++; if (p == Press::Long) longs++; }
+  CHECK(shorts == 0 && longs == 1);
+
+  // ---- Move dial ----
+  // Parse fx / segment range / offset
+  const char* js2 = "{\"on\":true,\"bri\":128,\"seg\":[{\"id\":0,\"start\":50,\"stop\":150,\"len\":100,"
+                    "\"of\":7,\"fx\":38,\"sx\":128,\"rev\":false,\"mi\":false},"
+                    "{\"id\":1,\"start\":150,\"stop\":300,\"of\":0,\"fx\":0}]}";
+  LightState s2;
+  CHECK(parseState(js2, s2));
+  CHECK(s2.fx == 38);
+  CHECK(s2.segStart == 50 && s2.segStop == 150);   // first segment, not the second
+  CHECK(s2.offset == 7);
+
+  // Mode cycling wraps
+  MoveMode m = MoveMode::Direction;
+  m = nextMode(m); CHECK(m == MoveMode::Slide);
+  m = nextMode(m); CHECK(m == MoveMode::Fill);
+  m = nextMode(m); CHECK(m == MoveMode::Shift);
+  m = nextMode(m); CHECK(m == MoveMode::Direction);
+
+  // Slide stays inside the segment
+  CHECK(slideClamp(-10, 20, 0, 300) == 0);
+  CHECK(slideClamp(290, 20, 0, 300) == 280);
+  CHECK(slideClamp(100, 20, 50, 150) == 100);
+  CHECK(slideClamp(10, 20, 50, 150) == 50);
+  CHECK(slideClamp(500, 200, 50, 150) == 50);     // block wider than segment
+  // Wrap for Shift
+  CHECK(wrapMod(-3, 300) == 297);
+  CHECK(wrapMod(305, 300) == 5);
+  CHECK(wrapMod(4, 0) == 0);
+
+  // Payloads
+  payloadWindow(b, sizeof b, 120, 140);
+  CHECK(strcmp(b, "{\"seg\":[{\"id\":0,\"start\":120,\"stop\":140}]}") == 0);
+  payloadFill(b, sizeof b, true, 150);
+  CHECK(strcmp(b, "{\"seg\":{\"fx\":98,\"ix\":100}}") == 0);
+  payloadFill(b, sizeof b, false, -5);
+  CHECK(strcmp(b, "{\"seg\":[{\"id\":0,\"fx\":98,\"ix\":0}]}") == 0);
+  payloadFx(b, sizeof b, true, 38);
+  CHECK(strcmp(b, "{\"seg\":{\"fx\":38}}") == 0);
+  payloadOffset(b, sizeof b, true, 45);
+  CHECK(strcmp(b, "{\"seg\":{\"of\":45}}") == 0);
+
+  printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
+  return fails != 0;
+}
