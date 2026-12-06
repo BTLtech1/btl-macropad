@@ -21,6 +21,7 @@ enum class Mode : uint8_t {
   Rain,     // drops twinkle along the strip; the dial blows the wind left or right
   Swarm,    // a cloud of fireflies chases the dial position
   RainVsFire,// blue rain from one end, red fire from the other; the dial moves where they clash
+  Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Count
 };
 inline Mode next(Mode m) { return (Mode)(((uint8_t)m + 1) % (uint8_t)Mode::Count); }
@@ -78,6 +79,8 @@ struct Toy {
   float heat[MAX_HEAT] = {};
   float fuel = 0, wind = 0, stretch = 0, front = 0, flashGlow = 0, sinceInput = 9;
   float spawnAcc[2] = {0, 0};
+  int lastCell = 0;          // Draw & erase: the LED the cursor was last on (heat[] holds hue+1 for lit LEDs)
+  bool retracing = false;    // Draw & erase: currently going back over the trail
   float center() const { return (len - 1) * 0.5f; }
   float maxLaunch() const { return sqrtf(2.0f * gravity() * (len - 1)); }  // reaches the far end
   void setSeed(uint32_t s) { rng = s ? s : 1; }
@@ -101,6 +104,7 @@ struct Toy {
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
+    if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
         Part& q = parts[i];
@@ -126,6 +130,11 @@ struct Toy {
       case Mode::Bounce: { vel += ac * len * 0.08f; float mx = sqrtf(2.4f * len * (len - 1)); if (vel > mx) vel = mx; return; }
       case Mode::Campfire: fuel += ac * 0.05f; if (fuel > 1) fuel = 1; return;
       case Mode::Rain: wind += clicks * len * 0.02f; if (wind > len * 0.8f) wind = len * 0.8f; if (wind < -len * 0.8f) wind = -len * 0.8f; return;
+      case Mode::Toggle:
+        target += clicks * 1.0f;
+        if (target < 0) target = 0;
+        if (target > len - 1) target = (float)(len - 1);
+        return;
       case Mode::Swarm:
       case Mode::RainVsFire:
         target += clicks * p.step;
@@ -208,6 +217,25 @@ struct Toy {
     float hi = (float)(len - 1);
     if (pos < 0) { pos = 0; if (vel < 0) vel = -vel * 0.5f; }
     if (pos > hi) { pos = hi; if (vel > 0) vel = -vel * 0.5f; }
+  }
+
+  void stepToggle(float dt) {
+    float k = dt * 18.0f; if (k > 1) k = 1;
+    float old = pos;
+    pos += (target - pos) * k;
+    if (fabsf(target - pos) < 0.02f) pos = target;
+    vel = (pos - old) / dt;
+    // Step cell by cell. Moving onto dark LEDs draws; moving back onto the trail erases it from the tip.
+    int cell = (int)(pos + 0.5f);
+    int n = len < MAX_HEAT ? len : MAX_HEAT;
+    while (lastCell != cell) {
+      int from = lastCell, to = lastCell + (cell > lastCell ? 1 : -1);
+      lastCell = to;
+      if (to < 0 || to >= n || from < 0 || from >= n) continue;
+      if (heat[to] > 0) { heat[from] = 0; retracing = true; }          // back onto the trail: erase where we were
+      else if (retracing) { heat[from] = 0; retracing = false; }      // reached the start of the trail: last one off
+      else heat[to] = 1.0f + (float)((int)(hueDrift * 4.0f) & 0xFF);  // fresh ground: draw
+    }
   }
 
   void stepSwing(float dt) {
@@ -348,6 +376,7 @@ struct Toy {
       case Mode::Rain:       stepRain(dt); return;
       case Mode::Swarm:      stepSwarm(dt); return;
       case Mode::RainVsFire: stepRainVsFire(dt); return;
+      case Mode::Toggle:     stepToggle(dt); return;
       default: break;
     }
 
@@ -460,6 +489,24 @@ inline void renderCampfire(const Toy& t, uint8_t* px) {
   }
   drawSparks(t, px);
 }
+inline void renderToggle(const Toy& t, uint8_t* px) {
+  int n = t.len < Toy::MAX_HEAT ? t.len : Toy::MAX_HEAT;
+  for (int i = 0; i < t.len; i++) {
+    RGB c = (i < n && t.heat[i] > 0) ? hsv((uint8_t)((int)t.heat[i] - 1), 255) : RGB{0, 0, 0};
+    px[i * 3] = c.r; px[i * 3 + 1] = c.g; px[i * 3 + 2] = c.b;
+  }
+  // the cursor: a soft white glow so you can see where you are, even on lit LEDs
+  int cur = (int)(t.pos + 0.5f);
+  for (int k = -1; k <= 1; k++) {
+    int i = cur + k;
+    if (i < 0 || i >= t.len) continue;
+    uint8_t* q = px + i * 3;
+    uint8_t w = k == 0 ? 200 : 60;
+    q[0] = (uint8_t)((q[0] + w) > 255 ? 255 : q[0] + w);
+    q[1] = (uint8_t)((q[1] + w) > 255 ? 255 : q[1] + w);
+    q[2] = (uint8_t)((q[2] + w) > 255 ? 255 : q[2] + w);
+  }
+}
 inline void renderRain(const Toy& t, uint8_t* px, float dt) {
   fade(px, t.len, dt, 0.04f);
   for (auto& q : t.parts) {
@@ -508,6 +555,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Rain:       renderRain(t, px, dt); return;
     case Mode::Swarm:      renderSwarm(t, px, dt); return;
     case Mode::RainVsFire: renderRainVsFire(t, px, dt); return;
+    case Mode::Toggle:     renderToggle(t, px); return;
     default: break;
   }
   if (t.mode == Mode::Spring && fabsf(t.pos - t.center()) > 0.5f) {   // the stretched band

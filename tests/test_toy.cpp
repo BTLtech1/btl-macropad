@@ -48,7 +48,7 @@ int main() {
   m = next(m); CHECK(m == Mode::Paint); m = next(m); CHECK(m == Mode::Wander);
   m = next(m); CHECK(m == Mode::Fireworks);
   for (int i = 0; i < 7; i++) m = next(m);      // Swing ... Rain vs Fire
-  CHECK(m == Mode::RainVsFire); m = next(m); CHECK(m == Mode::Ball);
+  CHECK(m == Mode::RainVsFire); m = next(m); CHECK(m == Mode::Toggle); m = next(m); CHECK(m == Mode::Ball);
 
   // ---- Render ----
   std::vector<uint8_t> px(300 * 3, 0);

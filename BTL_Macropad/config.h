@@ -23,7 +23,7 @@ enum class Act : uint8_t {
   Effect,      // n = effect id
   EffectNext, EffectPrev,
   Palette,     // n = palette id
-  Toy,         // n = toy mode 0-11 (see toy_logic.h)
+  Toy,         // n = toy mode 0-12 (see toy_logic.h)
   ToyNext, ToyStop,
   Url,         // text = URL, text2 = "GET"/"POST", body = POST body
   Json,        // body = raw WLED JSON, text2 = "main" or "all"
@@ -289,7 +289,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.led = doc["led"] | c.led;
   c.ledInv = doc["ledInv"] | c.ledInv;
   c.toyMode = doc["toyMode"] | c.toyMode;
-  if (c.toyMode > 11) c.toyMode = 0;
+  if (c.toyMode > 12) c.toyMode = 0;
   if (doc["pagePass"].is<const char*>()) copyStr(c.pagePass, sizeof(c.pagePass), doc["pagePass"]);
   if (doc["lights"].is<JsonArrayConst>()) {
     c.lightCount = 0;

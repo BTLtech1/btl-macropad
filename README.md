@@ -41,10 +41,12 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Rain | Drops twinkle; the dial blows the wind |
 | Swarm | Fireflies chase the dial position |
 | Rain vs Fire | Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends |
+| Draw & erase | Turn to draw a rainbow trail; go back over it and it erases from the tip |
 
 The toy ends 8 s after you stop (once it's still). Ambient modes keep going until you hold the toy dial or press a preset key.
 
 ![Fireworks, simulated](images/toy-fireworks.png)
+![Draw & erase, simulated](images/toy-draw-erase.png)
 
 ## Wiring
 

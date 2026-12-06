@@ -53,7 +53,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 
 <section><h2>Light toy</h2>
 <label>Mode it starts in</label><select id="toyMode"></select>
-<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Wander</b>: moves on its own. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn to throw the ball up. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes.</div>
+<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Wander</b>: moves on its own. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn to throw the ball up. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it.</div>
 </section>
 
 <section><h2>Wiring checker</h2>
@@ -80,7 +80,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 const $=s=>document.querySelector(s);
 const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
-const TOYS=["Ball (flick it)","Follow","Paint","Wander (moves on its own)","Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire"];
+const TOYS=["Ball (flick it)","Follow","Paint","Wander (moves on its own)","Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase"];
 let C=null,M=null,FX=[],PAL=[],PRE={},FOUND=[],dirty=false;
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x=="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(x in e&&x!="list")e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
 function opt(v,t,sel){const o=el("option",{value:v},t);if(String(v)===String(sel))o.selected=true;return o}

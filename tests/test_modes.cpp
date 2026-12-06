@@ -4,10 +4,10 @@
 using namespace toy;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
-const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire"};
+const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 12);
+  CHECK((int)Mode::Count == 13);
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -70,6 +70,30 @@ int main() {
     CHECK(fabsf(edge.second - 289.5f) < 3);
     CHECK(edge.first > mid.first * 2);
     printf("Rain vs Fire sparks: middle %d, near the end %d\n", mid.first, edge.first); }
+  // Draw & erase: forward lights a trail, going back over it turns it off again
+  { Toy t; t.begin(300); t.setMode(Mode::Toggle);
+    auto litCount = [&]() { int n = 0; for (int i = 0; i < 300; i++) n += t.heat[i] > 0; return n; };
+    int start = (int)(t.pos + 0.5f);
+    for (int i = 0; i < 40; i++) { t.input(1); t.step(0.02f); }
+    for (int f = 0; f < 50; f++) t.step(0.02f);
+    CHECK(litCount() == 40);                                 // 40 LEDs passed = 40 lit
+    for (int i = start + 1; i <= start + 40; i++) CHECK(t.heat[i] > 0);
+    for (int i = 0; i < 25; i++) { t.input(-1); t.step(0.02f); }
+    for (int f = 0; f < 50; f++) t.step(0.02f);
+    CHECK(litCount() == 15);                                 // came back 25: those 25 erased
+    for (int i = start + 16; i <= start + 40; i++) CHECK(t.heat[i] == 0);
+    for (int i = 0; i < 15; i++) { t.input(-1); t.step(0.02f); }
+    for (int f = 0; f < 50; f++) t.step(0.02f);
+    CHECK(litCount() == 0);                                  // all the way back: strip clear
+    // a fast jump flips every LED in between, not just the end
+    for (int i = 0; i < 3; i++) t.input(20);
+    for (int f = 0; f < 60; f++) t.step(0.02f);
+    CHECK(litCount() == 60);
+    // render shows painted LEDs plus the cursor
+    std::vector<uint8_t> px(900, 0); render(t, px.data(), 0.02f);
+    CHECK(lit(px) >= 60);
+    CHECK(!t.moving()); }
+
   printf(fails ? "%d FAILED\n" : "all new mode tests passed\n", fails);
   // Pictures: each new mode over 8 s
   int modes[] = {5, 6, 7, 8, 9, 10, 11};
