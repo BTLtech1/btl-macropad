@@ -54,6 +54,10 @@ int main() {
     JsonDocument bad; deserializeJson(bad, "{\"toyResetClicks\":5}"); Config o3; fromJson(bad, o3);
     CHECK(o3.toyResetClicks == 3 && o3.toyOrderCount == 0);
     JsonDocument none; deserializeJson(none, "{\"toyResetClicks\":0}"); fromJson(none, o3); CHECK(o3.toyResetClicks == 0); }
+  { Config pc; CHECK(pc.padCols == 3 && !pc.dial1Right);                      // settings page diagram layout
+    JsonDocument pd2; deserializeJson(pd2, "{\"padCols\":4,\"dial1Right\":true}"); fromJson(pd2, pc);
+    JsonDocument b2; toJson(pc, b2); Config pc2; fromJson(b2, pc2); CHECK(pc2.padCols == 4 && pc2.dial1Right);
+    JsonDocument bad2; deserializeJson(bad2, "{\"padCols\":0}"); fromJson(bad2, pc2); CHECK(pc2.padCols == 3); }
   { Config f; CHECK(f.toyLightClicks == 2 && f.toyResetClicks == 3);           // 2 = next light, 3 = reset
     JsonDocument same; deserializeJson(same, "{\"toyLightClicks\":3,\"toyResetClicks\":3}"); fromJson(same, f);
     CHECK(f.toyResetClicks == 3 && f.toyLightClicks == 0);                       // one job per click count

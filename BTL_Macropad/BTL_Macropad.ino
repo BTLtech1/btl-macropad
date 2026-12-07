@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.5.5"
+#define FW_VERSION "1.6.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -146,6 +146,11 @@ int ledCount = 300;
 const int MAX_FOUND = 12;
 String found[MAX_FOUND];
 int foundCount = 0;
+// Names and LED counts the lights report (the name set in the WLED app), for the settings page
+struct LightInfo { String ip, name; int leds; };
+const int MAX_KNOWN = 16;
+LightInfo known[MAX_KNOWN];
+int knownCount = 0;
 
 // Wiring checker
 struct PinWatch { int8_t g; uint8_t v; uint32_t changes; };
@@ -351,11 +356,30 @@ bool refreshState() {
   String body;
   return getJson(conf.lights[0], "/json/state", body) && panel::parseState(body.c_str(), st);
 }
+// Ask a light for its name and LED count (WLED /json/info) and remember them
+int fetchInfo(const char* ip) {
+  String body;
+  if (!getJson(ip, "/json/info", body)) return 0;
+  JsonDocument want; want["name"] = true; want["leds"]["count"] = true;
+  JsonDocument d;
+  if (deserializeJson(d, body, DeserializationOption::Filter(want))) return 0;
+  int leds = d["leds"]["count"] | 0;
+  const char* name = d["name"] | "";
+  int k = 0;
+  while (k < knownCount && known[k].ip != ip) k++;
+  if (k == knownCount) { if (knownCount >= MAX_KNOWN) k = MAX_KNOWN - 1; else knownCount++; }
+  known[k].ip = ip; known[k].name = name; known[k].leds = leds;
+  return leds;
+}
+bool isKnown(const String& ip) { for (int k = 0; k < knownCount; k++) if (known[k].ip == ip) return true; return false; }
+void addNames(JsonDocument& d) {
+  JsonObject n = d["names"].to<JsonObject>(), c = d["ledCounts"].to<JsonObject>();
+  for (int k = 0; k < knownCount; k++) { if (known[k].name.length()) n[known[k].ip] = known[k].name; c[known[k].ip] = known[k].leds; }
+}
 void readLedCounts() {
   for (int i = 0; i < conf.lightCount; i++) {
-    String body; int n = 0;
-    if (getJson(conf.lights[i], "/json/info", body) && panel::parseLedCount(body.c_str(), n))
-      lightLeds[i] = n > MAX_LEDS ? MAX_LEDS : n;
+    int n = fetchInfo(conf.lights[i]);
+    if (n > 0) lightLeds[i] = n > MAX_LEDS ? MAX_LEDS : n;
   }
   if (conf.lightCount) ledCount = lightLeds[0];
 }
@@ -370,6 +394,7 @@ void discoverLights() {
     for (int j = 0; j < foundCount; j++) if (found[j] == ip) dup = true;
     if (!dup) found[foundCount++] = ip;
   }
+  for (int i = 0; i < foundCount; i++) if (!isKnown(found[i])) fetchInfo(found[i].c_str());   // learn their names
   Serial.printf("Found %d WLED light(s)\n", foundCount);
 }
 
@@ -924,13 +949,16 @@ void setupWeb() {
     d["updState"] = upd.state; d["updLatest"] = upd.latest; d["updPct"] = (int)upd.pct; d["updErr"] = upd.err;
     d["updBusy"] = updTask != nullptr;
     JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
+    addNames(d);
     sendJson(d);
   });
 
   server.on("/api/discover", HTTP_POST, []() {
     if (!authed()) return;
     discoverLights();
+    readLedCounts();
     JsonDocument d; JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
+    addNames(d);
     sendJson(d);
   });
 
