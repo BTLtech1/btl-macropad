@@ -1,0 +1,89 @@
+// BTL Macropad: firmware updates over Wi-Fi from the GitHub Pages build.
+//
+// Every push to main builds the firmware on GitHub and publishes it next to the
+// web installer, with version.json naming the commit it was built from. The pad
+// knows its own commit (FW_BUILD, written into build_id.h by the build), so
+// "check" compares the two and "run" downloads the app image into the spare
+// update slot. Wi-Fi, lights, dials and keys are untouched.
+//
+// TLS is not verified (no CA bundle on the board), the same as the Ripe-O-Matic:
+// someone already on your Wi-Fi could in principle serve a fake image.
+#pragma once
+#include <Arduino.h>
+#include <HTTPClient.h>
+#include <HTTPUpdate.h>
+#include <WiFiClientSecure.h>
+#include "build_id.h"
+
+#define UPDATE_SITE "https://btltech1.github.io/btl-macropad/"
+
+class Updater {
+ public:
+  volatile int pct = -1;
+  char state[12] = "";      // "", checking, uptodate, available, downloading, done, failed
+  char latest[64] = "";     // the published build, e.g. "1.3.0 · 2026-12-07 · 36c1cce"
+  char latestId[12] = "";
+  char err[72] = "";
+
+  // ownVersion: FW_VERSION. Never offers an older version than the one running.
+  bool check(const char* ownVersion) {
+    set("checking"); err[0] = 0;
+    WiFiClientSecure c; c.setInsecure();
+    HTTPClient http;
+    if (!http.begin(c, UPDATE_SITE "version.json")) return fail("couldn't reach GitHub");
+    http.setTimeout(10000);
+    int code = http.GET();
+    if (code != 200) { http.end(); snprintf(err, sizeof err, "GitHub answered %d", code); set("failed"); return false; }
+    String body = http.getString();
+    http.end();
+    if (!field(body, "build_id", latestId, sizeof latestId)) return fail("the published build has no build_id yet");
+    char ver[16] = "", build[32] = "";
+    field(body, "version", ver, sizeof ver);
+    field(body, "build", build, sizeof build);
+    snprintf(latest, sizeof latest, "%s%s%s", ver, (ver[0] && build[0]) ? " · " : "", build[0] ? build : latestId);
+    int cmp = compareVersions(ver, ownVersion);
+    set(cmp > 0 || (cmp == 0 && strcmp(latestId, FW_BUILD) != 0) ? "available" : "uptodate");
+    return true;
+  }
+
+  // boardId: "esp32" or "c3", picks the matching image
+  bool run(const char* boardId) {
+    set("downloading"); pct = 0; err[0] = 0;
+    WiFiClientSecure c; c.setInsecure();
+    httpUpdate.rebootOnUpdate(false);
+    httpUpdate.onProgress([this](int cur, int total) { if (total > 0) pct = (int)(100LL * cur / total); });
+    String url = String(UPDATE_SITE "firmware/btl-macropad-") + boardId + "-update.bin";
+    t_httpUpdate_return r = httpUpdate.update(c, url);
+    if (r == HTTP_UPDATE_OK) { pct = 100; set("done"); return true; }
+    strlcpy(err, r == HTTP_UPDATE_NO_UPDATES ? "no update offered" : httpUpdate.getLastErrorString().c_str(), sizeof err);
+    set("failed");
+    return false;
+  }
+
+ private:
+  // "1.10.0" vs "1.9.2": -1, 0 or 1. A missing version counts as older.
+ public:
+  static int compareVersions(const char* a, const char* b) {
+    if (!a[0]) return -1;
+    for (int i = 0; i < 3; i++) {
+      long x = strtol(a, (char**)&a, 10), y = strtol(b, (char**)&b, 10);
+      if (x != y) return x > y ? 1 : -1;
+      if (*a == '.') a++;
+      if (*b == '.') b++;
+    }
+    return 0;
+  }
+ private:
+  void set(const char* s) { strlcpy(state, s, sizeof state); }
+  bool fail(const char* m) { strlcpy(err, m, sizeof err); set("failed"); return false; }
+  // "key": "value" from a small, known JSON file
+  static bool field(const String& j, const char* key, char* out, size_t n) {
+    int i = j.indexOf(String("\"") + key + "\"");
+    if (i < 0) return false;
+    i = j.indexOf(':', i); if (i < 0) return false;
+    i = j.indexOf('"', i); if (i < 0) return false;
+    int e = j.indexOf('"', i + 1); if (e < 0) return false;
+    strlcpy(out, j.substring(i + 1, e).c_str(), n);
+    return true;
+  }
+};

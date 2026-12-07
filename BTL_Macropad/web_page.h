@@ -34,8 +34,11 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 #bar .in{max-width:820px;margin:0 auto;display:flex;gap:10px;align-items:center}
 #msg{flex:1;font-size:14px}.ok{color:var(--ok)}.err{color:var(--bad)}
 .lights li{margin:4px 0}ul{padding-left:18px;margin:6px 0}
+#updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#updbanner[hidden]{display:none}#updbanner span{flex:1;min-width:200px}.pbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
 </style></head><body>
 <header><h1>BTL Macropad</h1><div class="sub" id="who">Loading…</div></header>
+<div id="updbanner" hidden><span id="updbtext"></span><button class="sm pri" onclick="updRun()">Update now</button><button class="sm" onclick="updLater()">Later</button></div>
 <main>
 <section><h2>Lights</h2>
 <div class="sub">WLED lights this pad controls. The first one is the main light (brightness, toy, presets). "All lights on/off" also reaches every WLED light found on your network.</div>
@@ -70,9 +73,13 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <details><summary>Change Wi-Fi network</summary>
 <label>Wi-Fi name</label><input type="text" id="wssid"><label>Wi-Fi password</label><input type="password" id="wpass">
 <div class="row" style="margin-top:8px"><button class="sm" onclick="saveWifi()">Save Wi-Fi &amp; restart</button></div></details>
-<details><summary>Update firmware</summary>
+<details id="updbox"><summary id="updsum">Update firmware</summary>
+<div class="sub" id="fwinfo" style="margin:8px 0"></div>
+<div class="row"><button class="sm" id="updcheck" onclick="updCheck()">Check for updates</button><button class="sm pri" id="updgo" onclick="updRun()" hidden>Update now</button></div>
+<div id="updmsg" class="sub" style="margin-top:6px"></div><div class="pbar" id="updbarw" hidden><i id="updbar"></i></div>
+<details><summary>Or install from a file</summary>
 <div class="sub" style="margin:8px 0">Choose a BTL Macropad update file (.bin). Your settings are kept.</div>
-<input type="file" id="fw" accept=".bin"><div class="row" style="margin-top:8px"><button class="sm" onclick="upload()">Upload update</button></div><div id="upst" class="sub"></div></details>
+<input type="file" id="fw" accept=".bin"><div class="row" style="margin-top:8px"><button class="sm" onclick="upload()">Upload update</button></div><div id="upst" class="sub"></div></details></details>
 <details><summary>Factory reset</summary>
 <div class="sub" style="margin:8px 0">Erases Wi-Fi and all button settings. You can also hold both dials down for 10 seconds.</div>
 <button class="sm bad" onclick="factory()">Erase everything</button></details>
@@ -170,9 +177,37 @@ function usedBy(p){const u=[];C.dials.forEach((x,i)=>{if(x.a==p)u.push("Dial "+(
 async function pollPins(){try{const r=await api("/api/pins");const d=$("#pins");d.innerHTML="";for(const p of r.pins){const hit=pinPrev[p.g]!==undefined&&p.c!=pinPrev[p.g];pinPrev[p.g]=p.c;
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
-async function status(){try{const s=await api("/api/status");$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"");FOUND=s.found||FOUND}catch(e){$("#who").textContent="Can't reach the pad"}}
+let stTimer=null,updating=false,updAsked=false,lastSt=null;
+async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"");FOUND=s.found||FOUND;
+  fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
+  clearTimeout(stTimer);stTimer=setTimeout(status,fast?1000:8000)}
+// Firmware update over Wi-Fi: the pad downloads the newest GitHub build itself
+function renderUpd(s){const st=s.updState||"",busy=s.updBusy;
+  if(updating&&!busy&&s.uptime<90){updating=false;msg("Updated to v"+s.version+". Reloading…","ok");setTimeout(()=>location.reload(),1500);return false}
+  if(st=="failed"&&!busy)updating=false;
+  if(!updAsked&&!st&&!busy){updAsked=true;post("/api/update/check",{}).catch(()=>{})}
+  $("#fwinfo").textContent="This pad: v"+s.version+" · build "+(s.fwBuild||"?");
+  const checking=st=="checking"||(busy&&st!="downloading"&&st!="done");
+  $("#updcheck").textContent=checking?"Checking…":"Check for updates";$("#updcheck").disabled=busy;
+  $("#updgo").hidden=st!="available";$("#updgo").disabled=busy;
+  $("#updbarw").hidden=!(st=="downloading"||st=="done");$("#updbar").style.width=Math.max(0,s.updPct||0)+"%";
+  const m=$("#updmsg");m.className=st=="failed"?"sub err":(st=="available"||st=="done")?"sub ok":"sub";
+  m.textContent=checking?"Checking GitHub for a newer version… a few seconds.":({uptodate:"Up to date (newest is "+s.updLatest+").",
+    available:"A newer version is ready: "+s.updLatest+". Takes about a minute and keeps your Wi-Fi, lights, dials and keys.",
+    downloading:"Downloading and installing… "+Math.max(0,s.updPct)+"%. Leave the pad plugged in.",done:"Installed. Restarting…",
+    failed:"That didn't work: "+(s.updErr||"unknown error")+". Nothing was changed; try again."}[st]||"");
+  $("#updsum").textContent="Update firmware"+(st=="available"?" · update ready":"");
+  if(st=="downloading"||st=="done")updating=true;
+  let later="";try{later=localStorage.getItem("updLater")||""}catch(e){}
+  $("#updbanner").hidden=!(st=="available"&&s.updLatest!==later)||updating;
+  $("#updbtext").textContent="Update ready: v"+s.updLatest+". It takes about a minute and keeps all your settings.";
+  return busy||updating}
+async function updCheck(){try{const r=await post("/api/update/check",{});if(!r.ok){msg(r.err,"err");return}$("#updcheck").textContent="Checking…";$("#updcheck").disabled=true;status()}catch(e){msg(e.message,"err")}}
+async function updRun(){if(!confirm("Install the newer firmware now? The pad restarts when it's done (about a minute)."))return;
+  try{const r=await post("/api/update/run",{});if(!r.ok){msg(r.err,"err");return}updating=true;$("#updbanner").hidden=true;$("#updbox").open=true;$("#updbox").scrollIntoView({behavior:"smooth"});msg("Updating… leave the pad plugged in","ok");status()}catch(e){msg(e.message,"err")}}
+function updLater(){try{localStorage.setItem("updLater",lastSt?lastSt.updLatest:"")}catch(e){}$("#updbanner").hidden=true}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
-(async()=>{try{M=await api("/api/meta");C=await api("/api/config");renderAll();status();setInterval(status,8000);
+(async()=>{try{M=await api("/api/meta");C=await api("/api/config");renderAll();status();
   const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);
   if(fx.status=="fulfilled"&&Array.isArray(fx.value))FX=fx.value;if(pal.status=="fulfilled"&&Array.isArray(pal.value))PAL=pal.value;
   if(pre.status=="fulfilled"&&typeof pre.value=="object"){for(const[i,o]of Object.entries(pre.value))if(+i>0&&o&&o.n!==undefined)PRE[i]=o.n||("Preset "+i)}

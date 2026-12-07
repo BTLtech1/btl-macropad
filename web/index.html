@@ -67,7 +67,8 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 <p class="sub">More keys than pins? A key matrix (rows and columns, one diode per key) could fit up to 56 keys on an ESP32 or 25 on a SuperMini, but the firmware doesn't support it yet. <a href="https://github.com/BTLtech1/btl-macropad/issues">Request it on GitHub</a> if you'd use it.</p>
 
 <h2>Updating</h2>
-<p>Download the update file for your board, then on the pad's settings page open <b>Settings → Update firmware</b> and upload it. Your settings are kept.</p>
+<p>Open the pad's settings page (the address is printed at the top of it, like <code>btl-macropad-xxxx.local</code>). When a new version is out it shows <b>Update ready</b> at the top: tap <b>Update now</b> and the pad downloads and installs it over Wi-Fi by itself, keeping all your settings. You can also check any time from <b>Settings → Update firmware → Check for updates</b>.</p>
+<p class="sub">Pads on version 1.2.0 or older need one last update from a file before they can update themselves: download the file for your board, then on the settings page open <b>Settings → Update firmware</b> and upload it.</p>
 <ul>
   <li><a href="firmware/btl-macropad-esp32-update.bin" download>ESP32 DevKit update (.bin)</a></li>
   <li><a href="firmware/btl-macropad-c3-update.bin" download>ESP32-C3 SuperMini update (.bin)</a></li>

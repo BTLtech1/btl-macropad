@@ -36,9 +36,10 @@
 #include "ws_proto.h"
 #include "setup_portal.h"
 #include "web_page.h"
+#include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.3.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -68,6 +69,10 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 // ---------- State ----------
 cfg::Config conf;
 cfg::Config confScratch;                       // working copy for the settings page (kept off the stack)
+Updater upd;                                   // Wi-Fi updates from GitHub
+TaskHandle_t updTask = nullptr;
+volatile uint8_t updJob = 0;                   // 1 = check, 2 = download and install
+uint32_t nextUpdCheckMs = 60000;               // first look a minute after start, then daily
 const cfg::Board& BOARD = cfg::board(BOARD_ID);
 String devId, hostName, apName, devName;
 WebServer server(80);
@@ -692,6 +697,26 @@ String lightsCsv() {
   return csv;
 }
 
+// Checks and installs run in their own task so the dials, keys and settings page keep working
+void updTaskFn(void*) {
+  if (updJob == 2) {
+    if (upd.run(BOARD_ID)) { delay(2500); ESP.restart(); }   // let the page see "done" first
+  } else {
+    bool ok = upd.check(FW_VERSION);
+    nextUpdCheckMs = millis() + (ok ? 24UL : 1UL) * 3600000UL;   // daily; an hour after a failed look
+  }
+  updJob = 0;
+  updTask = nullptr;
+  vTaskDelete(NULL);
+}
+bool startUpd(uint8_t job) {
+  if (updTask || WiFi.status() != WL_CONNECTED) return false;
+  if (job == 2) stopToy(false);
+  updJob = job;
+  if (xTaskCreate(updTaskFn, "update", 16384, nullptr, 1, &updTask) != pdPASS) { updTask = nullptr; updJob = 0; return false; }
+  return true;
+}
+
 void setupWeb() {
   server.on("/", HTTP_GET, []() { if (!authed()) return; server.send_P(200, "text/html", WEB_PAGE); });
 
@@ -752,6 +777,9 @@ void setupWeb() {
     d["toyTarget"] = curTarget();
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
+    d["fwBuild"] = FW_BUILD; d["uptime"] = millis() / 1000;
+    d["updState"] = upd.state; d["updLatest"] = upd.latest; d["updPct"] = (int)upd.pct; d["updErr"] = upd.err;
+    d["updBusy"] = updTask != nullptr;
     JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
     sendJson(d);
   });
@@ -794,6 +822,19 @@ void setupWeb() {
   server.on("/api/reset", HTTP_POST, []() { if (!authed()) return; sendOk(true); delay(400); factoryReset(); });
 
   // Firmware update over Wi-Fi
+  server.on("/api/update/check", HTTP_POST, []() {
+    if (!authed()) return;
+    bool busy = updTask != nullptr;
+    bool ok = startUpd(1);
+    sendOk(ok, ok ? nullptr : busy ? "Already busy, try again in a moment" : "The pad isn't online");
+  });
+  server.on("/api/update/run", HTTP_POST, []() {
+    if (!authed()) return;
+    bool busy = updTask != nullptr;
+    bool ok = startUpd(2);
+    sendOk(ok, ok ? nullptr : busy ? "Already busy, try again in a moment" : "The pad isn't online");
+  });
+
   server.on("/update", HTTP_POST,
     []() {
       if (!authed()) return;
@@ -902,6 +943,11 @@ void loop() {
   // Without the live link, check the light now and then (only when idle)
   if (!live.up && !toyActive && now - lastInputMs > 5000 && now - lastRefreshMs > 15000) { refreshState(); lastRefreshMs = now; }
   if (!toyActive && now - lastInputMs > 60000 && now - lastDiscoverMs > REDISCOVER_MS) discoverLights();
+  // Look for a newer build once a day (only tells the settings page; never installs by itself)
+  if (!toyActive && !updTask && WiFi.status() == WL_CONNECTED && (int32_t)(now - nextUpdCheckMs) >= 0) {
+    nextUpdCheckMs = now + 3600000UL;          // the task sets the real next time
+    startUpd(1);
+  }
 
   // Wi-Fi watchdog: reconnect, and restart if it stays down
   if (WiFi.status() != WL_CONNECTED) {

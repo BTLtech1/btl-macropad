@@ -23,7 +23,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 - **Sleep timer:** one press and every WLED light fades out and turns off after a set time (45 min by default, up to 255). It runs on the lights themselves (WLED nightlight); press again to cancel.
 - **Wiring checker:** shows live which pin each switch is really on. A wrong pin is a setting, not a resolder.
 - **Wi-Fi setup three ways:** over USB right after installing, a phone setup network (`BTL-Macropad-xxxx`), or Settings → Change Wi-Fi. Hold Dial 1 while plugging in to get the phone setup network back.
-- **Updates over Wi-Fi** (Settings → Update firmware). Optional page password. Hold both dials 10 s to erase everything.
+- **Updates over Wi-Fi:** the pad checks GitHub once a day and the settings page shows **Update ready**; tap **Update now** and it downloads and installs the new version itself, keeping your settings (or Settings → Update firmware → Check for updates). Optional page password. Hold both dials 10 s to erase everything.
 
 ## Light toy modes
 
