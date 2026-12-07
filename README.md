@@ -46,6 +46,10 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Rain vs Fire | Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends |
 | Draw & erase | Turn to draw a rainbow trail; go back over it and it erases from the tip |
 
+**Both dials play.** While the toy plays, the other dial (brightness) becomes a second controller: a second player from the far end in Follow, Paint and Draw & erase; a second swarm; a second firework launcher or campfire at the far end; where the Spring is tied; tail length in Ball and Swing; gravity in Bounce; how much rain or fire. When the toy stops it controls brightness again, and while playing you can double-click it to switch (setting: "While the toy plays, the other dial plays too").
+
+**Your order.** On the settings page, tick the modes the toy dial's push steps through and put them in any order with ↑/↓ (the blue LED blinks each mode's number in your list). Triple-click the toy dial (or double-click, or off) to jump back to the first mode, started fresh.
+
 The toy ends 8 s after you stop (once it's still). Ambient modes keep going until you hold the toy dial or press a preset key.
 
 ![Fireworks, simulated](images/toy-fireworks.png)

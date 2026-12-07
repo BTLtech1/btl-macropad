@@ -33,7 +33,7 @@ int main() {
   CHECK(validate(bad, board("esp32"), err, sizeof err));
 
   // JSON round trip keeps everything
-  d.dial[0].rev = true; d.toyMode = 3; copyStr(d.pagePass, sizeof d.pagePass, "pw");
+  d.dial[0].rev = true; d.toyMode = 3; d.toyDual = false; copyStr(d.pagePass, sizeof d.pagePass, "pw");
   d.lightCount = 2; copyStr(d.lights[0], 40, "192.168.1.148"); copyStr(d.lights[1], 40, "192.168.1.128");
   d.key[4].press = makeAction(Act::Url, 1, "http://192.168.1.50/relay/0?turn=toggle", "GET");
   d.key[5].press = makeAction(Act::Json, 1, "", "all", "{\"seg\":{\"col\":[[0,0,255]]}}");
@@ -43,7 +43,17 @@ int main() {
   CHECK(s.size() < 6000);
   JsonDocument doc2; CHECK(!deserializeJson(doc2, s));
   Config r; defaults(r, "esp32"); r.lightCount = 0; fromJson(doc2, r);
-  CHECK(r.dial[0].rev && r.toyMode == 3 && strcmp(r.pagePass, "pw") == 0);
+  CHECK(r.dial[0].rev && r.toyMode == 3 && !r.toyDual && strcmp(r.pagePass, "pw") == 0);
+  { Config fresh; CHECK(fresh.toyDual); }                     // on unless switched off
+  // Toy mode order and reset clicks: kept through save/load; junk, Wander and repeats dropped
+  { Config o; JsonDocument od;
+    deserializeJson(od, "{\"toyOrder\":[12,0,3,0,99,-1,7],\"toyResetClicks\":2}"); fromJson(od, o);
+    CHECK(o.toyOrderCount == 3 && o.toyOrder[0] == 12 && o.toyOrder[1] == 0 && o.toyOrder[2] == 7 && o.toyResetClicks == 2);
+    JsonDocument back; toJson(o, back); Config o2; fromJson(back, o2);
+    CHECK(o2.toyOrderCount == 3 && o2.toyOrder[2] == 7 && o2.toyResetClicks == 2);
+    JsonDocument bad; deserializeJson(bad, "{\"toyResetClicks\":5}"); Config o3; fromJson(bad, o3);
+    CHECK(o3.toyResetClicks == 3 && o3.toyOrderCount == 0);
+    JsonDocument none; deserializeJson(none, "{\"toyResetClicks\":0}"); fromJson(none, o3); CHECK(o3.toyResetClicks == 0); }
   CHECK(r.lightCount == 2 && strcmp(r.lights[1], "192.168.1.128") == 0);
   CHECK(r.key[4].press.a == Act::Url && strcmp(r.key[4].press.text, "http://192.168.1.50/relay/0?turn=toggle") == 0);
   CHECK(r.key[5].press.a == Act::Json && strcmp(r.key[5].press.text2, "all") == 0);

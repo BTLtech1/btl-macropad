@@ -208,6 +208,8 @@ inline Role roleFromId(const char* id) {
 
 const int MAX_KEYS = 15;      // an ESP32 DevKit with no dials has 15 safe pins
 const int MAX_LIGHTS = 4;
+const int TOY_MODES = 13;     // toy::Mode::Count
+const int TOY_WANDER = 3;     // toy::Mode::Wander: retired (moved on its own), never in the order
 
 struct Dial {
   int8_t a = -1, b = -1, sw = -1;
@@ -230,10 +232,14 @@ struct Config {
   Key key[MAX_KEYS];
   uint8_t toyMode = 0;
   int8_t toyTarget = 0;         // 0-3 = that light only, -1 = all lights (same picture), -2 = all as one long strip
+  bool toyDual = true;          // while the toy plays, the other dial plays too (double-click it for its normal job)
+  uint8_t toyOrder[TOY_MODES];  // the modes the toy dial's push steps through, in order
+  uint8_t toyOrderCount = 0;    // 0 = every mode, in the standard order
+  uint8_t toyResetClicks = 3;   // 0 = off; 2 or 3 quick pushes of the toy dial = back to the first mode, fresh
   char pagePass[33] = "";       // optional password for the settings page
   char lights[MAX_LIGHTS][40];  // WLED light IPs this pad controls (first = main)
   uint8_t lightCount = 0;
-  Config() { for (auto& l : lights) l[0] = 0; }
+  Config() { for (auto& l : lights) l[0] = 0; memset(toyOrder, 0, sizeof(toyOrder)); }
 };
 
 // ---------------- Boards ----------------
@@ -299,6 +305,9 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["ledInv"] = c.ledInv;
   doc["toyMode"] = c.toyMode;
   doc["toyTarget"] = c.toyTarget;
+  doc["toyDual"] = c.toyDual;
+  doc["toyResetClicks"] = c.toyResetClicks;
+  if (c.toyOrderCount) { JsonArray o = doc["toyOrder"].to<JsonArray>(); for (int i = 0; i < c.toyOrderCount; i++) o.add(c.toyOrder[i]); }
   doc["pagePass"] = c.pagePass;
   JsonArray L = doc["lights"].to<JsonArray>();
   for (int i = 0; i < c.lightCount; i++) L.add(c.lights[i]);
@@ -328,6 +337,18 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.toyMode = doc["toyMode"] | c.toyMode;
   if (c.toyMode > 12) c.toyMode = 0;
   c.toyTarget = doc["toyTarget"] | c.toyTarget;
+  c.toyDual = doc["toyDual"] | c.toyDual;
+  c.toyResetClicks = doc["toyResetClicks"] | c.toyResetClicks;
+  if (c.toyResetClicks != 0 && c.toyResetClicks != 2 && c.toyResetClicks != 3) c.toyResetClicks = 3;
+  if (doc["toyOrder"].is<JsonArrayConst>()) {   // known modes only, each once; empty = all of them
+    c.toyOrderCount = 0;
+    for (JsonVariantConst v : doc["toyOrder"].as<JsonArrayConst>()) {
+      int m = v | -1;
+      if (m < 0 || m >= TOY_MODES || m == TOY_WANDER || c.toyOrderCount >= TOY_MODES) continue;
+      bool dup = false; for (int i = 0; i < c.toyOrderCount; i++) if (c.toyOrder[i] == m) dup = true;
+      if (!dup) c.toyOrder[c.toyOrderCount++] = (uint8_t)m;
+    }
+  }
   if (c.toyTarget < -2 || c.toyTarget >= MAX_LIGHTS) c.toyTarget = 0;
   if (doc["pagePass"].is<const char*>()) copyStr(c.pagePass, sizeof(c.pagePass), doc["pagePass"]);
   if (doc["lights"].is<JsonArrayConst>()) {

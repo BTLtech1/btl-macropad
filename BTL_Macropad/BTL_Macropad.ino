@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.4.3"
+#define FW_VERSION "1.5.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -57,6 +57,8 @@ const uint32_t TOY_IDLE_MS      = 8000;    // toy ends this long after the last 
 const uint32_t KEY_HOLD_MS      = 1500;
 const uint32_t DIAL_HOLD_MS     = 1200;
 const uint32_t PRESS_GUARD_MS   = 350;     // dial presses this soon after turning are ignored
+const uint32_t DOUBLE_CLICK_MS  = 350;     // two pushes this close = double-click
+const uint32_t MULTI_CLICK_MS   = 450;     // toy dial reset: pushes at most this far apart count together
 const uint32_t RESET_HOLD_MS    = 10000;   // both dials held = factory reset
 const uint32_t SETUP_TIMEOUT_MS = 180000;  // phone setup network waits 3 min, then retries Wi-Fi
 const uint32_t REDISCOVER_MS    = 600000;  // look for new WLED lights every 10 min (idle only)
@@ -123,6 +125,9 @@ uint32_t bothHeldSince = 0, wifiLostSince = 0, lastReconnectMs = 0;
 toy::Toy game;
 bool toyActive = false;
 bool paused = false;                           // Pause action: toy and WLED effects frozen
+bool dualOff = false;                          // double-clicked: the other dial is back on its normal job
+uint32_t pendingPushMs[2] = {0, 0};            // a single push waiting to see if it becomes a double-click
+uint8_t toyClicks = 0; uint32_t toyClickMs = 0; // quick pushes of the toy dial (reset)
 int toyTarget = 0;                              // 0-3 = that light, -1 = all (same picture), -2 = all as one strip
 int lightLeds[cfg::MAX_LIGHTS] = {300, 300, 300, 300};
 int savedPl[cfg::MAX_LIGHTS] = {-1, -1, -1, -1}; // playlists paused while the toy plays, per light
@@ -157,8 +162,15 @@ void applyTxPower() {
 
 // ---------- Status LED ----------
 void led(bool on) { if (conf.led >= 0) digitalWrite(conf.led, (on ^ conf.ledInv) ? HIGH : LOW); }
-void flash(int times) {
-  for (int i = 0; i < times; i++) { led(true); delay(70); led(false); delay(90); }
+// Blinks run in the background (loop calls ledLoop), so the pad never stops reading the dials and keys.
+int ledSteps = 0; uint32_t ledNextMs = 0;
+void flash(int times) { led(false); ledSteps = times * 2; ledNextMs = millis() + 60; }
+void ledLoop(uint32_t now) {
+  if (!ledSteps || (int32_t)(now - ledNextMs) < 0) return;
+  bool on = (ledSteps % 2) == 0;
+  led(on);
+  ledNextMs = now + (on ? 90 : 150);
+  ledSteps--;
 }
 
 // ---------- Always-open link to the main light (WebSocket) ----------
@@ -418,8 +430,16 @@ void setPaused(bool on, bool blink) {
   if (blink) flash(on ? 2 : 1);
 }
 
+// While the toy plays, the dial that isn't the toy dial plays too (second player or an extra setting)
+bool hasToyDial() { return conf.dial[0].role == cfg::Role::Toy || conf.dial[1].role == cfg::Role::Toy; }
+bool dualActive(int i) {
+  return conf.toyDual && toyActive && conf.dial[i].role != cfg::Role::Toy && hasToyDial();
+}
+bool dialPlaysToy(int i) { return dualActive(i) && !dualOff; }
+
 void startToy() {
   if (toyActive || !conf.lightCount) return;
+  dualOff = false;
   memset(frame, 0, sizeof(frame));
   int len = toyLength();
   float keep = game.pos;
@@ -465,6 +485,20 @@ void runToy() {
   framesSent++; lastFrameMs = millis();
   if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy();
 }
+// The modes the toy dial's push steps through, in the order chosen on the settings page
+int orderCount() {
+  if (conf.toyOrderCount) return conf.toyOrderCount;
+  int n = 0; for (int m = 0; m < (int)toy::Mode::Count; m++) n += toy::offered((toy::Mode)m); return n;
+}
+toy::Mode orderAt(int k) {
+  if (conf.toyOrderCount) return toy::usable((toy::Mode)conf.toyOrder[k % conf.toyOrderCount]);
+  int n = 0;
+  for (int m = 0; m < (int)toy::Mode::Count; m++) if (toy::offered((toy::Mode)m) && n++ == k) return (toy::Mode)m;
+  return toy::Mode::Ball;
+}
+int orderIndex(toy::Mode m) { int n = orderCount(); for (int k = 0; k < n; k++) if (orderAt(k) == m) return k; return -1; }
+toy::Mode nextInOrder(toy::Mode m) { int k = orderIndex(m); return orderAt(k < 0 ? 0 : (k + 1) % orderCount()); }
+
 void setToyMode(toy::Mode m, bool blink) {
   m = toy::usable(m);
   game.setMode(m);
@@ -472,7 +506,7 @@ void setToyMode(toy::Mode m, bool blink) {
   if (m == toy::Mode::Paint) memset(frame, 0, sizeof(frame));
   startToy();
   lastToyInput = millis();
-  if (blink) flash(toy::place(m));
+  if (blink) { int k = orderIndex(m); flash(k >= 0 ? k + 1 : toy::place(m)); }   // its place in your list
 }
 
 // ---------- Actions ----------
@@ -486,7 +520,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
     case Act::None: return true;
     case Act::Pause: setPaused(!paused, true); return true;
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
-    case Act::ToyNext: setToyMode(toy::next(game.mode), true); return true;
+    case Act::ToyNext: setToyMode(nextInOrder(game.mode), true); return true;
     case Act::ToyStop: stopToy(); flash(1); return true;
     case Act::ToyLight: setToyTarget(cfg::nextTarget(curTarget(), conf.lightCount), true); return true;
     case Act::Sleep: {
@@ -574,6 +608,10 @@ void handleDials(uint32_t now) {
     if (conf.dial[i].rev) c = -c;
     int steps = panel::accelSteps(c, now - lastTurnMs[i]);
     lastTurnMs[i] = now; lastInputMs = now;
+    if (dialPlaysToy(i)) {                   // the second player / extra toy setting
+      setPaused(false, false); game.input2(steps); lastToyInput = now; toyInputs++;
+      continue;
+    }
     switch (conf.dial[i].role) {
       case cfg::Role::Brightness:
         st.bri = panel::clampInt(st.bri + steps * BRI_STEP, 1, 255); st.on = true; briDirty = true; break;
@@ -599,11 +637,42 @@ void handleButtons(uint32_t now) {
 
   for (int i = 0; i < 2; i++) {
     if (conf.dial[i].sw < 0) continue;
+    // a single push held back to see if it became a double-click: no second push came, so do it now
+    if (pendingPushMs[i] && now - pendingPushMs[i] >= DOUBLE_CLICK_MS) {
+      pendingPushMs[i] = 0;
+      runAction(conf.dial[i].push, &cycleState[i][0]);
+    }
     Press p = dialBtn[i].update(digitalRead(conf.dial[i].sw), now, DIAL_HOLD_MS);
     if (p == Press::None || bothHeldSince) continue;
     // a push while turning is usually an accident
     bool turned = lastTurnMs[i] && (int32_t)(lastTurnMs[i] - (dialBtn[i].downAt - PRESS_GUARD_MS)) >= 0;
     if (turned) continue;
+    // Toy dial: 2 or 3 quick pushes (setting) = back to the first mode in the list, started fresh.
+    // Each push still steps to the next mode right away, so stepping never waits.
+    if (p == Press::Short && conf.dial[i].role == cfg::Role::Toy && conf.dial[i].push.a == cfg::Act::ToyNext && conf.toyResetClicks >= 2) {
+      toyClicks = (toyClicks && now - toyClickMs < MULTI_CLICK_MS) ? toyClicks + 1 : 1;
+      toyClickMs = now;
+      if (toyClicks >= conf.toyResetClicks) {
+        toyClicks = 0;
+        setPaused(false, false);
+        game.place(game.center());
+        setToyMode(orderAt(0), false);
+        memset(frame, 0, sizeof(frame));
+        flash(4);                              // 4 quick blinks = reset
+        lastInputMs = now;
+        continue;
+      }
+    }
+    // While the toy plays, double-click the other dial to switch it between the toy and its normal job
+    if (p == Press::Short && dualActive(i)) {
+      if (pendingPushMs[i]) {
+        pendingPushMs[i] = 0;
+        dualOff = !dualOff;
+        flash(dualOff ? 1 : 2);                // 1 blink = back to its normal job, 2 = playing the toy
+      } else pendingPushMs[i] = now ? now : 1;
+      lastInputMs = now;
+      continue;
+    }
     bool hold = (p == Press::Long && conf.dial[i].hold.a != cfg::Act::None);
     runAction(hold ? conf.dial[i].hold : conf.dial[i].push, &cycleState[i][hold ? 1 : 0]);
     lastInputMs = now;
@@ -837,6 +906,7 @@ void setupWeb() {
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
+    d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
     d["fwBuild"] = FW_BUILD; d["uptime"] = millis() / 1000;
     d["updState"] = upd.state; d["updLatest"] = upd.latest; d["updPct"] = (int)upd.pct; d["updErr"] = upd.err;
     d["updBusy"] = updTask != nullptr;
@@ -1022,6 +1092,7 @@ void loop() {
   live.poll();
   watchPins();
   checkDialType(now);
+  ledLoop(now);
   server.handleClient();
   improvLoop();
 

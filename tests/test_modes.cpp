@@ -53,7 +53,8 @@ int main() {
     float plain = apexAfter(0), slammed = apexAfter(10);
     CHECK(slammed > plain * 1.3f);
     Toy r; r.begin(300); r.setMode(Mode::Bounce); r.input(-6);   // slamming a ball resting on the floor bounces it up
-    for (int f = 0; f < 10; f++) r.step(0.02f); CHECK(r.pos > 5);
+    for (int f = 0; f < 10; f++) r.step(0.02f);
+    CHECK(r.pos > 5);
     printf("Bounce apex after a throw: %.0f plain, %.0f slammed\n", plain, slammed); }
   // Campfire: stoking makes it taller; it dies out if left alone
   { Toy t; t.begin(300); t.setMode(Mode::Campfire); std::vector<uint8_t> px(900, 0);

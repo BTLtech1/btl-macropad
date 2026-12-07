@@ -1,0 +1,127 @@
+// The second dial (Toy::input2): a second player from the far end, or an extra setting.
+#include "../BTL_Macropad/toy_logic.h"
+#include <cstdio>
+#include <cmath>
+#include <vector>
+using namespace toy;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+static std::vector<uint8_t> px;
+static int litIn(int a, int b) { int n = 0; for (int i = a; i <= b; i++) n += (px[i*3] | px[i*3+1] | px[i*3+2]) != 0; return n; }
+static void run(Toy& t, int frames) { for (int f = 0; f < frames; f++) { t.step(0.02f); render(t, px.data(), 0.02f); } }
+
+int main() {
+  const int N = 300;
+  px.assign(N * 3, 0);
+
+  // Follow: the second dot starts at the far end and walks toward the middle
+  { Toy t; t.begin(N); t.setMode(Mode::Follow); std::fill(px.begin(), px.end(), 0);
+    for (int i = 0; i < 10; i++) t.input(-1);              // first dot toward LED 0
+    for (int i = 0; i < 10; i++) t.input2(1);              // second dot from the far end, inward
+    run(t, 60);
+    CHECK(t.two && fabsf(t.pos - (149.5f - 40)) < 0.1f && fabsf(t.pos2 - (299 - 40)) < 0.1f);
+    CHECK(litIn(100, 120) > 0 && litIn(250, 270) > 0);     // both dots drawn
+    CHECK(!t.moving()); }
+
+  // Paint: two brushes, both leave paint
+  { Toy t; t.begin(N); t.setMode(Mode::Paint); std::fill(px.begin(), px.end(), 0);
+    for (int i = 0; i < 10; i++) { t.input(1); t.input2(1); run(t, 3); }
+    run(t, 40);
+    CHECK(litIn(150, 185) > 25 && litIn(262, 299) > 25); }
+
+  // Draw & erase: the second cursor draws its own trail from the far end
+  { Toy t; t.begin(75); t.setMode(Mode::Toggle);
+    for (int i = 0; i < 10; i++) { t.input2(1); t.step(0.02f); }
+    for (int f = 0; f < 50; f++) t.step(0.02f);
+    int n = 0; for (int i = 60; i < 75; i++) n += t.heat[i] > 0;
+    CHECK(n == 10);
+    for (int i = 0; i < 10; i++) { t.input2(-1); t.step(0.02f); }  // back over it: erased
+    for (int f = 0; f < 50; f++) t.step(0.02f);
+    n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
+    CHECK(n == 0); }
+
+  // Swarm: half the fireflies follow the second dial
+  { Toy t; t.begin(N); t.setMode(Mode::Swarm);
+    for (int i = 0; i < 20; i++) t.input(-1);              // swarm 1 toward 70
+    t.input2(0); for (int i = 0; i < 15; i++) t.input2(1);   // swarm 2 from the far end to ~239
+    run(t, 200);
+    float a = 0, b = 0; int na = 0, nb = 0;
+    for (int i = 0; i < Toy::MAX_PARTS; i++) if (t.parts[i].live) { if (i & 1) { b += t.parts[i].pos; nb++; } else { a += t.parts[i].pos; na++; } }
+    a /= na; b /= nb;
+    CHECK(fabsf(a - t.target) < 30 && fabsf(b - t.target2) < 30 && b - a > 100); }
+
+  // Fireworks: the second launcher fires from the far end, downward, and bursts
+  { Toy t; t.begin(N); t.setMode(Mode::Fireworks); std::fill(px.begin(), px.end(), 0);
+    t.input2(3);
+    float start = 0; for (auto& r : t.rockets) if (r.live) { CHECK(r.top && r.vel < 0); start = r.pos; }
+    CHECK(start == 299);
+    run(t, 10);
+    bool fell = false; for (auto& r : t.rockets) if (r.live && r.pos < 280) fell = true;
+    CHECK(fell);
+    run(t, 150);
+    CHECK(t.anySpark() || !t.moving()); }
+
+  // Campfire: a second fire at the far end
+  { Toy t; t.begin(N); t.setMode(Mode::Campfire);
+    for (int i = 0; i < 12; i++) t.input2(1);
+    run(t, 50);
+    float top = 0, mid = 0; for (int i = 280; i < 300; i++) top += t.heat[i]; for (int i = 140; i < 160; i++) mid += t.heat[i];
+    CHECK(top > 5 && mid < top * 0.2f);
+    CHECK(t.moving()); }
+
+  // Spring: the second dial moves where the band is tied; it snaps back to there
+  { Toy t; t.begin(N); t.setMode(Mode::Spring);
+    for (int i = 0; i < 10; i++) t.input2(-1);             // anchor 40 LEDs toward LED 0
+    CHECK(fabsf(t.anchor - 109.5f) < 0.1f);
+    for (int i = 0; i < 5; i++) t.input(1);                // stretch
+    run(t, 10);
+    run(t, 700);                                           // let go: it wobbles, then settles
+    CHECK(fabsf(t.pos - t.anchor) < 0.5f && !t.moving()); }
+
+  // Ball: the second dial sets the tail length
+  { auto tailAfterFlick = [](int clicks2) {
+      Toy t; t.begin(N); t.setMode(Mode::Ball); std::fill(px.begin(), px.end(), 0);
+      if (clicks2) t.input2(clicks2);
+      t.input(8);
+      for (int f = 0; f < 40; f++) { t.step(0.02f); render(t, px.data(), 0.02f); }
+      int n = 0; for (int i = 0; i < N; i++) n += (px[i*3] | px[i*3+1] | px[i*3+2]) > 8; return n; };
+    int shortT = tailAfterFlick(-5), normal = tailAfterFlick(0), longT = tailAfterFlick(8);
+    printf("Ball tail: short %d, normal %d, long %d LEDs\n", shortT, normal, longT);
+    CHECK(longT > normal * 2 && shortT < normal); }
+
+  // Bounce: lighter gravity, higher throw
+  { auto apex = [](int clicks2) { Toy t; t.begin(N); t.setMode(Mode::Bounce); if (clicks2) t.input2(clicks2); t.input(4);
+      float top = 0; for (int f = 0; f < 300; f++) { t.step(0.02f); if (t.pos > top) top = t.pos; } return top; };
+    float moon = apex(8), normal = apex(0), heavy = apex(-6);
+    printf("Bounce apex: moon %.0f, normal %.0f, heavy %.0f\n", moon, normal, heavy);
+    CHECK(moon > normal * 1.8f && heavy < normal * 0.7f); }
+
+  // Rain and Rain vs Fire: more or less of it
+  { auto drops = [](Mode m, int clicks2) { Toy t; t.begin(N); t.setSeed(3); t.setMode(m); if (clicks2) t.input2(clicks2);
+      for (int f = 0; f < 100; f++) t.step(0.02f);
+      int n = 0; for (auto& q : t.parts) n += q.live; return n; };
+    CHECK(drops(Mode::Rain, 6) > drops(Mode::Rain, 0) * 2);
+    CHECK(drops(Mode::Rain, -6) < drops(Mode::Rain, 0));
+    CHECK(drops(Mode::RainVsFire, 6) > drops(Mode::RainVsFire, 0)); }
+
+  // A new mode starts fresh: no second player, default settings
+  { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
+    CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }
+
+  // Wild second-dial input in every mode, every size: stays on the strip, no invalid numbers
+  for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
+    Toy t; t.begin(len); t.setSeed(len + m); t.setMode((Mode)m);
+    std::vector<uint8_t> big(len * 3, 0);
+    for (int f = 0; f < 600; f++) {
+      if (f % 7 == 0) t.input2((f % 3) - 1 ? 40 : -40);
+      if (f % 11 == 0) t.input(f % 2 ? 9 : -9);
+      t.step(f % 50 == 0 ? 0.3f : 0.02f); render(t, big.data(), 0.02f);
+      bool ok = std::isfinite(t.pos) && std::isfinite(t.pos2) && std::isfinite(t.vel) && std::isfinite(t.anchor)
+             && t.pos2 >= 0 && t.pos2 <= len - 1 && t.anchor >= 0 && t.anchor <= len - 1;
+      if (!ok) { printf("FAIL: mode %d len %d frame %d\n", m, len, f); fails++; break; }
+    }
+  }
+
+  printf(fails ? "%d FAILED\n" : "all second-dial tests passed\n", fails);
+  return fails != 0;
+}

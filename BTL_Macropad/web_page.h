@@ -34,6 +34,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 #bar .in{max-width:820px;margin:0 auto;display:flex;gap:10px;align-items:center}
 #msg{flex:1;font-size:14px}.ok{color:var(--ok)}.err{color:var(--bad)}
 .lights li{margin:4px 0}ul{padding-left:18px;margin:6px 0}
+.ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #updbanner[hidden]{display:none}#updbanner span{flex:1;min-width:200px}.pbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
 </style></head><body>
@@ -57,8 +58,12 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 
 <section><h2>Light toy</h2>
 <label>Mode it starts in</label><select id="toyMode"></select>
+<label>Modes the toy dial's push steps through, in order (the blue LED blinks the number)</label><div id="toyOrder"></div>
+<label>Reset: back to the first mode, started fresh</label><select id="toyReset"><option value="3">Triple-click the toy dial</option><option value="2">Double-click the toy dial</option><option value="0">Off</option></select>
 <label>Plays on</label><select id="toyTarget"></select>
 <div class="sub" style="margin-top:4px">"Same picture" scales the toy to each light. "One long strip" joins your lights end to end, in the order of the Lights list, so the light travels from one to the next. Give a key the <b>Toy: next light (or all)</b> action to switch while you play.</div>
+<label class="chk" style="margin-top:12px"><input type="checkbox" id="toyDual"> While the toy plays, the other dial plays too</label>
+<div class="sub">Follow, Paint, Draw &amp; erase: a second player from the far end. Swarm: a second swarm. Fireworks: a second launcher at the far end. Campfire: a second fire at the far end. Spring: moves where it's tied. Ball, Swing: tail length. Bounce: gravity. Rain, Rain vs Fire: how much. When the toy stops it's back to its normal job (brightness); while playing, double-click it to switch (1 blink = normal job, 2 = toy).</div>
 <div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn one way to throw the ball up, the other way to slam it down so it bounces higher. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it.</div>
 </section>
 
@@ -160,7 +165,23 @@ function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";cons
   if(n>=2){s.append(opt(-1,"All lights, same picture",C.toyTarget),opt(-2,"All lights as one long strip",C.toyTarget))}
   if(!n)s.append(opt(0,"Add a light first",0));s.disabled=n<2;s.onchange=e=>{C.toyTarget=+e.target.value;touch()}}
 function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>{if(n)t.append(opt(i,n,C.toyMode))});t.onchange=e=>{C.toyMode=+e.target.value;touch()};
+  renderOrder();const tr=$("#toyReset");tr.value=String(C.toyResetClicks===undefined?3:C.toyResetClicks);tr.onchange=e=>{C.toyResetClicks=+e.target.value;touch()};
+  $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
+// Toy mode order: tick the modes to use, move them up/down
+function allModes(){return TOYS.map((n,i)=>n?i:null).filter(x=>x!==null)}
+function renderOrder(){const box=$("#toyOrder");if(!box)return;box.innerHTML="";
+  let ord=(C.toyOrder&&C.toyOrder.length)?C.toyOrder.filter(i=>TOYS[i]):allModes();
+  const off=allModes().filter(i=>!ord.includes(i));
+  const set=o=>{C.toyOrder=o;touch();renderOrder()};
+  ord.forEach((m,k)=>box.append(el("div",{class:"ord"},el("b",{},String(k+1)),
+    el("input",{type:"checkbox",checked:true,title:"Use this mode",on:{change:()=>{if(ord.length<2){renderOrder();msg("Keep at least one mode","err");return}set(ord.filter(x=>x!==m))}}}),
+    el("span",{},TOYS[m]),
+    el("button",{class:"sm",title:"Move up",disabled:k==0,on:{click:()=>{const o=ord.slice();[o[k-1],o[k]]=[o[k],o[k-1]];set(o)}}},"↑"),
+    el("button",{class:"sm",title:"Move down",disabled:k==ord.length-1,on:{click:()=>{const o=ord.slice();[o[k+1],o[k]]=[o[k],o[k+1]];set(o)}}},"↓"))));
+  off.forEach(m=>box.append(el("div",{class:"ord off"},el("b",{},""),
+    el("input",{type:"checkbox",checked:false,title:"Use this mode",on:{change:()=>set(ord.concat([m]))}}),
+    el("span",{},TOYS[m]+" (skipped)"))))}
 async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;
   if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
 async function saveWifi(){const s=$("#wssid").value.trim();if(!s){msg("Enter a Wi-Fi name","err");return}
@@ -179,7 +200,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
-async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"");FOUND=s.found||FOUND;
+async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
   clearTimeout(stTimer);stTimer=setTimeout(status,fast?1000:8000)}
 // Firmware update over Wi-Fi: the pad downloads the newest GitHub build itself

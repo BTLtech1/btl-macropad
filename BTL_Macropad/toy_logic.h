@@ -73,7 +73,7 @@ struct Toy {
   uint32_t rng = 0x1234567u; // small random generator (seed with setSeed)
 
   // Fireworks
-  struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live; };
+  struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, top; };   // top: launched from the far end
   struct Spark  { float pos, vel, life, decay; uint8_t hue; bool live; };
   static const int MAX_ROCKETS = 4, MAX_SPARKS = 64;
   Rocket rockets[MAX_ROCKETS] = {};
@@ -89,7 +89,19 @@ struct Toy {
   float spawnAcc[2] = {0, 0};
   int lastCell = 0;          // Draw & erase: the LED the cursor was last on (heat[] holds hue+1 for lit LEDs)
   bool retracing = false;    // Draw & erase: currently going back over the trail
+
+  // The second dial (input2): a second player from the far end, or an extra setting, depending on the mode
+  bool two = false;          // second dot/brush/cursor/swarm/launcher/fire is in play
+  float pos2 = 0, target2 = 0, prevPos2 = 0;
+  int lastCell2 = 0; bool retracing2 = false;
+  float fuel2 = 0;           // Campfire: the fire at the far end
+  float anchor = 0;          // Spring: where the band is tied
+  float trailMul = 1;        // Ball, Swing: tail length
+  float gravMul = 1;         // Bounce: gravity
+  float rate = 1;            // Rain, Rain vs Fire: how much
   float center() const { return (len - 1) * 0.5f; }
+  float rest() const { return mode == Mode::Spring ? anchor : center(); }
+  float hiEnd() const { return (float)(len - 1); }
   float maxLaunch() const { return sqrtf(2.0f * gravity() * (len - 1)); }  // reaches the far end
   void setSeed(uint32_t s) { rng = s ? s : 1; }
   float rand01() {           // xorshift32 -> 0..1
@@ -109,6 +121,8 @@ struct Toy {
     memset(parts, 0, sizeof(parts)); memset(heat, 0, sizeof(heat));
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
+    two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
+    fuel2 = 0; anchor = center(); trailMul = gravMul = rate = 1;
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -130,7 +144,7 @@ struct Toy {
       case Mode::Swing:  vel += clicks * p.kick * 0.6f; return;
       case Mode::Spring: {
         stretch += clicks * stride();
-        float c = center();
+        float c = rest();
         if (c + stretch < 0) stretch = -c;
         if (c + stretch > len - 1) stretch = (len - 1) - c;
         return;
@@ -160,7 +174,7 @@ struct Toy {
     if (mode == Mode::Fireworks) {
       // a rocket launched in the last 0.6 s gets steered; otherwise launch a new one
       Rocket* r = nullptr;
-      for (auto& k : rockets) if (k.live && k.age < 0.6f && (!r || k.age < r->age)) r = &k;
+      for (auto& k : rockets) if (k.live && !k.top && k.age < 0.6f && (!r || k.age < r->age)) r = &k;
       if (r) {
         r->vel += clicks * r->dir * len * 0.05f;
         if (r->vel > maxLaunch()) r->vel = maxLaunch();
@@ -168,7 +182,7 @@ struct Toy {
       }
       for (auto& k : rockets) if (!k.live) {
         int c = clicks < 0 ? -clicks : clicks;
-        k.live = true; k.pos = k.prev = 0; k.age = 0; k.dir = clicks < 0 ? -1 : 1;
+        k.live = true; k.top = false; k.pos = k.prev = 0; k.age = 0; k.dir = clicks < 0 ? -1 : 1;
         k.vel = len * (0.55f + 0.09f * c);
         if (k.vel > maxLaunch()) k.vel = maxLaunch();
         k.hue = (uint8_t)(rand01() * 255);
@@ -184,6 +198,58 @@ struct Toy {
       target += clicks * stride();
       if (target < 0) target = 0;
       if (target > len - 1) target = (float)(len - 1);
+    }
+  }
+
+  // The second dial. clicks: sign-corrected and accelerated, like input().
+  void input2(int clicks) {
+    sinceInput = 0;
+    int ac = clicks < 0 ? -clicks : clicks;
+    float hi = hiEnd();
+    auto scale = [&](float& v, float perClick, float lo, float top) {
+      v *= powf(perClick, (float)clicks); if (v < lo) v = lo; if (v > top) v = top;
+    };
+    switch (mode) {
+      case Mode::Follow: case Mode::Paint: case Mode::Toggle: case Mode::Swarm: {
+        if (!two) {                              // the second player appears at the far end
+          two = true; pos2 = target2 = prevPos2 = hi; lastCell2 = len - 1; retracing2 = false;
+          if (mode == Mode::Swarm)
+            for (int i = 1; i < MAX_PARTS; i += 2) if (parts[i].live) parts[i].hue = (uint8_t)(150 + rand01() * 25);
+        }
+        // it starts at the far end, so turning "up" moves it away from there, toward the first player
+        target2 -= clicks * stride(mode == Mode::Toggle ? 1.0f : p.step);
+        if (target2 < 0) target2 = 0;
+        if (target2 > hi) target2 = hi;
+        return;
+      }
+      case Mode::Fireworks: {                   // a second launcher at the far end, firing back down
+        two = true;
+        Rocket* r = nullptr;
+        for (auto& k : rockets) if (k.live && k.top && k.age < 0.6f && (!r || k.age < r->age)) r = &k;
+        if (r) {                                 // steer the newest one
+          r->vel -= clicks * r->dir * len * 0.05f;
+          if (r->vel < -maxLaunch()) r->vel = -maxLaunch();
+          return;
+        }
+        for (auto& k : rockets) if (!k.live) {
+          k.live = true; k.top = true; k.pos = k.prev = hi; k.age = 0; k.dir = clicks < 0 ? -1 : 1;
+          k.vel = -len * (0.55f + 0.09f * ac);
+          if (k.vel < -maxLaunch()) k.vel = -maxLaunch();
+          k.hue = (uint8_t)(rand01() * 255);
+          return;
+        }
+        return;
+      }
+      case Mode::Campfire: two = true; fuel2 += ac * 0.05f; if (fuel2 > 1) fuel2 = 1; return;
+      case Mode::Spring:
+        anchor += clicks * stride();
+        if (anchor < 0) anchor = 0;
+        if (anchor > hi) anchor = hi;
+        return;
+      case Mode::Ball: case Mode::Swing: scale(trailMul, 1.25f, 0.3f, 14.0f); return;   // longer or shorter tail
+      case Mode::Bounce: scale(gravMul, 0.88f, 0.12f, 3.0f); return;                   // up = lighter (moon), down = heavier
+      case Mode::Rain: case Mode::RainVsFire: scale(rate, 1.2f, 0.15f, 5.0f); return;  // more or less of it
+      default: return;
     }
   }
 
@@ -211,9 +277,15 @@ struct Toy {
       r.age += dt;
       r.prev = r.pos;
       r.pos += r.vel * dt;
-      r.vel -= g * dt;
-      if (r.pos >= hi) { r.pos = hi; r.live = false; burst(r); }
-      else if (r.vel <= 0) { r.live = false; burst(r); }            // top of the arc
+      if (!r.top) {
+        r.vel -= g * dt;
+        if (r.pos >= hi) { r.pos = hi; r.live = false; burst(r); }
+        else if (r.vel <= 0) { r.live = false; burst(r); }          // top of the arc
+      } else {                                                       // mirror image, from the far end
+        r.vel += g * dt;
+        if (r.pos <= 0) { r.pos = 0; r.live = false; burst(r); }
+        else if (r.vel >= 0) { r.live = false; burst(r); }
+      }
     }
     stepSparks(dt, 0.3f, 0.25f);
   }
@@ -238,23 +310,27 @@ struct Toy {
     if (pos > hi) { pos = hi; if (vel > 0) vel = -vel * 0.5f; }
   }
 
-  void stepToggle(float dt) {
+  // Step a cursor cell by cell. Moving onto dark LEDs draws; moving back onto the trail erases it from the tip.
+  void toggleWalk(float& at, float tgt, int& cellNow, bool& retr, float dt, int hueShift) {
     float k = dt * 18.0f; if (k > 1) k = 1;
-    float old = pos;
-    pos += (target - pos) * k;
-    if (fabsf(target - pos) < 0.02f) pos = target;
-    vel = (pos - old) / dt;
-    // Step cell by cell. Moving onto dark LEDs draws; moving back onto the trail erases it from the tip.
-    int cell = (int)(pos + 0.5f);
+    at += (tgt - at) * k;
+    if (fabsf(tgt - at) < 0.02f) at = tgt;
+    int cell = (int)(at + 0.5f);
     int n = len < MAX_HEAT ? len : MAX_HEAT;
-    while (lastCell != cell) {
-      int from = lastCell, to = lastCell + (cell > lastCell ? 1 : -1);
-      lastCell = to;
+    while (cellNow != cell) {
+      int from = cellNow, to = cellNow + (cell > cellNow ? 1 : -1);
+      cellNow = to;
       if (to < 0 || to >= n || from < 0 || from >= n) continue;
-      if (heat[to] > 0) { heat[from] = 0; retracing = true; }          // back onto the trail: erase where we were
-      else if (retracing) { heat[from] = 0; retracing = false; }      // reached the start of the trail: last one off
-      else heat[to] = 1.0f + (float)((int)(hueDrift * 4.0f) & 0xFF);  // fresh ground: draw
+      if (heat[to] > 0) { heat[from] = 0; retr = true; }               // back onto the trail: erase where we were
+      else if (retr) { heat[from] = 0; retr = false; }                 // reached the start of the trail: last one off
+      else heat[to] = 1.0f + (float)(((int)(hueDrift * 4.0f) + hueShift) & 0xFF);  // fresh ground: draw
     }
+  }
+  void stepToggle(float dt) {
+    float old = pos;
+    toggleWalk(pos, target, lastCell, retracing, dt, 0);
+    vel = (pos - old) / dt;
+    if (two) toggleWalk(pos2, target2, lastCell2, retracing2, dt, 128);
   }
 
   void stepSwing(float dt) {
@@ -265,7 +341,7 @@ struct Toy {
     clampPos();
   }
   void stepSpring(float dt) {
-    float rest = center();
+    float rest = this->rest();
     if (sinceInput < 0.25f) {                    // being stretched: follow the dial
       float tgt = rest + stretch, old = pos;
       float k = dt * 20; if (k > 1) k = 1;
@@ -282,35 +358,40 @@ struct Toy {
   }
   void stepBounce(float dt) {
     float hi = (float)(len - 1);
-    vel -= len * 1.2f * dt;
+    vel -= len * 1.2f * gravMul * dt;
     pos += vel * dt;
     if (pos < 0) {
       pos = 0; prevPos = 0;
       vel = -vel * 0.72f;
-      if (vel < len * 0.03f) vel = 0;            // settled on the floor
+      if (vel < len * 0.03f * gravMul) vel = 0;  // settled on the floor
     }
     if (pos > hi) { pos = hi; prevPos = hi; vel = -vel * 0.5f; }
   }
   void stepCampfire(float dt) {
     fuel -= dt * 0.04f; if (fuel < 0) fuel = 0;
-    float H = fuel * len * 0.85f;
+    fuel2 -= dt * 0.04f; if (fuel2 < 0) fuel2 = 0;
+    float H = fuel * len * 0.85f, H2 = fuel2 * len * 0.85f, hi = hiEnd();
     int n = len < MAX_HEAT ? len : MAX_HEAT;
     float k = dt * 10; if (k > 1) k = 1;
     for (int i = 0; i < n; i++) {
       float prof = H > 0.5f ? 1.0f - i / H : 0;
       if (prof < 0) prof = 0;
+      float prof2 = H2 > 0.5f ? 1.0f - (hi - i) / H2 : 0;     // the fire at the far end burns downward
+      if (prof2 > prof) prof = prof2;
       prof = powf(prof, 0.7f);
       float tgt = prof * (0.55f + 0.9f * rand01());
       heat[i] += (tgt - heat[i]) * k;
     }
     if (fuel > 0.1f && rand01() < dt * fuel * 8)  // crackle: embers fly up from the flame tip
       addSpark(H * (0.6f + 0.4f * rand01()), len * (0.05f + 0.15f * rand01()), 1.1f + rand01() * 0.6f, (uint8_t)(10 + rand01() * 20));
+    if (fuel2 > 0.1f && rand01() < dt * fuel2 * 8)
+      addSpark(hi - H2 * (0.6f + 0.4f * rand01()), -len * (0.05f + 0.15f * rand01()), 1.1f + rand01() * 0.6f, (uint8_t)(10 + rand01() * 20));
     stepSparks(dt, 0.0f, 0.4f);
   }
   void stepRain(float dt) {
     float hi = (float)(len - 1);
     wind *= powf(0.5f, dt);                      // wind dies down when you stop turning
-    spawnAcc[0] += len * 0.12f * dt;
+    spawnAcc[0] += len * 0.12f * rate * dt;
     while (spawnAcc[0] >= 1) {
       spawnAcc[0] -= 1;
       Part* q = freePart(); if (!q) break;
@@ -328,9 +409,11 @@ struct Toy {
   }
   void stepSwarm(float dt) {
     float hi = (float)(len - 1), keep = powf(0.3f, dt);
-    for (auto& q : parts) {
+    for (int idx = 0; idx < MAX_PARTS; idx++) {
+      Part& q = parts[idx];
       if (!q.live) continue;
-      float acc = (target - q.pos) * 4.0f + (rand01() - 0.5f) * len * 2.2f;
+      float goal = (two && (idx & 1)) ? target2 : target;
+      float acc = (goal - q.pos) * 4.0f + (rand01() - 0.5f) * len * 2.2f;
       q.vel = (q.vel + acc * dt) * keep;
       q.pos += q.vel * dt;
       if (q.pos < 0) { q.pos = 0; q.vel = -q.vel; }
@@ -358,7 +441,7 @@ struct Toy {
     front += (target - front) * k;
     pos = front;
     for (int side = 0; side < 2; side++) {
-      spawnAcc[side] += 14.0f * dt;
+      spawnAcc[side] += 14.0f * rate * dt;
       while (spawnAcc[side] >= 1) {
         spawnAcc[side] -= 1;
         Part* q = freePart(); if (!q) break;
@@ -427,6 +510,11 @@ struct Toy {
       pos += (target - pos) * k;
       if (fabsf(target - pos) < 0.02f) pos = target;
       vel = (pos - old) / dt;
+      if (two) {                                // the second player, same feel
+        prevPos2 = pos2;
+        pos2 += (target2 - pos2) * k;
+        if (fabsf(target2 - pos2) < 0.02f) pos2 = target2;
+      }
     }
   }
 
@@ -436,9 +524,9 @@ struct Toy {
       case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
-      case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - center()) > 0.05f;
+      case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
       case Mode::Bounce:   return pos > 0.5f || vel != 0;
-      case Mode::Campfire: return fuel > 0.02f || anySpark();
+      case Mode::Campfire: return fuel > 0.02f || fuel2 > 0.02f || anySpark();
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -446,6 +534,7 @@ struct Toy {
       for (auto& s : sparks) if (s.live) return true;
       return false;
     }
+    if ((mode == Mode::Follow || mode == Mode::Paint || mode == Mode::Toggle) && two && fabsf(target2 - pos2) > 0.02f) return true;
     return fabsf(vel) > 0.4f || fabsf(target - pos) > 0.02f;
   }
 };
@@ -468,16 +557,18 @@ inline void renderFireworks(const Toy& t, uint8_t* px, float dt) {
   fade(px, n, dt, 0.09f);
   // dim glowing launch pad so you can see the toy is on
   for (int i = 0; i < 3 && i < n; i++) addPixel(px, n, i, {(uint8_t)(40 - i * 12), (uint8_t)(14 - i * 4), 0});
+  if (t.two) for (int i = 0; i < 3 && i < n; i++) addPixel(px, n, n - 1 - i, {(uint8_t)(40 - i * 12), (uint8_t)(14 - i * 4), 0});
   for (auto& r : t.rockets) {
     if (!r.live) continue;
     int i = (int)(r.pos + 0.5f), j = (int)(r.prev + 0.5f);
-    for (int k = j; k < i; k++) {                            // fill the path covered this frame
-      float f = (i > j) ? (float)(k - j) / (i - j) : 1.0f;
+    int s = r.top ? -1 : 1;                                  // which way it flies
+    for (int k = j; k * s < i * s; k += s) {                 // fill the path covered this frame
+      float f = (i != j) ? (float)(k - j) / (i - j) : 1.0f;
       addPixel(px, n, k, {(uint8_t)(90 + 120 * f), (uint8_t)(40 + 80 * f), (uint8_t)(10 + 40 * f)});
     }
     addPixel(px, n, i, {255, 210, 140});                     // bright head
-    addPixel(px, n, i - 1, {140, 70, 20});
-    addPixel(px, n, i - 2, {60, 20, 0});
+    addPixel(px, n, i - s, {140, 70, 20});
+    addPixel(px, n, i - 2 * s, {60, 20, 0});
   }
   drawSparks(t, px);
 }
@@ -514,16 +605,18 @@ inline void renderToggle(const Toy& t, uint8_t* px) {
     RGB c = (i < n && t.heat[i] > 0) ? hsv((uint8_t)((int)t.heat[i] - 1), 255) : RGB{0, 0, 0};
     px[i * 3] = c.r; px[i * 3 + 1] = c.g; px[i * 3 + 2] = c.b;
   }
-  // the cursor: a soft white glow so you can see where you are, even on lit LEDs
-  int cur = (int)(t.pos + 0.5f);
-  for (int k = -1; k <= 1; k++) {
-    int i = cur + k;
-    if (i < 0 || i >= t.len) continue;
-    uint8_t* q = px + i * 3;
-    uint8_t w = k == 0 ? 200 : 60;
-    q[0] = (uint8_t)((q[0] + w) > 255 ? 255 : q[0] + w);
-    q[1] = (uint8_t)((q[1] + w) > 255 ? 255 : q[1] + w);
-    q[2] = (uint8_t)((q[2] + w) > 255 ? 255 : q[2] + w);
+  // the cursor(s): a soft white glow so you can see where you are, even on lit LEDs
+  for (int c = 0; c < (t.two ? 2 : 1); c++) {
+    int cur = (int)((c ? t.pos2 : t.pos) + 0.5f);
+    for (int k = -1; k <= 1; k++) {
+      int i = cur + k;
+      if (i < 0 || i >= t.len) continue;
+      uint8_t* q = px + i * 3;
+      uint8_t w = k == 0 ? 200 : 60;
+      q[0] = (uint8_t)((q[0] + w) > 255 ? 255 : q[0] + w);
+      q[1] = (uint8_t)((q[1] + w) > 255 ? 255 : q[1] + w);
+      q[2] = (uint8_t)((q[2] + w) > 255 ? 255 : q[2] + w);
+    }
   }
 }
 inline void renderRain(const Toy& t, uint8_t* px, float dt) {
@@ -577,48 +670,54 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Toggle:     renderToggle(t, px); return;
     default: break;
   }
-  if (t.mode == Mode::Spring && fabsf(t.pos - t.center()) > 0.5f) {   // the stretched band
+  if (t.mode == Mode::Spring && fabsf(t.pos - t.rest()) > 0.5f) {   // the stretched band
     fade(px, n, dt, t.p.trailHalfLife);
-    int a = (int)(t.center() + 0.5f), b = (int)(t.pos + 0.5f);
+    int a = (int)(t.rest() + 0.5f), b = (int)(t.pos + 0.5f);
     if (a > b) { int x = a; a = b; b = x; }
-    float tension = fabsf(t.pos - t.center()) / (t.center() > 0 ? t.center() : 1);
+    float tension = fabsf(t.pos - t.rest()) / (t.center() > 0 ? t.center() : 1);
     for (int i = a; i <= b; i++) addPixel(px, n, i, {(uint8_t)(20 + 60 * tension), (uint8_t)(10 + 20 * tension), 0});
   }
   if (t.mode == Mode::Swing) addPixel(px, n, (int)(t.center() + 0.5f), {18, 18, 18});  // where it hangs from
+  if (t.mode == Mode::Spring) addPixel(px, n, (int)(t.rest() + 0.5f), {18, 10, 0});   // where the band is tied
   if (t.mode != Mode::Paint) {
-    float keep = powf(0.5f, dt / t.p.trailHalfLife);
+    float keep = powf(0.5f, dt / (t.p.trailHalfLife * t.trailMul));   // the second dial sets the tail length
     uint16_t k = (uint16_t)(keep * 256.0f);
     if (k > 256) k = 256;
     for (int i = 0; i < n * 3; i++) px[i] = (uint8_t)((px[i] * k) >> 8);
   }
   float w = t.p.headWidth;
-  // Draw the whole path covered since last frame so fast moves are one smooth streak.
-  float lo = t.prevPos < t.pos ? t.prevPos : t.pos;
-  float hi = t.prevPos < t.pos ? t.pos : t.prevPos;
-  float span = hi - lo;
-  int a = (int)floorf(lo - w), b = (int)ceilf(hi + w);
-  for (int i = a; i <= b; i++) {
-    if (i < 0 || i >= n) continue;
-    float d = (i < lo) ? lo - i : (i > hi ? i - hi : 0.0f);
-    float inten = 1.0f - d / w;
-    if (inten <= 0) continue;
-    if (span > 0.5f && d == 0.0f) {                 // streak dims toward its tail
-      float fromHead = fabsf(i - t.pos) / span;
-      inten *= 1.0f - 0.6f * fromHead;
-    }
-    uint8_t* q = px + i * 3;
-    if (t.mode == Mode::Paint) {
-      // new paint replaces old paint (no muddy mixing)
-      RGB c = hsv((uint8_t)((int)(t.hueDrift * 4.0f) & 0xFF), 255);
-      q[0] = (uint8_t)(q[0] + (c.r - q[0]) * inten);
-      q[1] = (uint8_t)(q[1] + (c.g - q[1]) * inten);
-      q[2] = (uint8_t)(q[2] + (c.b - q[2]) * inten);
-    } else {
-      uint8_t hue = (uint8_t)((i * 256L) / (n > 1 ? n : 1) + (int)t.hueDrift);  // color shows position
-      RGB c = hsv(hue, (uint8_t)(inten * 255.0f));
-      if (c.r > q[0]) q[0] = c.r;
-      if (c.g > q[1]) q[1] = c.g;
-      if (c.b > q[2]) q[2] = c.b;
+  bool second = t.two && (t.mode == Mode::Follow || t.mode == Mode::Paint);
+  for (int pl = 0; pl < (second ? 2 : 1); pl++) {
+    float pos = pl ? t.pos2 : t.pos, prevPos = pl ? t.prevPos2 : t.prevPos;
+    int hueShift = pl ? 128 : 0;                     // the second player is the opposite color
+    // Draw the whole path covered since last frame so fast moves are one smooth streak.
+    float lo = prevPos < pos ? prevPos : pos;
+    float hi = prevPos < pos ? pos : prevPos;
+    float span = hi - lo;
+    int a = (int)floorf(lo - w), b = (int)ceilf(hi + w);
+    for (int i = a; i <= b; i++) {
+      if (i < 0 || i >= n) continue;
+      float d = (i < lo) ? lo - i : (i > hi ? i - hi : 0.0f);
+      float inten = 1.0f - d / w;
+      if (inten <= 0) continue;
+      if (span > 0.5f && d == 0.0f) {                 // streak dims toward its tail
+        float fromHead = fabsf(i - pos) / span;
+        inten *= 1.0f - 0.6f * fromHead;
+      }
+      uint8_t* q = px + i * 3;
+      if (t.mode == Mode::Paint) {
+        // new paint replaces old paint (no muddy mixing)
+        RGB c = hsv((uint8_t)(((int)(t.hueDrift * 4.0f) + hueShift) & 0xFF), 255);
+        q[0] = (uint8_t)(q[0] + (c.r - q[0]) * inten);
+        q[1] = (uint8_t)(q[1] + (c.g - q[1]) * inten);
+        q[2] = (uint8_t)(q[2] + (c.b - q[2]) * inten);
+      } else {
+        uint8_t hue = (uint8_t)((i * 256L) / (n > 1 ? n : 1) + (int)t.hueDrift + hueShift);  // color shows position
+        RGB c = hsv(hue, (uint8_t)(inten * 255.0f));
+        if (c.r > q[0]) q[0] = c.r;
+        if (c.g > q[1]) q[1] = c.g;
+        if (c.b > q[2]) q[2] = c.b;
+      }
     }
   }
 }
