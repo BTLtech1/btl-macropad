@@ -101,6 +101,8 @@ struct Toy {
   float fadeSec = 0;         // Paint, Draw & erase: how long the trail lasts (0 = forever)
   float fadeAcc = 0;
   uint8_t cellLife[MAX_HEAT] = {};   // Draw & erase: how much of each lit LED's time is left
+  bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
+  bool hasAlt() const { return mode == Mode::Toggle; }   // modes where a click switches the second dial's job
   float center() const { return (len - 1) * 0.5f; }
   float rest() const { return mode == Mode::Spring ? anchor : center(); }
   float hiEnd() const { return (float)(len - 1); }
@@ -124,7 +126,7 @@ struct Toy {
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = 1; fadeSec = fadeAcc = 0; memset(cellLife, 0, sizeof(cellLife));
+    anchor = center(); trailMul = gravMul = rate = 1; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -211,22 +213,23 @@ struct Toy {
     auto scale = [&](float& v, float perClick, float lo, float top) {
       v *= powf(perClick, (float)clicks); if (v < lo) v = lo; if (v > top) v = top;
     };
-    switch (mode) {
-      case Mode::Paint: case Mode::Toggle: {   // how long the trail lasts: turn down for a shorter tail, up for a longer one
+    Mode job = (mode == Mode::Toggle && alt2) ? Mode::Paint : mode;   // Draw & erase switched to trail length
+    switch (job) {
+      case Mode::Paint: {                       // how long the trail lasts: turn down for a shorter tail, up for a longer one
         if (fadeSec == 0) { if (clicks < 0) fadeSec = 30.0f * powf(0.8f, (float)(-clicks - 1)); }   // from "forever"
         else fadeSec *= powf(1.25f, (float)clicks);
         if (fadeSec > 40.0f) fadeSec = 0;                     // past 40 s = forever again
         else if (fadeSec != 0 && fadeSec < 0.4f) fadeSec = 0.4f;
         return;
       }
-      case Mode::Follow: case Mode::Swarm: {
+      case Mode::Follow: case Mode::Swarm: case Mode::Toggle: {   // Draw & erase: an eraser head
         if (!two) {                              // the second player appears at the far end
           two = true; pos2 = target2 = prevPos2 = hi; lastCell2 = len - 1; retracing2 = false;
           if (mode == Mode::Swarm)
             for (int i = 1; i < MAX_PARTS; i += 2) if (parts[i].live) parts[i].hue = (uint8_t)(150 + rand01() * 25);
         }
         // it starts at the far end, so turning "up" moves it away from there, toward the first player
-        target2 -= clicks * stride();
+        target2 -= clicks * stride(mode == Mode::Toggle ? 1.0f : p.step);
         if (target2 < 0) target2 = 0;
         if (target2 > hi) target2 = hi;
         return;
@@ -352,6 +355,17 @@ struct Toy {
       int n = len < MAX_HEAT ? len : MAX_HEAT;
       if (d > 0) for (int i = 0; i < n; i++) if (heat[i] > 0) {
         if (cellLife[i] <= d) { heat[i] = 0; cellLife[i] = 0; } else cellLife[i] -= d;
+      }
+    }
+    if (two) {                                   // the eraser head: every LED it passes goes dark
+      float k = dt * 18.0f; if (k > 1) k = 1;
+      pos2 += (target2 - pos2) * k;
+      if (fabsf(target2 - pos2) < 0.02f) pos2 = target2;
+      int cell = (int)(pos2 + 0.5f), n = len < MAX_HEAT ? len : MAX_HEAT;
+      for (;;) {
+        if (lastCell2 >= 0 && lastCell2 < n) heat[lastCell2] = 0;
+        if (lastCell2 == cell) break;
+        lastCell2 += cell > lastCell2 ? 1 : -1;
       }
     }
   }
@@ -552,7 +566,7 @@ struct Toy {
       for (auto& s : sparks) if (s.live) return true;
       return false;
     }
-    if (mode == Mode::Follow && two && fabsf(target2 - pos2) > 0.02f) return true;
+    if ((mode == Mode::Follow || mode == Mode::Toggle) && two && fabsf(target2 - pos2) > 0.02f) return true;
     return fabsf(vel) > 0.4f || fabsf(target - pos) > 0.02f;
   }
 };
@@ -635,6 +649,15 @@ inline void renderToggle(const Toy& t, uint8_t* px) {
       q[0] = (uint8_t)((q[0] + w) > 255 ? 255 : q[0] + w);
       q[1] = (uint8_t)((q[1] + w) > 255 ? 255 : q[1] + w);
       q[2] = (uint8_t)((q[2] + w) > 255 ? 255 : q[2] + w);
+    }
+  }
+  if (t.two) {                                     // the eraser: a dim red glow
+    int cur = (int)(t.pos2 + 0.5f);
+    for (int k = -1; k <= 1; k++) {
+      int i = cur + k;
+      if (i < 0 || i >= t.len) continue;
+      uint8_t* q = px + i * 3;
+      q[0] = k == 0 ? 160 : 50; q[1] = k == 0 ? 10 : 0; q[2] = k == 0 ? 10 : 0;
     }
   }
 }

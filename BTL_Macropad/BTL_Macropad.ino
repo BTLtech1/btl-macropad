@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.5.4"
+#define FW_VERSION "1.5.5"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -641,7 +641,10 @@ void handleButtons(uint32_t now) {
     // a single push held back to see if it became a double-click: no second push came, so do it now
     if (pendingPushMs[i] && now - pendingPushMs[i] >= DOUBLE_CLICK_MS) {
       pendingPushMs[i] = 0;
-      runAction(conf.dial[i].push, &cycleState[i][0]);
+      if (dialPlaysToy(i) && game.hasAlt()) {  // one click while it plays the toy: switch its job (e.g. eraser <-> trail)
+        game.alt2 = !game.alt2;
+        flash(game.alt2 ? 2 : 1);
+      } else runAction(conf.dial[i].push, &cycleState[i][0]);
     }
     Press p = dialBtn[i].update(digitalRead(conf.dial[i].sw), now, DIAL_HOLD_MS);
     if (p == Press::None || bothHeldSince) continue;
@@ -916,6 +919,7 @@ void setupWeb() {
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
     d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
+    d["alt"] = game.alt2;
     d["fwBuild"] = FW_BUILD; d["uptime"] = millis() / 1000;
     d["updState"] = upd.state; d["updLatest"] = upd.latest; d["updPct"] = (int)upd.pct; d["updErr"] = upd.err;
     d["updBusy"] = updTask != nullptr;

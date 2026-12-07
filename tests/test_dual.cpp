@@ -35,17 +35,31 @@ int main() {
     Toy t; t.begin(N); t.setMode(Mode::Paint); t.input2(-5); CHECK(!t.two && t.fadeSec > 0);   // no second brush
     t.input2(30); CHECK(t.fadeSec == 0); }                   // all the way up = forever again
 
-  // Draw & erase: same, the drawn trail fades away by itself
+  // Draw & erase: the second dial drives an eraser head from the far end
   { Toy t; t.begin(75); t.setMode(Mode::Toggle);
-    t.input2(-10);                                             // short-ish tail
-    CHECK(t.fadeSec > 0 && t.fadeSec < 6 && !t.two);
+    for (int i = 0; i < 30; i++) { t.input(1); t.step(0.02f); }   // draw 30 LEDs: 38..67
+    for (int f = 0; f < 30; f++) t.step(0.02f);
+    int n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
+    CHECK(n == 30);
+    for (int i = 0; i < 17; i++) { t.input2(1); t.step(0.02f); }  // eraser from 74 in to 57: wipes 57..67
+    for (int f = 0; f < 30; f++) t.step(0.02f);
+    n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
+    CHECK(t.two && fabsf(t.pos2 - 57) < 0.1f && n == 19);
+    for (int i = 57; i <= 74; i++) CHECK(t.heat[i] == 0);
+    std::vector<uint8_t> small(225, 0); render(t, small.data(), 0.02f);
+    CHECK(small[57 * 3] > 100 && small[57 * 3 + 1] < 30); }      // the eraser shows as a red glow
+  // Draw & erase, switched (one click): the second dial sets the trail length instead
+  { Toy t; t.begin(75); t.setMode(Mode::Toggle); CHECK(t.hasAlt() && !t.alt2);
+    t.alt2 = true; t.input2(-10);
+    CHECK(!t.two && t.fadeSec > 0 && t.fadeSec < 6);
     for (int i = 0; i < 10; i++) { t.input(1); t.step(0.02f); }
     for (int f = 0; f < 20; f++) t.step(0.02f);
     int n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
-    CHECK(n == 10);                                            // drawn
+    CHECK(n == 10);
     for (int f = 0; f < 50 * 8; f++) t.step(0.02f);
     n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
-    CHECK(n == 0); }                                           // and gone by itself
+    CHECK(n == 0);                                             // faded away by itself
+    t.alt2 = false; t.input2(3); CHECK(t.two); }               // and back to the eraser
 
   // Swarm: half the fireflies follow the second dial
   { Toy t; t.begin(N); t.setMode(Mode::Swarm);
