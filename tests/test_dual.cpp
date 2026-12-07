@@ -23,22 +23,29 @@ int main() {
     CHECK(litIn(100, 120) > 0 && litIn(250, 270) > 0);     // both dots drawn
     CHECK(!t.moving()); }
 
-  // Paint: two brushes, both leave paint
-  { Toy t; t.begin(N); t.setMode(Mode::Paint); std::fill(px.begin(), px.end(), 0);
-    for (int i = 0; i < 10; i++) { t.input(1); t.input2(1); run(t, 3); }
-    run(t, 40);
-    CHECK(litIn(150, 185) > 25 && litIn(262, 299) > 25); }
+  // Paint: the second dial sets how long the paint lasts (default forever)
+  { auto paintLeft = [](int clicks2) { Toy t; t.begin(N); t.setMode(Mode::Paint); std::fill(px.begin(), px.end(), 0);
+      if (clicks2) t.input2(clicks2);
+      for (int i = 0; i < 20; i++) { t.input(1); run(t, 2); }
+      run(t, 150);                                             // 3 s later
+      int n = 0; for (int i = 0; i < N; i++) n += (px[i*3] | px[i*3+1] | px[i*3+2]) > 20; return n; };
+    int forever = paintLeft(0), tail = paintLeft(-12), backUp = paintLeft(-1);
+    printf("Paint after 3 s: forever %d, short tail %d, 30 s tail %d LEDs\n", forever, tail, backUp);
+    CHECK(forever > 70 && tail < forever / 3 && backUp > forever * 0.8f);
+    Toy t; t.begin(N); t.setMode(Mode::Paint); t.input2(-5); CHECK(!t.two && t.fadeSec > 0);   // no second brush
+    t.input2(30); CHECK(t.fadeSec == 0); }                   // all the way up = forever again
 
-  // Draw & erase: the second cursor draws its own trail from the far end
+  // Draw & erase: same, the drawn trail fades away by itself
   { Toy t; t.begin(75); t.setMode(Mode::Toggle);
-    for (int i = 0; i < 10; i++) { t.input2(1); t.step(0.02f); }
-    for (int f = 0; f < 50; f++) t.step(0.02f);
-    int n = 0; for (int i = 60; i < 75; i++) n += t.heat[i] > 0;
-    CHECK(n == 10);
-    for (int i = 0; i < 10; i++) { t.input2(-1); t.step(0.02f); }  // back over it: erased
-    for (int f = 0; f < 50; f++) t.step(0.02f);
+    t.input2(-10);                                             // short-ish tail
+    CHECK(t.fadeSec > 0 && t.fadeSec < 6 && !t.two);
+    for (int i = 0; i < 10; i++) { t.input(1); t.step(0.02f); }
+    for (int f = 0; f < 20; f++) t.step(0.02f);
+    int n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
+    CHECK(n == 10);                                            // drawn
+    for (int f = 0; f < 50 * 8; f++) t.step(0.02f);
     n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0;
-    CHECK(n == 0); }
+    CHECK(n == 0); }                                           // and gone by itself
 
   // Swarm: half the fireflies follow the second dial
   { Toy t; t.begin(N); t.setMode(Mode::Swarm);

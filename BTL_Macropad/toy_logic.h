@@ -98,6 +98,9 @@ struct Toy {
   float trailMul = 1;        // Ball, Swing: tail length
   float gravMul = 1;         // Bounce: gravity
   float rate = 1;            // Rain, Rain vs Fire: how much
+  float fadeSec = 0;         // Paint, Draw & erase: how long the trail lasts (0 = forever)
+  float fadeAcc = 0;
+  uint8_t cellLife[MAX_HEAT] = {};   // Draw & erase: how much of each lit LED's time is left
   float center() const { return (len - 1) * 0.5f; }
   float rest() const { return mode == Mode::Spring ? anchor : center(); }
   float hiEnd() const { return (float)(len - 1); }
@@ -121,7 +124,7 @@ struct Toy {
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = 1;
+    anchor = center(); trailMul = gravMul = rate = 1; fadeSec = fadeAcc = 0; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -209,14 +212,21 @@ struct Toy {
       v *= powf(perClick, (float)clicks); if (v < lo) v = lo; if (v > top) v = top;
     };
     switch (mode) {
-      case Mode::Follow: case Mode::Paint: case Mode::Toggle: case Mode::Swarm: {
+      case Mode::Paint: case Mode::Toggle: {   // how long the trail lasts: turn down for a shorter tail, up for a longer one
+        if (fadeSec == 0) { if (clicks < 0) fadeSec = 30.0f * powf(0.8f, (float)(-clicks - 1)); }   // from "forever"
+        else fadeSec *= powf(1.25f, (float)clicks);
+        if (fadeSec > 40.0f) fadeSec = 0;                     // past 40 s = forever again
+        else if (fadeSec != 0 && fadeSec < 0.4f) fadeSec = 0.4f;
+        return;
+      }
+      case Mode::Follow: case Mode::Swarm: {
         if (!two) {                              // the second player appears at the far end
           two = true; pos2 = target2 = prevPos2 = hi; lastCell2 = len - 1; retracing2 = false;
           if (mode == Mode::Swarm)
             for (int i = 1; i < MAX_PARTS; i += 2) if (parts[i].live) parts[i].hue = (uint8_t)(150 + rand01() * 25);
         }
         // it starts at the far end, so turning "up" moves it away from there, toward the first player
-        target2 -= clicks * stride(mode == Mode::Toggle ? 1.0f : p.step);
+        target2 -= clicks * stride();
         if (target2 < 0) target2 = 0;
         if (target2 > hi) target2 = hi;
         return;
@@ -329,14 +339,21 @@ struct Toy {
       if (to < 0 || to >= n || from < 0 || from >= n) continue;
       if (heat[to] > 0) { heat[from] = 0; retr = true; }               // back onto the trail: erase where we were
       else if (retr) { heat[from] = 0; retr = false; }                 // reached the start of the trail: last one off
-      else heat[to] = 1.0f + (float)(((int)(hueDrift * 4.0f) + hueShift) & 0xFF);  // fresh ground: draw
+      else { heat[to] = 1.0f + (float)(((int)(hueDrift * 4.0f) + hueShift) & 0xFF); cellLife[to] = 255; }  // fresh ground: draw
     }
   }
   void stepToggle(float dt) {
     float old = pos;
     toggleWalk(pos, target, lastCell, retracing, dt, 0);
     vel = (pos - old) / dt;
-    if (two) toggleWalk(pos2, target2, lastCell2, retracing2, dt, 128);
+    if (fadeSec > 0) {                           // the trail fades away by itself, oldest first
+      fadeAcc += dt * 255.0f / fadeSec;
+      int d = (int)fadeAcc; fadeAcc -= d;
+      int n = len < MAX_HEAT ? len : MAX_HEAT;
+      if (d > 0) for (int i = 0; i < n; i++) if (heat[i] > 0) {
+        if (cellLife[i] <= d) { heat[i] = 0; cellLife[i] = 0; } else cellLife[i] -= d;
+      }
+    }
   }
 
   void stepSwing(float dt) {
@@ -535,7 +552,7 @@ struct Toy {
       for (auto& s : sparks) if (s.live) return true;
       return false;
     }
-    if ((mode == Mode::Follow || mode == Mode::Paint || mode == Mode::Toggle) && two && fabsf(target2 - pos2) > 0.02f) return true;
+    if (mode == Mode::Follow && two && fabsf(target2 - pos2) > 0.02f) return true;
     return fabsf(vel) > 0.4f || fabsf(target - pos) > 0.02f;
   }
 };
@@ -603,12 +620,13 @@ inline void renderCampfire(const Toy& t, uint8_t* px) {
 inline void renderToggle(const Toy& t, uint8_t* px) {
   int n = t.len < Toy::MAX_HEAT ? t.len : Toy::MAX_HEAT;
   for (int i = 0; i < t.len; i++) {
-    RGB c = (i < n && t.heat[i] > 0) ? hsv((uint8_t)((int)t.heat[i] - 1), 255) : RGB{0, 0, 0};
+    uint8_t v = t.fadeSec > 0 && i < n ? (uint8_t)(40 + t.cellLife[i] * 215 / 255) : 255;   // fading LEDs dim out
+    RGB c = (i < n && t.heat[i] > 0) ? hsv((uint8_t)((int)t.heat[i] - 1), v) : RGB{0, 0, 0};
     px[i * 3] = c.r; px[i * 3 + 1] = c.g; px[i * 3 + 2] = c.b;
   }
-  // the cursor(s): a soft white glow so you can see where you are, even on lit LEDs
-  for (int c = 0; c < (t.two ? 2 : 1); c++) {
-    int cur = (int)((c ? t.pos2 : t.pos) + 0.5f);
+  // the cursor: a soft white glow so you can see where you are, even on lit LEDs
+  {
+    int cur = (int)(t.pos + 0.5f);
     for (int k = -1; k <= 1; k++) {
       int i = cur + k;
       if (i < 0 || i >= t.len) continue;
@@ -680,6 +698,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
   }
   if (t.mode == Mode::Swing) addPixel(px, n, (int)(t.center() + 0.5f), {18, 18, 18});  // where it hangs from
   if (t.mode == Mode::Spring) addPixel(px, n, (int)(t.rest() + 0.5f), {18, 10, 0});   // where the band is tied
+  if (t.mode == Mode::Paint && t.fadeSec > 0) fade(px, n, dt, t.fadeSec * 0.3f);       // the second dial: paint that fades
   if (t.mode != Mode::Paint) {
     float keep = powf(0.5f, dt / (t.p.trailHalfLife * t.trailMul));   // the second dial sets the tail length
     uint16_t k = (uint16_t)(keep * 256.0f);
@@ -687,7 +706,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     for (int i = 0; i < n * 3; i++) px[i] = (uint8_t)((px[i] * k) >> 8);
   }
   float w = t.p.headWidth;
-  bool second = t.two && (t.mode == Mode::Follow || t.mode == Mode::Paint);
+  bool second = t.two && t.mode == Mode::Follow;
   for (int pl = 0; pl < (second ? 2 : 1); pl++) {
     float pos = pl ? t.pos2 : t.pos, prevPos = pl ? t.prevPos2 : t.prevPos;
     int hueShift = pl ? 128 : 0;                     // the second player is the opposite color
