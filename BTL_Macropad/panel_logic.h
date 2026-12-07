@@ -26,12 +26,15 @@ inline int8_t quadStep(uint8_t prev, uint8_t next) {
 struct DetentCounter {
   uint8_t state = 3;
   int8_t acc = 0;
+  // Most EC11 dials rest with both contacts open (state 3) and make 4 changes per click.
+  // "Half-step" ones make 2 and rest at 0 every other click; with half = true those count too.
+  bool half = false;
   // returns +1, -1, or 0 (no completed click)
   int8_t feed(uint8_t next) {
     int8_t s = quadStep(state, next);
     state = next & 3;
     acc += s;
-    if (state == 3) {
+    if (state == 3 || (half && state == 0)) {
       int8_t out = 0;
       if (acc >= 2) out = 1;
       else if (acc <= -2) out = -1;

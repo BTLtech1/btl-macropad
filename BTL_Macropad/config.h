@@ -28,6 +28,7 @@ enum class Act : uint8_t {
   ToyNext, ToyStop,
   ToyLight,    // step which light the toy plays on: light 1, 2, ..., all (same picture), all (one long strip)
   Sleep,       // n = minutes: every WLED light fades out and turns off (WLED nightlight); press again to cancel
+  Pause,       // freeze all motion: the light toy and every WLED light's effect; press again to resume
   Url,         // text = URL, text2 = "GET"/"POST", body = POST body
   Json,        // body = raw WLED JSON, text2 = "main" or "all"
   Count
@@ -54,6 +55,7 @@ static const ActInfo ACTS[] = {
   {Act::ToyStop,     "toystop",  "Stop light toy"},
   {Act::ToyLight,    "toylight", "Toy: next light (or all)"},
   {Act::Sleep,       "sleep",    "Sleep timer: all lights off after a set time"},
+  {Act::Pause,       "pause",    "Pause / resume motion (toy and all lights)"},
   {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
   {Act::Json,        "json",     "Custom WLED command"},
 };
@@ -273,6 +275,7 @@ inline void defaults(Config& c, const char* boardId) {
   c.dial[0].a = c3 ? 0 : 32;  c.dial[0].b = c3 ? 1 : 33;  c.dial[0].sw = c3 ? 3 : 25;
   c.dial[0].role = Role::Brightness;
   c.dial[0].push = makeAction(Act::AllToggle);
+  c.dial[0].hold = makeAction(Act::Pause);
   c.dial[1].a = c3 ? 4 : 26;  c.dial[1].b = c3 ? 5 : 27;  c.dial[1].sw = c3 ? 6 : 14;
   c.dial[1].role = Role::Toy;
   c.dial[1].push = makeAction(Act::ToyNext);

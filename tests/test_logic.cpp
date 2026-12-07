@@ -27,6 +27,16 @@ int main() {
   // Bounce at rest position: no click
   const uint8_t restBounce[] = {2, 3, 2, 3};
   CHECK(feedSeq(d, restBounce, 4) == 0);
+  // Half-step dial: each click is only half the cycle (3 -> 2 -> 0, then 0 -> 1 -> 3)
+  const uint8_t h1[] = {2, 0}, h2[] = {1, 3};
+  DetentCounter hs;                                  // not yet known as half-step: every other click is lost
+  CHECK(feedSeq(hs, h1, 2) == 0 && feedSeq(hs, h2, 2) == 1);
+  hs.half = true;                                    // once known: every click counts, both ways
+  t = 0; for (int i = 0; i < 4; i++) { t += feedSeq(hs, h1, 2); t += feedSeq(hs, h2, 2); } CHECK(t == 8);
+  hs.state = 3; t = 0;
+  { const uint8_t back[] = {1, 0, 2, 3}; t = feedSeq(hs, back, 4); } CHECK(t == -2);
+  // a full-step dial marked half by mistake would count 2 per click, so the firmware only sets half
+  // after seeing the dial come to rest in both places
   // Missed transition (3 -> 0 skips) does not create a click by itself
   const uint8_t skip[] = {0, 3};
   CHECK(feedSeq(d, skip, 2) == 0);

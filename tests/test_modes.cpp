@@ -66,32 +66,35 @@ int main() {
       for (int i = 0; i < abs(clicks); i++) t.input(clicks > 0 ? 1 : -1);
       int total = 0; for (int f = 0; f < 50 * 3; f++) { t.step(0.02f); for (auto& s : t.sparks) total += s.live; }
       return std::make_pair(total, t.front); };
-    auto mid = sparksAt(0), edge = sparksAt(70);           // target = 149.5 + 140
+    auto mid = sparksAt(0), edge = sparksAt(35);           // target = 149.5 + 35 clicks * 4 LEDs
     CHECK(fabsf(edge.second - 289.5f) < 3);
     CHECK(edge.first > mid.first * 2);
     printf("Rain vs Fire sparks: middle %d, near the end %d\n", mid.first, edge.first); }
   // Draw & erase: forward lights a trail, going back over it turns it off again
-  { Toy t; t.begin(300); t.setMode(Mode::Toggle);
-    auto litCount = [&]() { int n = 0; for (int i = 0; i < 300; i++) n += t.heat[i] > 0; return n; };
+  { Toy t; t.begin(75); t.setMode(Mode::Toggle);         // 75 LEDs: 1 LED per click
+    auto litCount = [&]() { int n = 0; for (int i = 0; i < 75; i++) n += t.heat[i] > 0; return n; };
     int start = (int)(t.pos + 0.5f);
-    for (int i = 0; i < 40; i++) { t.input(1); t.step(0.02f); }
+    for (int i = 0; i < 30; i++) { t.input(1); t.step(0.02f); }
     for (int f = 0; f < 50; f++) t.step(0.02f);
-    CHECK(litCount() == 40);                                 // 40 LEDs passed = 40 lit
-    for (int i = start + 1; i <= start + 40; i++) CHECK(t.heat[i] > 0);
-    for (int i = 0; i < 25; i++) { t.input(-1); t.step(0.02f); }
+    CHECK(litCount() == 30);                                 // 30 LEDs passed = 30 lit
+    for (int i = start + 1; i <= start + 30; i++) CHECK(t.heat[i] > 0);
+    for (int i = 0; i < 20; i++) { t.input(-1); t.step(0.02f); }
     for (int f = 0; f < 50; f++) t.step(0.02f);
-    CHECK(litCount() == 15);                                 // came back 25: those 25 erased
-    for (int i = start + 16; i <= start + 40; i++) CHECK(t.heat[i] == 0);
-    for (int i = 0; i < 15; i++) { t.input(-1); t.step(0.02f); }
+    CHECK(litCount() == 10);                                 // came back 20: those 20 erased
+    for (int i = start + 11; i <= start + 30; i++) CHECK(t.heat[i] == 0);
+    for (int i = 0; i < 10; i++) { t.input(-1); t.step(0.02f); }
     for (int f = 0; f < 50; f++) t.step(0.02f);
     CHECK(litCount() == 0);                                  // all the way back: strip clear
     // a fast jump flips every LED in between, not just the end
-    for (int i = 0; i < 3; i++) t.input(20);
+    t.input(30);
     for (int f = 0; f < 60; f++) t.step(0.02f);
-    CHECK(litCount() == 60);
+    CHECK(litCount() == 30);
     // render shows painted LEDs plus the cursor
-    std::vector<uint8_t> px(900, 0); render(t, px.data(), 0.02f);
-    CHECK(lit(px) >= 60);
+    std::vector<uint8_t> px(225, 0); render(t, px.data(), 0.02f);
+    CHECK(lit(px) >= 30);
+    // on a 300 LED strip one click moves 4 LEDs and all 4 get drawn
+    { Toy l; l.begin(300); l.setMode(Mode::Toggle); l.input(1); for (int f = 0; f < 50; f++) l.step(0.02f);
+      int n = 0; for (int i = 0; i < 300; i++) n += l.heat[i] > 0; CHECK(n == 4); }
     CHECK(!t.moving()); }
 
   printf(fails ? "%d FAILED\n" : "all new mode tests passed\n", fails);

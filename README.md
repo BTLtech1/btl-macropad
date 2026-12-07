@@ -14,13 +14,15 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 ## Features
 
 - **Settings page on the pad** (`http://btl-macropad-xxxx.local`): each key gets a press action and a hold action, and each dial gets turn, push and hold actions.
-  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off, one light on/off, sleep timer, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, call any web address (Shelly switches, etc.), custom WLED JSON.
+  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off, one light on/off, sleep timer, pause, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, call any web address (Shelly switches, etc.), custom WLED JSON.
   - A **Test** button next to every action. Preset, effect and palette names are read from your light.
 - **Finds WLED lights** on your network automatically. "All lights on/off" reaches every one.
 - **Instant response:** the pad keeps a live connection (WebSocket) to your main light, so turning a dial goes out immediately, and WLED pushes its state back.
 - **Light toy:** the pad draws the animation itself and streams it to WLED's realtime mode at 50 fps. Running WLED playlists pause while you play and restart afterwards.
   - **Plays on** one light, all lights with the same picture (scaled to each strip), or all lights joined end to end as one long strip. A "Toy: next light (or all)" key switches while you play.
 - **Sleep timer:** one press and every WLED light fades out and turns off after a set time (45 min by default, up to 255). It runs on the lights themselves (WLED nightlight); press again to cancel.
+- **Pause:** hold Dial 1 to freeze all motion: the light toy stops where it is and every WLED light's effect freezes. Hold again (or turn the toy dial, or press any key) to carry on.
+- **Works with both kinds of EC11 dial:** "half-step" dials that would otherwise skip every other click are detected after you've turned them a little, and every click counts from then on.
 - **Wiring checker:** shows live which pin each switch is really on. A wrong pin is a setting, not a resolder.
 - **Wi-Fi setup three ways:** over USB right after installing, a phone setup network (`BTL-Macropad-xxxx`), or Settings → Change Wi-Fi. Hold Dial 1 while plugging in to get the phone setup network back.
 - **Updates over Wi-Fi:** the pad checks GitHub once a day and the settings page shows **Update ready**; tap **Update now** and it downloads and installs the new version itself, keeping your settings (or Settings → Update firmware → Check for updates). Optional page password. Hold both dials 10 s to erase everything.
@@ -57,7 +59,7 @@ Every switch goes between its pin and a shared ground wire. On each encoder, the
 
 | Control | Pins |
 |---|---|
-| Dial 1 (brightness, push = all lights on/off) | A → D32, B → D33, push → D25 |
+| Dial 1 (brightness, push = all lights on/off, hold = pause) | A → D32, B → D33, push → D25 |
 | Dial 2 (light toy, push = next mode, hold = stop) | A → D26, B → D27, push → D14 |
 | Keys 1-9 (press = preset 1-9, hold = save to it) | D23, D22, D21, D19, D18, TX2 (17), RX2 (16), D4, D13 |
 

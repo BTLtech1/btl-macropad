@@ -35,10 +35,11 @@ int main() {
   // ---- Follow: moves to target and stops, clamps at ends ----
   Toy f; f.begin(300); f.setMode(Mode::Follow);
   float start = f.pos;
-  f.input(5);                          // 5 clicks * 2 LEDs
-  CHECK(f.target == start + 10);
+  f.input(5);                          // 5 clicks * 4 LEDs (300 LEDs / 75)
+  CHECK(fabsf(f.target - (start + 20)) < 0.01f);
   for (int i = 0; i < 100; i++) f.step(0.02f);
-  CHECK(fabsf(f.pos - (start + 10)) < 0.05f);
+  CHECK(fabsf(f.pos - (start + 20)) < 0.05f);
+  { Toy sh; sh.begin(60); sh.setMode(Mode::Follow); float s0 = sh.pos; sh.input(5); CHECK(fabsf(sh.target - (s0 + 10)) < 0.01f); }  // short strip: 2 per click
   CHECK(!f.moving());
   f.input(-100000); CHECK(f.target == 0);
   f.input(100000);  CHECK(f.target == 299);

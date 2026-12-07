@@ -14,7 +14,7 @@
   in to get that network back. Hold both dials for 10 s to erase everything.
 
   Default layout (ESP32 DevKit), matching the BTL wiring diagram:
-    Dial 1  brightness       push = all WLED lights on/off
+    Dial 1  brightness       push = all WLED lights on/off, hold = pause/resume all motion
     Dial 2  light toy        push = next toy mode, hold = stop toy
     Keys 1-9                 press = preset 1-9, hold = save current look to that preset
 */
@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.3.1"
+#define FW_VERSION "1.4.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -86,6 +86,8 @@ struct Enc {
   int8_t a = -1, b = -1;
   panel::DetentCounter dc;
   volatile int16_t clicks = 0;
+  volatile uint32_t lastEdgeMs = 0;            // for spotting half-step dials (see checkDialType)
+  uint32_t restSeen = 0; uint8_t zeroRests = 0, openRests = 0;
   // A member, not a free function: newer arduino-cli puts auto prototypes
   // above this struct, which breaks free functions that take an Enc.
   int16_t take() {
@@ -100,6 +102,7 @@ void IRAM_ATTR encISR(void* arg) {
   Enc* e = (Enc*)arg;
   uint8_t s = (gpio_get_level((gpio_num_t)e->a) << 1) | gpio_get_level((gpio_num_t)e->b);
   portENTER_CRITICAL_ISR(&encMux);
+  e->lastEdgeMs = (uint32_t)(esp_timer_get_time() / 1000);
   e->clicks += e->dc.feed(s);
   portEXIT_CRITICAL_ISR(&encMux);
 }
@@ -115,6 +118,7 @@ uint32_t bothHeldSince = 0, wifiLostSince = 0, lastReconnectMs = 0;
 // Toy
 toy::Toy game;
 bool toyActive = false;
+bool paused = false;                           // Pause action: toy and WLED effects frozen
 int toyTarget = 0;                              // 0-3 = that light, -1 = all (same picture), -2 = all as one strip
 int lightLeds[cfg::MAX_LIGHTS] = {300, 300, 300, 300};
 int savedPl[cfg::MAX_LIGHTS] = {-1, -1, -1, -1}; // playlists paused while the toy plays, per light
@@ -231,6 +235,7 @@ void saveLights() {
   for (int i = 0; i < conf.lightCount; i++) { if (i) csv += ","; csv += conf.lights[i]; }
   setup_portal::save(w.ssid, w.pass, csv);
 }
+bool saveConfig();
 void loadConfig() {
   cfg::defaults(conf, BOARD_ID);
   File f = LittleFS.open("/config.json", "r");
@@ -246,7 +251,12 @@ void loadConfig() {
   }
   Preferences p; p.begin("btl", true);
   conf.toyMode = p.getUChar("mode", conf.toyMode);
-  conf.toyTarget = p.getChar("tgt", conf.toyTarget); p.end();
+  conf.toyTarget = p.getChar("tgt", conf.toyTarget);
+  bool pauseOffered = p.getBool("pauseDef", false); p.end();
+  if (!pauseOffered) {                                       // 1.4.0 added Pause: put it on Dial 1 hold if that's free
+    if (conf.dial[0].hold.a == cfg::Act::None) { conf.dial[0].hold = cfg::makeAction(cfg::Act::Pause); saveConfig(); }
+    Preferences w; w.begin("btl", false); w.putBool("pauseDef", true); w.end();
+  }
   conf.toyMode = (uint8_t)toy::usable((toy::Mode)conf.toyMode);
   loadLights();
 }
@@ -393,6 +403,15 @@ void prepareLight(int i) {
   if (!ls.on) sendTo(i, "{\"on\":true}");
   if (i == 0) { st.liveOverride = 0; st.on = true; }
 }
+// Pause: freeze the toy where it is and freeze every WLED light's effect (segment freeze)
+void setPaused(bool on, bool blink) {
+  if (paused == on) return;
+  paused = on;
+  postEverywhere(on ? "{\"seg\":{\"frz\":true}}" : "{\"seg\":{\"frz\":false}}");
+  if (!on) { lastFrameUs = micros(); lastToyInput = millis(); }
+  if (blink) flash(on ? 2 : 1);
+}
+
 void startToy() {
   if (toyActive || !conf.lightCount) return;
   memset(frame, 0, sizeof(frame));
@@ -427,6 +446,10 @@ void setToyTarget(int t, bool blink) {
 void runToy() {
   if (!toyActive) return;
   uint32_t nowUs = micros();
+  if (paused) {                              // hold the picture: resend it so WLED stays on it, no motion
+    if (nowUs - lastFrameUs >= 250000) { lastFrameUs = nowUs; sendFrame(); }
+    return;
+  }
   if (nowUs - lastFrameUs < 20000) return;   // ~50 fps
   float dt = (nowUs - lastFrameUs) / 1e6f;
   lastFrameUs = nowUs;
@@ -451,8 +474,10 @@ bool runAction(const cfg::Action& a, int* cycle) {
   using cfg::Act;
   char buf[260];
   cfg::Target to;
+  if (paused && a.a != Act::Pause && a.a != Act::None) setPaused(false, false);   // anything else resumes first
   switch (a.a) {
     case Act::None: return true;
+    case Act::Pause: setPaused(!paused, true); return true;
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(toy::next(game.mode), true); return true;
     case Act::ToyStop: stopToy(); flash(1); return true;
@@ -548,7 +573,7 @@ void handleDials(uint32_t now) {
       case cfg::Role::Speed:
         st.speed = panel::clampInt(st.speed + steps * SPEED_STEP, 0, 255); speedDirty = true; break;
       case cfg::Role::Toy:
-        startToy(); game.input(steps); lastToyInput = now; break;
+        setPaused(false, false); startToy(); game.input(steps); lastToyInput = now; break;
       case cfg::Role::Effect:
       case cfg::Role::Palette:
         pendingSteps[i] = panel::clampInt(pendingSteps[i] + c, -10, 10); break;
@@ -698,6 +723,26 @@ String lightsCsv() {
   return csv;
 }
 
+// Half-step dials rest alternately at "both contacts open" and "both closed", one click apart.
+// Once a dial has come to rest in both places (twice each), it's one of those: count the clicks
+// that end on "closed" too, and remember it. A dial that always rests closed already works.
+void checkDialType(uint32_t now) {
+  for (int i = 0; i < 2; i++) {
+    Enc& e = enc[i];
+    if (e.a < 0 || e.dc.half) continue;
+    uint32_t edge = e.lastEdgeMs;
+    if (!edge || edge == e.restSeen || now - edge < 400) continue;
+    e.restSeen = edge;
+    if (e.dc.state == 0 && e.zeroRests < 9) e.zeroRests++;
+    if (e.dc.state == 3 && e.openRests < 9) e.openRests++;
+    if (e.zeroRests >= 2 && e.openRests >= 2) {
+      e.dc.half = true;
+      Preferences p; p.begin("btl", false); p.putBool(i ? "half1" : "half0", true); p.end();
+      Serial.printf("Dial %d is a half-step dial: counting every click\n", i + 1);
+    }
+  }
+}
+
 // Checks and installs run in their own task so the dials, keys and settings page keep working
 void updTaskFn(void*) {
   if (updJob == 2) {
@@ -779,6 +824,7 @@ void setupWeb() {
     d["toyTarget"] = curTarget();
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
+    d["paused"] = paused;
     d["fwBuild"] = FW_BUILD; d["uptime"] = millis() / 1000;
     d["updState"] = upd.state; d["updLatest"] = upd.latest; d["updPct"] = (int)upd.pct; d["updErr"] = upd.err;
     d["updBusy"] = updTask != nullptr;
@@ -898,6 +944,7 @@ void setup() {
   loadConfig();
   if (conf.led >= 0) { pinMode(conf.led, OUTPUT); led(false); }
   setupInputs();
+  { Preferences p; p.begin("btl", true); enc[0].dc.half = p.getBool("half0", false); enc[1].dc.half = p.getBool("half1", false); p.end(); }
   game.mode = (toy::Mode)conf.toyMode;
   game.setSeed(esp_random());
   memset(cycleState, 0, sizeof(cycleState));
@@ -936,6 +983,7 @@ void loop() {
   runToy();
   live.poll();
   watchPins();
+  checkDialType(now);
   server.handleClient();
   improvLoop();
 

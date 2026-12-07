@@ -129,7 +129,7 @@ struct Toy {
     switch (mode) {
       case Mode::Swing:  vel += clicks * p.kick * 0.6f; return;
       case Mode::Spring: {
-        stretch += clicks * p.step;
+        stretch += clicks * stride();
         float c = center();
         if (c + stretch < 0) stretch = -c;
         if (c + stretch > len - 1) stretch = (len - 1) - c;
@@ -139,13 +139,13 @@ struct Toy {
       case Mode::Campfire: fuel += ac * 0.05f; if (fuel > 1) fuel = 1; return;
       case Mode::Rain: wind += clicks * len * 0.02f; if (wind > len * 0.8f) wind = len * 0.8f; if (wind < -len * 0.8f) wind = -len * 0.8f; return;
       case Mode::Toggle:
-        target += clicks * 1.0f;
+        target += clicks * stride(1.0f);
         if (target < 0) target = 0;
         if (target > len - 1) target = (float)(len - 1);
         return;
       case Mode::Swarm:
       case Mode::RainVsFire:
-        target += clicks * p.step;
+        target += clicks * stride();
         if (target < 0) target = 0;
         if (target > len - 1) target = (float)(len - 1);
         return;
@@ -175,11 +175,16 @@ struct Toy {
       if (vel > p.maxSpeed) vel = p.maxSpeed;
       if (vel < -p.maxSpeed) vel = -p.maxSpeed;
     } else {
-      target += clicks * p.step;
+      target += clicks * stride();
       if (target < 0) target = 0;
       if (target > len - 1) target = (float)(len - 1);
     }
   }
+
+  // LEDs per dial click for the modes that follow the dial: 2 on short strips, more on long ones
+  // (4 on 300 LEDs) so a few clicks always visibly move it
+  float stride(float least) const { float s = len / 75.0f; return s > least ? s : least; }
+  float stride() const { return stride(p.step); }
 
   void burst(const Rocket& r) {
     int n = 18 + (int)(rand01() * 14);
