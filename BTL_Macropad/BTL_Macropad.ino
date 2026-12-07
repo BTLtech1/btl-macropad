@@ -76,25 +76,27 @@ WiFiUDP udp;
 panel::LightState st;
 
 // Encoders
+portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
 struct Enc {
   int8_t a = -1, b = -1;
   panel::DetentCounter dc;
   volatile int16_t clicks = 0;
+  // A member, not a free function: newer arduino-cli puts auto prototypes
+  // above this struct, which breaks free functions that take an Enc.
+  int16_t take() {
+    portENTER_CRITICAL(&encMux);
+    int16_t c = clicks; clicks = 0;
+    portEXIT_CRITICAL(&encMux);
+    return c;
+  }
 };
 Enc enc[2];
-portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
 void IRAM_ATTR encISR(void* arg) {
   Enc* e = (Enc*)arg;
   uint8_t s = (gpio_get_level((gpio_num_t)e->a) << 1) | gpio_get_level((gpio_num_t)e->b);
   portENTER_CRITICAL_ISR(&encMux);
   e->clicks += e->dc.feed(s);
   portEXIT_CRITICAL_ISR(&encMux);
-}
-int16_t takeClicks(Enc& e) {
-  portENTER_CRITICAL(&encMux);
-  int16_t c = e.clicks; e.clicks = 0;
-  portEXIT_CRITICAL(&encMux);
-  return c;
 }
 
 panel::Button dialBtn[2], keyBtn[cfg::MAX_KEYS];
@@ -529,7 +531,7 @@ void setupInputs() {
 
 void handleDials(uint32_t now) {
   for (int i = 0; i < 2; i++) {
-    int16_t c = takeClicks(enc[i]);
+    int16_t c = enc[i].take();
     if (!c) continue;
     if (conf.dial[i].rev) c = -c;
     int steps = panel::accelSteps(c, now - lastTurnMs[i]);
