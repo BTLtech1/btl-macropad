@@ -257,8 +257,8 @@ struct Toy {
           addSpark(H * rand01(), len * (0.04f + 0.12f * rand01()), 1.6f + rand01(), (uint8_t)(130 + rand01() * 20));
         return;
       }
-      case Mode::Spring:
-        anchor += clicks * stride();
+      case Mode::Spring:                        // same direction as the second player in Follow
+        anchor -= clicks * stride();
         if (anchor < 0) anchor = 0;
         if (anchor > hi) anchor = hi;
         return;

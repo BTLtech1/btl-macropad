@@ -84,7 +84,7 @@ int main() {
 
   // Spring: the second dial moves where the band is tied; it snaps back to there
   { Toy t; t.begin(N); t.setMode(Mode::Spring);
-    for (int i = 0; i < 10; i++) t.input2(-1);             // anchor 40 LEDs toward LED 0
+    for (int i = 0; i < 10; i++) t.input2(1);              // anchor 40 LEDs toward LED 0
     CHECK(fabsf(t.anchor - 109.5f) < 0.1f);
     for (int i = 0; i < 5; i++) t.input(1);                // stretch
     run(t, 10);
