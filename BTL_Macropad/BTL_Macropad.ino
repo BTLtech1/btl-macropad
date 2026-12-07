@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.4.2"
+#define FW_VERSION "1.4.3"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -733,19 +733,24 @@ String lightsCsv() {
 // Half-step dials rest alternately at "both contacts open" and "both closed", one click apart.
 // Once a dial has come to rest in both places (twice each), it's one of those: count the clicks
 // that end on "closed" too, and remember it. A dial that always rests closed already works.
+// It also corrects itself: a dial marked half-step that keeps coming to rest only at "open"
+// (6 times, never at "closed") is a normal dial that was misjudged, e.g. on a loose ground wire.
 void checkDialType(uint32_t now) {
   for (int i = 0; i < 2; i++) {
     Enc& e = enc[i];
-    if (e.a < 0 || e.dc.half) continue;
+    if (e.a < 0) continue;
     uint32_t edge = e.lastEdgeMs;
     if (!edge || edge == e.restSeen || now - edge < 400) continue;
     e.restSeen = edge;
     if (e.dc.state == 0 && e.zeroRests < 9) e.zeroRests++;
     if (e.dc.state == 3 && e.openRests < 9) e.openRests++;
-    if (e.zeroRests >= 2 && e.openRests >= 2) {
-      e.dc.half = true;
-      Preferences p; p.begin("btl", false); p.putBool(i ? "half1" : "half0", true); p.end();
-      Serial.printf("Dial %d is a half-step dial: counting every click\n", i + 1);
+    bool half = e.dc.half;
+    if (!half && e.zeroRests >= 2 && e.openRests >= 2) half = true;
+    else if (half && e.zeroRests == 0 && e.openRests >= 6) half = false;
+    if (half != e.dc.half) {
+      e.dc.half = half;
+      Preferences p; p.begin("btl", false); p.putBool(i ? "half1" : "half0", half); p.end();
+      Serial.printf("Dial %d: %s\n", i + 1, half ? "half-step dial, counting every click" : "normal dial");
     }
   }
 }
