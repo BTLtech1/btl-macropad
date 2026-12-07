@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.4.0"
+#define FW_VERSION "1.4.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -87,6 +87,7 @@ struct Enc {
   panel::DetentCounter dc;
   volatile int16_t clicks = 0;
   volatile uint32_t lastEdgeMs = 0;            // for spotting half-step dials (see checkDialType)
+  volatile uint32_t edges = 0, counted = 0, garbled = 0;   // diagnostics: signal changes, clicks, impossible jumps
   uint32_t restSeen = 0; uint8_t zeroRests = 0, openRests = 0;
   // A member, not a free function: newer arduino-cli puts auto prototypes
   // above this struct, which breaks free functions that take an Enc.
@@ -103,7 +104,10 @@ void IRAM_ATTR encISR(void* arg) {
   uint8_t s = (gpio_get_level((gpio_num_t)e->a) << 1) | gpio_get_level((gpio_num_t)e->b);
   portENTER_CRITICAL_ISR(&encMux);
   e->lastEdgeMs = (uint32_t)(esp_timer_get_time() / 1000);
-  e->clicks += e->dc.feed(s);
+  e->edges++;
+  if (s != e->dc.state && panel::quadStep(e->dc.state, s) == 0) e->garbled++;
+  int8_t k = e->dc.feed(s);
+  if (k) { e->clicks += k; e->counted++; }
   portEXIT_CRITICAL_ISR(&encMux);
 }
 
@@ -126,6 +130,8 @@ bool inToy[cfg::MAX_LIGHTS] = {false, false, false, false};
 uint8_t scaled[MAX_LEDS * 3];
 uint32_t sleepUntilMs = 0;                       // sleep timer running (0 = off)
 uint32_t lastFrameUs = 0, lastToyInput = 0;
+uint32_t framesSent = 0, lastFrameMs = 0, toyInputs = 0;     // diagnostics
+uint32_t loopStartUs = 0, loopMaxUs = 0, loopMaxPrevUs = 0, loopWindowMs = 0;
 uint8_t frame[MAX_LEDS * 3];
 uint8_t packet[toy::DNRGB_PACKET];
 int ledCount = 300;
@@ -456,6 +462,7 @@ void runToy() {
   game.step(dt);
   toy::render(game, frame, dt);
   sendFrame();
+  framesSent++; lastFrameMs = millis();
   if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy();
 }
 void setToyMode(toy::Mode m, bool blink) {
@@ -573,7 +580,7 @@ void handleDials(uint32_t now) {
       case cfg::Role::Speed:
         st.speed = panel::clampInt(st.speed + steps * SPEED_STEP, 0, 255); speedDirty = true; break;
       case cfg::Role::Toy:
-        setPaused(false, false); startToy(); game.input(steps); lastToyInput = now; break;
+        setPaused(false, false); startToy(); game.input(steps); lastToyInput = now; toyInputs++; break;
       case cfg::Role::Effect:
       case cfg::Role::Palette:
         pendingSteps[i] = panel::clampInt(pendingSteps[i] + c, -10, 10); break;
@@ -846,6 +853,28 @@ void setupWeb() {
     sendJson(d);
   });
 
+  // What the dials and the toy are doing right now (Wiring checker shows it; handy for "it stopped" reports)
+  server.on("/api/debug", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    JsonArray ds = d["dials"].to<JsonArray>();
+    for (int i = 0; i < 2; i++) {
+      JsonObject o = ds.add<JsonObject>();
+      o["edges"] = enc[i].edges; o["clicks"] = enc[i].counted; o["garbled"] = enc[i].garbled;
+      o["state"] = enc[i].dc.state; o["half"] = enc[i].dc.half; o["pending"] = enc[i].clicks;
+      o["zeroRests"] = enc[i].zeroRests; o["openRests"] = enc[i].openRests;
+    }
+    JsonObject t = d["toy"].to<JsonObject>();
+    t["active"] = toyActive; t["mode"] = (int)game.mode; t["len"] = game.len; t["paused"] = paused;
+    t["pos"] = game.pos; t["target"] = game.target; t["vel"] = game.vel;
+    t["inputs"] = toyInputs; t["frames"] = framesSent;
+    t["sinceFrameMs"] = lastFrameMs ? (long)(millis() - lastFrameMs) : -1L;
+    t["sinceInputMs"] = (long)(millis() - lastToyInput);
+    d["loopMaxMs"] = max(loopMaxUs, loopMaxPrevUs) / 1000.0;
+    d["heap"] = ESP.getFreeHeap(); d["live"] = live.up; d["uptime"] = millis() / 1000;
+    sendJson(d);
+  });
+
   // Effect / palette / preset names from the main light, for the drop-downs
   server.on("/api/wled", HTTP_GET, []() {
     if (!authed()) return;
@@ -977,6 +1006,10 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
+  { uint32_t us = micros();                  // longest gap between loop passes, over the last ~5 s
+    if (loopStartUs) { uint32_t d = us - loopStartUs; if (d > loopMaxUs) loopMaxUs = d; }
+    loopStartUs = us;
+    if (now - loopWindowMs > 5000) { loopMaxPrevUs = loopMaxUs; loopMaxUs = 0; loopWindowMs = now; } }
   handleDials(now);
   handleButtons(now);
   sendPending(now);

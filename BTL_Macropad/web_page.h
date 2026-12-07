@@ -65,7 +65,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <section><h2>Wiring checker</h2>
 <details id="pinbox"><summary>Open, then press keys and turn dials: the pins they're wired to light up</summary>
 <div class="sub" style="margin:8px 0">Highlighted = changing right now. Outlined = connected to ground (pressed, or a dial resting on a contact). If a key lights up a pin you didn't expect, pick that pin for it above.</div>
-<div class="pins" id="pins"></div></details>
+<div class="pins" id="pins"></div><div class="sub" id="dialdbg" style="margin-top:8px"></div></details>
 </section>
 
 <section><h2>Settings</h2>
@@ -174,7 +174,8 @@ async function factory(){if(!confirm("Erase Wi-Fi and every button setting? This
 // Wiring checker
 let pinTimer=null,pinPrev={};
 function usedBy(p){const u=[];C.dials.forEach((x,i)=>{if(x.a==p)u.push("Dial "+(i+1)+" A");if(x.b==p)u.push("Dial "+(i+1)+" B");if(x.sw==p)u.push("Dial "+(i+1)+" push")});C.keys.forEach((k,i)=>{if(k.pin==p)u.push(k.name||"Key "+(i+1))});return u.join(", ")||"not used"}
-async function pollPins(){try{const r=await api("/api/pins");const d=$("#pins");d.innerHTML="";for(const p of r.pins){const hit=pinPrev[p.g]!==undefined&&p.c!=pinPrev[p.g];pinPrev[p.g]=p.c;
+async function pollDbg(){try{const g=await api("/api/debug");$("#dialdbg").textContent=g.dials.map((x,i)=>"Dial "+(i+1)+": "+x.clicks+" clicks counted"+(x.garbled?" ("+x.garbled+" garbled signals)":"")+(x.half?", half-step dial":"")).join(" · ")+" · toy "+(g.toy.active?(g.toy.paused?"paused":"playing"):"off")+(g.loopMaxMs>200?" · pad stalled "+Math.round(g.loopMaxMs)+" ms":"")}catch(e){}}
+async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$("#pins");d.innerHTML="";for(const p of r.pins){const hit=pinPrev[p.g]!==undefined&&p.c!=pinPrev[p.g];pinPrev[p.g]=p.c;
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
