@@ -604,6 +604,16 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
   }
 }
 
+// Stretches or squeezes a frame to another strip length (nearest LED), for "same picture on every light".
+inline void scaleStrip(const uint8_t* src, int srcLen, uint8_t* dst, int dstLen) {
+  if (srcLen <= 0 || dstLen <= 0) return;
+  for (int i = 0; i < dstLen; i++) {
+    int j = (int)(((long)i * srcLen + srcLen / 2) / dstLen);
+    if (j >= srcLen) j = srcLen - 1;
+    memcpy(dst + i * 3, src + j * 3, 3);
+  }
+}
+
 // ---------- WLED UDP realtime (DNRGB, protocol 4) ----------
 // [4][timeout s][start hi][start lo][r g b]... up to 489 LEDs per packet.
 const int DNRGB_MAX = 489;

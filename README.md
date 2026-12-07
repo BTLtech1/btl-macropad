@@ -14,11 +14,13 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 ## Features
 
 - **Settings page on the pad** (`http://btl-macropad-xxxx.local`): each key gets a press action and a hold action, and each dial gets turn, push and hold actions.
-  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off, one light on/off, set color, effect or palette, brightness, start/stop/next toy mode, call any web address (Shelly switches, etc.), custom WLED JSON.
+  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off, one light on/off, sleep timer, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, call any web address (Shelly switches, etc.), custom WLED JSON.
   - A **Test** button next to every action. Preset, effect and palette names are read from your light.
 - **Finds WLED lights** on your network automatically. "All lights on/off" reaches every one.
 - **Instant response:** the pad keeps a live connection (WebSocket) to your main light, so turning a dial goes out immediately, and WLED pushes its state back.
 - **Light toy:** the pad draws the animation itself and streams it to WLED's realtime mode at 50 fps. Running WLED playlists pause while you play and restart afterwards.
+  - **Plays on** one light, all lights with the same picture (scaled to each strip), or all lights joined end to end as one long strip. A "Toy: next light (or all)" key switches while you play.
+- **Sleep timer:** one press and every WLED light fades out and turns off after a set time (45 min by default, up to 255). It runs on the lights themselves (WLED nightlight); press again to cancel.
 - **Wiring checker:** shows live which pin each switch is really on. A wrong pin is a setting, not a resolder.
 - **Wi-Fi setup three ways:** over USB right after installing, a phone setup network (`BTL-Macropad-xxxx`), or Settings → Change Wi-Fi. Hold Dial 1 while plugging in to get the phone setup network back.
 - **Updates over Wi-Fi** (Settings → Update firmware). Optional page password. Hold both dials 10 s to erase everything.

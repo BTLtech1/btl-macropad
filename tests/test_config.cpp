@@ -98,6 +98,25 @@ int main() {
   CHECK(w.moving());
   (void)start;
 
+  // Toy target: light 1 -> 2 -> all same -> all as one strip -> light 1
+  CHECK(nextTarget(0, 2) == 1); CHECK(nextTarget(1, 2) == TARGET_ALL_SAME);
+  CHECK(nextTarget(TARGET_ALL_SAME, 2) == TARGET_ALL_CHAIN); CHECK(nextTarget(TARGET_ALL_CHAIN, 2) == 0);
+  CHECK(nextTarget(0, 1) == 0); CHECK(nextTarget(TARGET_ALL_SAME, 1) == 0);         // one light: nothing to switch
+  CHECK(nextTarget(2, 4) == 3 && nextTarget(3, 4) == TARGET_ALL_SAME);
+  CHECK(validTarget(3, 2) == 0); CHECK(validTarget(-1, 1) == 0); CHECK(validTarget(-2, 3) == -2); CHECK(validTarget(-7, 3) == 0);
+  CHECK(nextTarget(5, 2) == 1);                                                    // stale target (light removed) restarts sensibly
+  { Config t; defaults(t, "esp32"); t.toyTarget = -2; JsonDocument td; toJson(t, td);
+    Config u; defaults(u, "esp32"); fromJson(td, u); CHECK(u.toyTarget == -2);
+    JsonDocument bd; deserializeJson(bd, "{\"toyTarget\":9}"); fromJson(bd, u); CHECK(u.toyTarget == 0); }
+  CHECK(actFromId("toylight") == Act::ToyLight);
+  // Sleep timer
+  char sb[80];
+  sleepBody(sb, sizeof sb, 45, true);  CHECK(strcmp(sb, "{\"nl\":{\"on\":true,\"dur\":45,\"mode\":1,\"tbri\":0}}") == 0);
+  sleepBody(sb, sizeof sb, 999, true); CHECK(strstr(sb, "\"dur\":255") != nullptr);
+  sleepBody(sb, sizeof sb, 0, true);   CHECK(strstr(sb, "\"dur\":1,") != nullptr);
+  sleepBody(sb, sizeof sb, 45, false); CHECK(strcmp(sb, "{\"nl\":{\"on\":false}}") == 0);
+  { Target tt; CHECK(!wledBody(makeAction(Act::Sleep, 45), sb, sizeof sb, tt)); }   // handled by the firmware (toggle)
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

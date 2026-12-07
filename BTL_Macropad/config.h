@@ -26,6 +26,8 @@ enum class Act : uint8_t {
   Palette,     // n = palette id
   Toy,         // n = toy mode 0-12 (see toy_logic.h)
   ToyNext, ToyStop,
+  ToyLight,    // step which light the toy plays on: light 1, 2, ..., all (same picture), all (one long strip)
+  Sleep,       // n = minutes: every WLED light fades out and turns off (WLED nightlight); press again to cancel
   Url,         // text = URL, text2 = "GET"/"POST", body = POST body
   Json,        // body = raw WLED JSON, text2 = "main" or "all"
   Count
@@ -50,6 +52,8 @@ static const ActInfo ACTS[] = {
   {Act::Toy,         "toy",      "Start light toy"},
   {Act::ToyNext,     "toynext",  "Next toy mode"},
   {Act::ToyStop,     "toystop",  "Stop light toy"},
+  {Act::ToyLight,    "toylight", "Toy: next light (or all)"},
+  {Act::Sleep,       "sleep",    "Sleep timer: all lights off after a set time"},
   {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
   {Act::Json,        "json",     "Custom WLED command"},
 };
@@ -164,6 +168,33 @@ inline bool wledBody(const Action& x, char* out, size_t cap, Target& to) {
   }
 }
 
+// ---------------- Sleep timer (WLED nightlight) ----------------
+// on: fade every light to off over `minutes` (1-255); off: cancel.
+inline void sleepBody(char* out, size_t cap, int minutes, bool on) {
+  if (minutes < 1) minutes = 1;
+  if (minutes > 255) minutes = 255;
+  if (on) snprintf(out, cap, "{\"nl\":{\"on\":true,\"dur\":%d,\"mode\":1,\"tbri\":0}}", minutes);
+  else snprintf(out, cap, "{\"nl\":{\"on\":false}}");
+}
+
+// ---------------- Toy target ----------------
+const int TARGET_ALL_SAME = -1, TARGET_ALL_CHAIN = -2;
+// Makes a stored target usable with the lights that exist now.
+inline int validTarget(int t, int lights) {
+  if (lights <= 1) return 0;                   // "all" means nothing with one light
+  if (t >= lights || t < TARGET_ALL_CHAIN) return 0;
+  return t;
+}
+// Light 1 -> 2 -> ... -> all (same picture) -> all (one long strip) -> light 1
+inline int nextTarget(int cur, int lights) {
+  if (lights <= 1) return 0;
+  cur = validTarget(cur, lights);
+  if (cur >= 0 && cur < lights - 1) return cur + 1;
+  if (cur == lights - 1) return TARGET_ALL_SAME;
+  if (cur == TARGET_ALL_SAME) return TARGET_ALL_CHAIN;
+  return 0;
+}
+
 // ---------------- Dials ----------------
 enum class Role : uint8_t { None = 0, Brightness, Toy, Speed, Effect, Palette, Count };
 static const char* ROLE_IDS[]    = {"none", "bri", "toy", "speed", "fx", "pal"};
@@ -196,6 +227,7 @@ struct Config {
   uint8_t keyCount = 0;
   Key key[MAX_KEYS];
   uint8_t toyMode = 0;
+  int8_t toyTarget = 0;         // 0-3 = that light only, -1 = all lights (same picture), -2 = all as one long strip
   char pagePass[33] = "";       // optional password for the settings page
   char lights[MAX_LIGHTS][40];  // WLED light IPs this pad controls (first = main)
   uint8_t lightCount = 0;
@@ -263,6 +295,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["led"] = c.led;
   doc["ledInv"] = c.ledInv;
   doc["toyMode"] = c.toyMode;
+  doc["toyTarget"] = c.toyTarget;
   doc["pagePass"] = c.pagePass;
   JsonArray L = doc["lights"].to<JsonArray>();
   for (int i = 0; i < c.lightCount; i++) L.add(c.lights[i]);
@@ -291,6 +324,8 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.ledInv = doc["ledInv"] | c.ledInv;
   c.toyMode = doc["toyMode"] | c.toyMode;
   if (c.toyMode > 12) c.toyMode = 0;
+  c.toyTarget = doc["toyTarget"] | c.toyTarget;
+  if (c.toyTarget < -2 || c.toyTarget >= MAX_LIGHTS) c.toyTarget = 0;
   if (doc["pagePass"].is<const char*>()) copyStr(c.pagePass, sizeof(c.pagePass), doc["pagePass"]);
   if (doc["lights"].is<JsonArrayConst>()) {
     c.lightCount = 0;

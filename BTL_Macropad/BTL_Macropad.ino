@@ -38,7 +38,7 @@
 #include "web_page.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.1.2"
+#define FW_VERSION "1.2.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -108,7 +108,12 @@ uint32_t bothHeldSince = 0, wifiLostSince = 0, lastReconnectMs = 0;
 // Toy
 toy::Toy game;
 bool toyActive = false;
-int savedPlaylist = -1;
+int toyTarget = 0;                              // 0-3 = that light, -1 = all (same picture), -2 = all as one strip
+int lightLeds[cfg::MAX_LIGHTS] = {300, 300, 300, 300};
+int savedPl[cfg::MAX_LIGHTS] = {-1, -1, -1, -1}; // playlists paused while the toy plays, per light
+bool inToy[cfg::MAX_LIGHTS] = {false, false, false, false};
+uint8_t scaled[MAX_LEDS * 3];
+uint32_t sleepUntilMs = 0;                       // sleep timer running (0 = off)
 uint32_t lastFrameUs = 0, lastToyInput = 0;
 uint8_t frame[MAX_LEDS * 3];
 uint8_t packet[toy::DNRGB_PACKET];
@@ -233,7 +238,8 @@ void loadConfig() {
     cfg::defaults(conf, BOARD_ID);
   }
   Preferences p; p.begin("btl", true);
-  conf.toyMode = p.getUChar("mode", conf.toyMode); p.end();
+  conf.toyMode = p.getUChar("mode", conf.toyMode);
+  conf.toyTarget = p.getChar("tgt", conf.toyTarget); p.end();
   if (conf.toyMode >= (uint8_t)toy::Mode::Count) conf.toyMode = 0;
   loadLights();
 }
@@ -309,10 +315,13 @@ bool refreshState() {
   String body;
   return getJson(conf.lights[0], "/json/state", body) && panel::parseState(body.c_str(), st);
 }
-void readLedCount() {
-  String body; int n = 0;
-  if (conf.lightCount && getJson(conf.lights[0], "/json/info", body) && panel::parseLedCount(body.c_str(), n))
-    ledCount = n > MAX_LEDS ? MAX_LEDS : n;
+void readLedCounts() {
+  for (int i = 0; i < conf.lightCount; i++) {
+    String body; int n = 0;
+    if (getJson(conf.lights[i], "/json/info", body) && panel::parseLedCount(body.c_str(), n))
+      lightLeds[i] = n > MAX_LEDS ? MAX_LEDS : n;
+  }
+  if (conf.lightCount) ledCount = lightLeds[0];
 }
 void discoverLights() {
   lastDiscoverMs = millis();
@@ -329,32 +338,63 @@ void discoverLights() {
 }
 
 // ---------- Light toy ----------
+// Which light(s) the toy plays on: one light, all with the same picture, or all as one long strip.
+bool sendTo(int i, const char* body) { return (i == 0 && live.send(body)) || postOne(conf.lights[i], body); }
+int curTarget() { return cfg::validTarget(toyTarget, conf.lightCount); }
+bool targeted(int i) { int t = curTarget(); return t < 0 || i == t; }
+int toyLength() {
+  int t = curTarget();
+  if (t >= 0) return lightLeds[t];
+  int n = 0;
+  for (int i = 0; i < conf.lightCount; i++) n = (t == cfg::TARGET_ALL_SAME) ? max(n, lightLeds[i]) : n + lightLeds[i];
+  return constrain(n, 1, MAX_LEDS);
+}
+void sendStrip(int i, const uint8_t* px, int n) {
+  for (int start = 0; start < n; start += toy::DNRGB_MAX) {
+    int len = toy::buildDnrgb(packet, RT_TIMEOUT_S, start, px, n - start);
+    udp.beginPacket(conf.lights[i], WLED_UDP_PORT);
+    udp.write(packet, len);
+    udp.endPacket();
+  }
+}
 void sendFrame() {
-  for (int h = 0; h < conf.lightCount; h++)
-    for (int start = 0; start < ledCount; start += toy::DNRGB_MAX) {
-      int len = toy::buildDnrgb(packet, RT_TIMEOUT_S, start, frame, ledCount - start);
-      udp.beginPacket(conf.lights[h], WLED_UDP_PORT);
-      udp.write(packet, len);
-      udp.endPacket();
+  int t = curTarget(), len = game.len;
+  if (t >= 0) { sendStrip(t, frame, len); return; }
+  int off = 0;
+  for (int i = 0; i < conf.lightCount; i++) {
+    if (t == cfg::TARGET_ALL_SAME) {
+      if (lightLeds[i] == len) sendStrip(i, frame, len);
+      else { toy::scaleStrip(frame, len, scaled, lightLeds[i]); sendStrip(i, scaled, lightLeds[i]); }
+    } else {                                    // one long strip: each light shows its own slice
+      int n = min(lightLeds[i], len - off);
+      if (n <= 0) break;
+      sendStrip(i, frame + off * 3, n);
+      off += lightLeds[i];
     }
+  }
+}
+// Gets a light ready for the toy: pause its playlist, clear "Override", switch it on.
+void prepareLight(int i) {
+  panel::LightState ls; bool ok;
+  if (i == 0 && live.up) { ls = st; ok = true; }
+  else { String body; ok = getJson(conf.lights[i], "/json/state", body) && panel::parseState(body.c_str(), ls); }
+  savedPl[i] = -1;
+  if (!ok) return;
+  char buf[64];
+  if (ls.playlist >= 0) { savedPl[i] = ls.playlist; panel::payloadFx(buf, sizeof(buf), false, ls.fx); sendTo(i, buf); }
+  if (ls.liveOverride != 0) sendTo(i, "{\"lor\":0}");
+  if (!ls.on) sendTo(i, "{\"on\":true}");
+  if (i == 0) { st.liveOverride = 0; st.on = true; }
 }
 void startToy() {
   if (toyActive || !conf.lightCount) return;
   memset(frame, 0, sizeof(frame));
+  int len = toyLength();
   float keep = game.pos;
-  bool fresh = (game.len != ledCount);
-  game.begin(ledCount);
+  bool fresh = (game.len != len);
+  game.begin(len);
   if (!fresh) game.place(keep);
-  if (refreshState()) {
-    char buf[64];
-    if (st.playlist >= 0) {                     // a playlist would take the strip back: pause it
-      savedPlaylist = st.playlist;
-      panel::payloadFx(buf, sizeof(buf), false, st.fx);
-      postMine(buf);
-    }
-    if (st.liveOverride != 0) { postMine("{\"lor\":0}"); st.liveOverride = 0; }  // "Override" in the WLED app hides the toy
-    if (!st.on) { postMine("{\"on\":true}"); st.on = true; }
-  }
+  for (int i = 0; i < conf.lightCount; i++) { inToy[i] = targeted(i); savedPl[i] = -1; if (inToy[i]) prepareLight(i); }
   toyActive = true;
   lastFrameUs = micros();
   lastToyInput = millis();
@@ -362,10 +402,20 @@ void startToy() {
 void stopToy(bool resumePlaylist = true) {
   if (!toyActive) return;
   toyActive = false;
-  if (savedPlaylist >= 0 && resumePlaylist) {
-    char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPlaylist); postMine(buf);
+  for (int i = 0; i < conf.lightCount; i++) {
+    if (inToy[i] && savedPl[i] >= 0 && resumePlaylist) { char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPl[i]); sendTo(i, buf); }
+    savedPl[i] = -1; inToy[i] = false;
   }
-  savedPlaylist = -1;
+}
+void saveToyTarget() { Preferences p; p.begin("btl", false); p.putChar("tgt", (int8_t)toyTarget); p.end(); }
+// Switch the toy to another light (or all). Blinks: light number, then lights+1 = all same, lights+2 = one strip.
+void setToyTarget(int t, bool blink) {
+  stopToy(true);                                // let go of the current light(s)
+  toyTarget = cfg::validTarget(t, conf.lightCount);
+  conf.toyTarget = toyTarget;
+  saveToyTarget();
+  startToy();                                   // and show it on the new one right away
+  if (blink) flash(toyTarget >= 0 ? toyTarget + 1 : conf.lightCount + (toyTarget == cfg::TARGET_ALL_SAME ? 1 : 2));
 }
 void runToy() {
   if (!toyActive) return;
@@ -398,6 +448,15 @@ bool runAction(const cfg::Action& a, int* cycle) {
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(toy::next(game.mode), true); return true;
     case Act::ToyStop: stopToy(); flash(1); return true;
+    case Act::ToyLight: setToyTarget(cfg::nextTarget(curTarget(), conf.lightCount), true); return true;
+    case Act::Sleep: {
+      bool on = !(sleepUntilMs && (int32_t)(sleepUntilMs - millis()) > 0);   // press again to cancel
+      cfg::sleepBody(buf, sizeof(buf), a.n, on);
+      bool ok = postEverywhere(buf);
+      if (ok) { sleepUntilMs = on ? millis() + (uint32_t)constrain(a.n, 1, 255) * 60000UL : 0; if (!sleepUntilMs && on) sleepUntilMs = 1; }
+      flash(on ? 2 : 1);
+      return ok;
+    }
     case Act::AllToggle: {
       stopToy(false);
       refreshState();
@@ -663,7 +722,11 @@ void setupWeb() {
     conf = next;
     if (!saveConfig()) { sendOk(false, "Couldn't save to memory"); return; }
     game.mode = (toy::Mode)conf.toyMode; saveToyMode();
-    if (mainChanged) { live.c.stop(); live.up = false; live.lastTry = 0; readLedCount(); }
+    if (mainChanged) { live.c.stop(); live.up = false; live.lastTry = 0; }
+    readLedCounts();
+    { bool was = toyActive; stopToy(true);                 // move the toy to the chosen light(s), but don't start it
+      toyTarget = cfg::validTarget(conf.toyTarget, conf.lightCount); saveToyTarget();
+      if (was) startToy(); }
     sendOk(true, nullptr, restart);
     if (restart) { delay(600); ESP.restart(); }
   });
@@ -683,7 +746,10 @@ void setupWeb() {
     JsonDocument d;
     d["name"] = devName; d["host"] = hostName; d["ip"] = WiFi.localIP().toString();
     d["version"] = FW_VERSION; d["boardName"] = BOARD.name; d["rssi"] = WiFi.RSSI();
-    d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = ledCount; d["live"] = live.up;
+    d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = game.len; d["live"] = live.up;
+    d["toyTarget"] = curTarget();
+    long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
+    d["sleepLeft"] = left > 0 ? left : 0;
     JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
     sendJson(d);
   });
@@ -807,8 +873,9 @@ void setup() {
     conf.lightCount = 1;
     saveLights();
   }
-  readLedCount();
-  game.begin(ledCount);
+  toyTarget = conf.toyTarget;
+  readLedCounts();
+  game.begin(toyLength());
   setupWeb();
   if (conf.lightCount) live.open(conf.lights[0]);
   if (refreshState()) flash(1);

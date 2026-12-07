@@ -141,6 +141,16 @@ int main() {
   CHECK(panel::parseState("{\"on\":true,\"bri\":127,\"lor\":0,\"seg\":[{\"id\":0,\"fx\":6}]}", lo));
   CHECK(lo.liveOverride == 0);
 
+  // Same picture on a shorter / longer strip
+  { uint8_t src[10 * 3]; for (int i = 0; i < 10; i++) { src[i*3] = (uint8_t)(i * 20); src[i*3+1] = 0; src[i*3+2] = 0; }
+    uint8_t half[5 * 3], dbl[20 * 3 + 3]; dbl[60] = 0xAB;
+    scaleStrip(src, 10, half, 5);
+    CHECK(half[0] == src[3 * 0 + 0] || half[0] == src[3]);                     // first LED from the start
+    CHECK(half[12] >= src[24]);                                                // last LED from the end
+    scaleStrip(src, 10, dbl, 20);
+    CHECK(dbl[0] == src[0] && dbl[57] == src[27] && dbl[60] == 0xAB);           // ends match, no overrun
+    for (int i = 1; i < 20; i++) CHECK(dbl[i*3] >= dbl[(i-1)*3]); }            // order kept
+
   printf(fails ? "%d FAILED\n" : "all toy tests passed\n", fails);
   return fails != 0;
 }
