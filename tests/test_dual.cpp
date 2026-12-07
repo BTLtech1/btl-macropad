@@ -61,13 +61,19 @@ int main() {
     run(t, 150);
     CHECK(t.anySpark() || !t.moving()); }
 
-  // Campfire: a second fire at the far end
-  { Toy t; t.begin(N); t.setMode(Mode::Campfire);
-    for (int i = 0; i < 12; i++) t.input2(1);
-    run(t, 50);
-    float top = 0, mid = 0; for (int i = 280; i < 300; i++) top += t.heat[i]; for (int i = 140; i < 160; i++) mid += t.heat[i];
-    CHECK(top > 5 && mid < top * 0.2f);
-    CHECK(t.moving()); }
+  // Campfire: the second dial douses the fire (with steam), it doesn't come back by itself
+  { auto lit = [](Toy& t) { std::fill(px.begin(), px.end(), 0); render(t, px.data(), 0.02f); int n = 0; for (int i = 0; i < 300; i++) n += px[i*3] > 40; return n; };
+    Toy t; t.begin(N); t.setMode(Mode::Campfire);
+    for (int i = 0; i < 14; i++) t.input(1);                // stoke it up
+    run(t, 50); int big = lit(t);
+    for (int i = 0; i < 5; i++) t.input2(1);                // douse it
+    bool steam = false; for (auto& s : t.sparks) if (s.live && s.hue >= 125 && s.hue <= 155) steam = true;
+    run(t, 50); int doused = lit(t);
+    printf("Campfire: %d LEDs burning, %d after dousing\n", big, doused);
+    CHECK(steam && doused < big / 2);
+    for (int i = 0; i < 20; i++) t.input2(-1);              // either direction douses; all the way out
+    run(t, 200);
+    CHECK(t.fuel == 0 && !t.moving()); }
 
   // Spring: the second dial moves where the band is tied; it snaps back to there
   { Toy t; t.begin(N); t.setMode(Mode::Spring);

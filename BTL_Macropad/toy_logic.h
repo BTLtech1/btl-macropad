@@ -94,7 +94,6 @@ struct Toy {
   bool two = false;          // second dot/brush/cursor/swarm/launcher/fire is in play
   float pos2 = 0, target2 = 0, prevPos2 = 0;
   int lastCell2 = 0; bool retracing2 = false;
-  float fuel2 = 0;           // Campfire: the fire at the far end
   float anchor = 0;          // Spring: where the band is tied
   float trailMul = 1;        // Ball, Swing: tail length
   float gravMul = 1;         // Bounce: gravity
@@ -122,7 +121,7 @@ struct Toy {
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    fuel2 = 0; anchor = center(); trailMul = gravMul = rate = 1;
+    anchor = center(); trailMul = gravMul = rate = 1;
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -240,7 +239,14 @@ struct Toy {
         }
         return;
       }
-      case Mode::Campfire: two = true; fuel2 += ac * 0.05f; if (fuel2 > 1) fuel2 = 1; return;
+      case Mode::Campfire: {                    // douse it: less fuel, and a puff of steam off the flames
+        if (fuel <= 0) return;
+        fuel -= ac * 0.12f; if (fuel < 0) fuel = 0;    // water beats wood: twice what a stoke adds
+        float H = fuel * len * 0.85f;
+        for (int i = 0; i < 2 + ac && i < 8; i++)
+          addSpark(H * rand01(), len * (0.04f + 0.12f * rand01()), 1.6f + rand01(), (uint8_t)(130 + rand01() * 20));
+        return;
+      }
       case Mode::Spring:
         anchor += clicks * stride();
         if (anchor < 0) anchor = 0;
@@ -369,23 +375,18 @@ struct Toy {
   }
   void stepCampfire(float dt) {
     fuel -= dt * 0.04f; if (fuel < 0) fuel = 0;
-    fuel2 -= dt * 0.04f; if (fuel2 < 0) fuel2 = 0;
-    float H = fuel * len * 0.85f, H2 = fuel2 * len * 0.85f, hi = hiEnd();
+    float H = fuel * len * 0.85f;
     int n = len < MAX_HEAT ? len : MAX_HEAT;
     float k = dt * 10; if (k > 1) k = 1;
     for (int i = 0; i < n; i++) {
       float prof = H > 0.5f ? 1.0f - i / H : 0;
       if (prof < 0) prof = 0;
-      float prof2 = H2 > 0.5f ? 1.0f - (hi - i) / H2 : 0;     // the fire at the far end burns downward
-      if (prof2 > prof) prof = prof2;
       prof = powf(prof, 0.7f);
       float tgt = prof * (0.55f + 0.9f * rand01());
       heat[i] += (tgt - heat[i]) * k;
     }
     if (fuel > 0.1f && rand01() < dt * fuel * 8)  // crackle: embers fly up from the flame tip
       addSpark(H * (0.6f + 0.4f * rand01()), len * (0.05f + 0.15f * rand01()), 1.1f + rand01() * 0.6f, (uint8_t)(10 + rand01() * 20));
-    if (fuel2 > 0.1f && rand01() < dt * fuel2 * 8)
-      addSpark(hi - H2 * (0.6f + 0.4f * rand01()), -len * (0.05f + 0.15f * rand01()), 1.1f + rand01() * 0.6f, (uint8_t)(10 + rand01() * 20));
     stepSparks(dt, 0.0f, 0.4f);
   }
   void stepRain(float dt) {
@@ -526,7 +527,7 @@ struct Toy {
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
       case Mode::Bounce:   return pos > 0.5f || vel != 0;
-      case Mode::Campfire: return fuel > 0.02f || fuel2 > 0.02f || anySpark();
+      case Mode::Campfire: return fuel > 0.02f || anySpark();
       default: break;
     }
     if (mode == Mode::Fireworks) {
