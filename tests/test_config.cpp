@@ -8,7 +8,7 @@ static int fails = 0;
 
 int main() {
   // Defaults match the BTL wiring
-  Config d = defaults("esp32");
+  Config d; defaults(d, "esp32");
   CHECK(d.dial[0].a == 32 && d.dial[0].b == 33 && d.dial[0].sw == 25);
   CHECK(d.dial[1].a == 26 && d.dial[1].b == 27 && d.dial[1].sw == 14);
   CHECK(d.keyCount == 9 && d.key[0].pin == 23 && d.key[5].pin == 17 && d.key[8].pin == 13);
@@ -17,7 +17,7 @@ int main() {
   CHECK(d.key[2].press.a == Act::Preset && d.key[2].press.n == 3 && d.key[2].hold.a == Act::SavePreset);
   char err[96];
   CHECK(validate(d, board("esp32"), err, sizeof err));
-  Config c3 = defaults("c3");
+  Config c3; defaults(c3, "c3");
   CHECK(c3.keyCount == 4 && c3.led == 8 && c3.ledInv);
   CHECK(validate(c3, board("c3"), err, sizeof err));
   CHECK(!validate(d, board("c3"), err, sizeof err));   // ESP32 pins don't exist on C3
@@ -42,7 +42,7 @@ int main() {
   std::string s; serializeJson(doc, s);
   CHECK(s.size() < 6000);
   JsonDocument doc2; CHECK(!deserializeJson(doc2, s));
-  Config r = defaults("esp32"); r.lightCount = 0; fromJson(doc2, r);
+  Config r; defaults(r, "esp32"); r.lightCount = 0; fromJson(doc2, r);
   CHECK(r.dial[0].rev && r.toyMode == 3 && strcmp(r.pagePass, "pw") == 0);
   CHECK(r.lightCount == 2 && strcmp(r.lights[1], "192.168.1.128") == 0);
   CHECK(r.key[4].press.a == Act::Url && strcmp(r.key[4].press.text, "http://192.168.1.50/relay/0?turn=toggle") == 0);
@@ -51,18 +51,18 @@ int main() {
   CHECK(!pinsChanged(d, r));
   r.key[0].pin = 4; CHECK(pinsChanged(d, r));
   // Partial JSON only changes what's given
-  Config p = defaults("esp32");
+  Config p; defaults(p, "esp32");
   JsonDocument pd; deserializeJson(pd, "{\"toyMode\":1}"); fromJson(pd, p);
   CHECK(p.toyMode == 1 && p.keyCount == 9 && p.dial[0].a == 32);
   // Garbage values are safe
   JsonDocument gd; deserializeJson(gd, "{\"toyMode\":99,\"keys\":[{\"pin\":\"x\",\"press\":{\"t\":\"nope\"}}]}");
-  Config g = defaults("esp32"); fromJson(gd, g);
+  Config g; defaults(g, "esp32"); fromJson(gd, g);
   CHECK(g.toyMode == 0 && g.keyCount == 1 && g.key[0].pin == -1 && g.key[0].press.a == Act::None);
   // 13 keys get capped at 12
   std::string many = "{\"keys\":[";
   for (int i = 0; i < 13; i++) { if (i) many += ","; many += "{\"pin\":-1}"; }
   many += "]}";
-  JsonDocument md; deserializeJson(md, many); Config m = defaults("esp32"); fromJson(md, m);
+  JsonDocument md; deserializeJson(md, many); Config m; defaults(m, "esp32"); fromJson(md, m);
   CHECK(m.keyCount == MAX_KEYS);
 
   // WLED commands

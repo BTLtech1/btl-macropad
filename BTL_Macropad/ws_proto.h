@@ -37,6 +37,8 @@ struct Decoder {
   size_t msgLen = 0;
   bool truncated = false;
 
+  void reset() { s = H0; msgLen = 0; truncated = false; need = got = 0; }   // reuse in place (the buffer is 6 KB)
+
   int done() {
     s = H0;
     if (msgLen <= CAP) msg[msgLen] = 0;

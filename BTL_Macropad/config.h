@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ArduinoJson.h>
+#include <new>
 
 namespace cfg {
 
@@ -230,8 +231,9 @@ inline bool pinAllowed(const Board& b, int pin) {
 }
 
 // Factory settings for each board (the ESP32 layout matches the BTL wiring diagram).
-inline Config defaults(const char* boardId) {
-  Config c;
+// Fills `c` in place: a Config is ~9 KB, too big to build on the ESP32's 8 KB loop stack.
+inline void defaults(Config& c, const char* boardId) {
+  new (&c) Config();                 // reset in place (no 9 KB temporary)
   const Board& b = board(boardId);
   c.led = b.led; c.ledInv = b.ledInv;
   bool c3 = strcmp(b.id, "c3") == 0;
@@ -252,7 +254,6 @@ inline Config defaults(const char* boardId) {
     c.key[i].press = makeAction(Act::Preset, i + 1);
     c.key[i].hold  = makeAction(Act::SavePreset, i + 1);
   }
-  return c;
 }
 
 // ---------------- JSON ----------------

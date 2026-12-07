@@ -38,7 +38,7 @@
 #include "web_page.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.1.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -62,8 +62,12 @@ const uint32_t REDISCOVER_MS    = 600000;  // look for new WLED lights every 10 
 const uint32_t ECHO_IGNORE_MS   = 1500;    // ignore WLED's state echoes this long after a local change
 const int      MAX_LEDS         = 1200;
 
+// The settings (~9 KB) must never be copied onto the 8 KB loop stack; give the loop extra room anyway.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 // ---------- State ----------
 cfg::Config conf;
+cfg::Config confScratch;                       // working copy for the settings page (kept off the stack)
 const cfg::Board& BOARD = cfg::board(BOARD_ID);
 String devId, hostName, apName, devName;
 WebServer server(80);
@@ -159,7 +163,7 @@ struct WledLink {
     c.stop(); retryMs = min<uint32_t>(retryMs * 2, 60000); return false;
   gotHead:
     if (head.indexOf(" 101") < 0) goto fail;
-    dec = ws::Decoder();
+    dec.reset();
     up = true; retryMs = 2000;
     Serial.printf("Live link to %s open\n", h);
     return true;
@@ -207,7 +211,7 @@ void saveLights() {
   setup_portal::save(w.ssid, w.pass, csv);
 }
 void loadConfig() {
-  conf = cfg::defaults(BOARD_ID);
+  cfg::defaults(conf, BOARD_ID);
   File f = LittleFS.open("/config.json", "r");
   if (f) {
     JsonDocument doc;
@@ -217,7 +221,7 @@ void loadConfig() {
   char err[96];
   if (!cfg::validate(conf, BOARD, err, sizeof(err))) {     // broken file: fall back to factory layout
     Serial.printf("Settings problem (%s), using defaults\n", err);
-    conf = cfg::defaults(BOARD_ID);
+    cfg::defaults(conf, BOARD_ID);
   }
   Preferences p; p.begin("btl", true);
   conf.toyMode = p.getUChar("mode", conf.toyMode); p.end();
@@ -639,7 +643,8 @@ void setupWeb() {
     if (!authed()) return;
     JsonDocument d;
     if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Couldn't read the settings"); return; }
-    cfg::Config next = conf;
+    cfg::Config& next = confScratch;
+    next = conf;
     cfg::fromJson(d, next);
     char err[96];
     if (!cfg::validate(next, BOARD, err, sizeof(err))) { sendOk(false, err); return; }

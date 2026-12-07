@@ -35,6 +35,11 @@ jobs:
       - name: Unit tests (toy physics, settings, actions, Improv, WebSocket)
         run: tests/run.sh "$HOME/Arduino/libraries/ArduinoJson/src"
 
+      - name: Stack check (no function may use more than 2 KB of the 8 KB loop stack)
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all --build-property "compiler.cpp.extra_flags=-Wframe-larger-than=2048" --output-dir build/stack BTL_Macropad 2>&1 | tee stack.log
+          if grep "BTL_Macropad/.*frame size" stack.log; then echo "A function uses too much stack"; exit 1; fi
+
       - name: Compile (ESP32 DevKit and ESP32-C3 SuperMini)
         run: |
           arduino-cli compile --fqbn esp32:esp32:esp32 --export-binaries --output-dir build/esp32 BTL_Macropad
