@@ -70,11 +70,13 @@ inline String esc(const String& in) {
 
 // Blocks until settings are saved (then restarts) or timeoutMs passes (then restarts to retry Wi-Fi).
 // idle() runs every loop (used for Wi-Fi setup over USB). hostName is shown after saving.
-inline void run(const char* apName, int8_t ledPin, uint32_t timeoutMs, void (*idle)() = nullptr, const char* hostName = "") {
+inline void run(const char* apName, int8_t ledPin, uint32_t timeoutMs, void (*idle)() = nullptr, const char* hostName = "",
+                void (*afterRadioOn)() = nullptr) {
   Config cur; load(cur);
   WiFi.disconnect(true);
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(apName);
+  if (afterRadioOn) afterRadioOn();                    // e.g. lower power on weak-antenna boards
   delay(200);
   IPAddress ip = WiFi.softAPIP();
 

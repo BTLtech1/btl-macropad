@@ -173,7 +173,7 @@ inline Role roleFromId(const char* id) {
   return Role::None;
 }
 
-const int MAX_KEYS = 12;
+const int MAX_KEYS = 15;      // an ESP32 DevKit with no dials has 15 safe pins
 const int MAX_LIGHTS = 4;
 
 struct Dial {

@@ -38,7 +38,7 @@
 #include "web_page.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.1.1"
+#define FW_VERSION "1.1.2"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -123,6 +123,15 @@ int foundCount = 0;
 struct PinWatch { int8_t g; uint8_t v; uint32_t changes; };
 PinWatch watch[24];
 int watchCount = 0;
+
+// ---------- Wi-Fi power ----------
+// ESP32-C3 SuperMini boards have a weak chip antenna: at full power many won't connect (or run hot).
+// 8.5 dBm is plenty for a room and fixes it. Call after every WiFi.begin / softAP.
+void applyTxPower() {
+#if CONFIG_IDF_TARGET_ESP32C3
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+#endif
+}
 
 // ---------- Status LED ----------
 void led(bool on) { if (conf.led >= 0) digitalWrite(conf.led, (on ^ conf.ledInv) ? HIGH : LOW); }
@@ -574,6 +583,7 @@ void improvHandle(const improv::Command& c) {
       WiFi.disconnect();
       WiFi.mode(inPortal ? WIFI_AP_STA : WIFI_STA);
       WiFi.begin(c.ssid, c.pass);
+      applyTxPower();
       uint32_t t0 = millis();
       while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) { delay(100); led(((millis() / 100) % 2) == 0); }
       if (WiFi.status() == WL_CONNECTED) {
@@ -743,6 +753,7 @@ bool connectWiFi() {
   WiFi.setHostname(hostName.c_str());
   WiFi.setAutoReconnect(true);
   WiFi.begin(w.ssid.c_str(), w.pass.c_str());
+  applyTxPower();
   WiFi.setSleep(false);                      // low latency for the toy
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) {
@@ -756,7 +767,7 @@ bool connectWiFi() {
 }
 void runPortal() {
   inPortal = true;
-  setup_portal::run(apName.c_str(), conf.led, SETUP_TIMEOUT_MS, improvLoop, hostName.c_str());
+  setup_portal::run(apName.c_str(), conf.led, SETUP_TIMEOUT_MS, improvLoop, hostName.c_str(), applyTxPower);
 }
 
 // ---------- Setup / loop ----------

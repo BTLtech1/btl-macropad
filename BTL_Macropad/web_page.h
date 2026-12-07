@@ -49,6 +49,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <section><h2>Keys</h2><div class="sub">Press and hold actions for each key. If a key has no hold action, holding it does the press action.</div>
 <div class="grid" id="keys" style="margin-top:10px"></div>
 <div class="row" style="margin-top:10px"><button class="sm" id="addKey" onclick="addKey()">Add key</button></div>
+<div class="sub" id="budget" style="margin-top:10px"></div>
 </section>
 
 <section><h2>Light toy</h2>
@@ -85,7 +86,13 @@ let C=null,M=null,FX=[],PAL=[],PRE={},FOUND=[],dirty=false;
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x=="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(x in e&&x!="list")e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
 function opt(v,t,sel){const o=el("option",{value:v},t);if(String(v)===String(sel))o.selected=true;return o}
 function msg(t,c){const m=$("#msg");m.textContent=t;m.className=c||""}
-function touch(){dirty=true;msg("Unsaved changes","")}
+function touch(){dirty=true;msg("Unsaved changes","");budget()}
+function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(p=>{if(p>=0)used.add(p)}));C.keys.forEach(k=>{if(k.pin>=0)used.add(k.pin)});
+  const safe=M.ok.length,free=M.ok.filter(p=>!used.has(p)).length,b=$("#budget");b.innerHTML="";
+  b.append(el("b",{},"Pins: "+used.size+" in use, "+free+" safe pin"+(free==1?"":"s")+" free on this "+M.boardName+". "),
+    "Each dial uses 3 pins, each key uses 1, so this board fits "+(M.board=="c3"?"2 dials + 4 keys, 1 dial + 7 keys, or 10 keys":"2 dials + 9 keys, 1 dial + 12 keys, or 15 keys")+". ",
+    "Want more keys than pins? A key matrix (keys wired in rows and columns, one diode per key) could fit up to "+(M.board=="c3"?"25":"56")+", but it isn't supported yet: ",
+    el("a",{href:"https://github.com/BTLtech1/btl-macropad/issues",target:"_blank"},"request it on GitHub"),".")}
 async function api(p,o){const r=await fetch(p,o);if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
 function post(p,b){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}
 function pinName(n){n=+n;if(n<0)return"— not used —";if(M.board=="esp32"){if(n==16)return"RX2 (GPIO 16)";if(n==17)return"TX2 (GPIO 17)";return"D"+n}return"GPIO "+n}
@@ -136,8 +143,8 @@ function renderKeys(){const d=$("#keys");d.innerHTML="";C.keys.forEach((k,i)=>{c
   d.append(el("div",{class:"ctl"},el("div",{class:"row"},el("input",{type:"text",value:k.name||"",placeholder:"Key "+(i+1),on:{input:e=>{k.name=e.target.value;touch()}}}),el("button",{class:"sm bad",title:"Remove key",on:{click:()=>{C.keys.splice(i,1);renderKeys();touch()}}},"✕")),
     actEditor(k.press,"Press",true),actEditor(k.hold,"Hold (1.5 s)",true),
     el("details",{},sum,el("label",{},"Pin"),pinSel(k.pin,v=>{k.pin=v;sum.textContent="Wiring: "+pinName(v)}))))});
-  $("#addKey").disabled=C.keys.length>=12}
-function addKey(){if(C.keys.length>=12)return;const n=C.keys.length+1;C.keys.push({pin:-1,name:"Key "+n,press:{t:"preset",n:n},hold:{t:"save",n:n}});renderKeys();touch()}
+  $("#addKey").disabled=C.keys.length>=(M.maxKeys||15);budget()}
+function addKey(){if(C.keys.length>=(M.maxKeys||15))return;const n=C.keys.length+1;C.keys.push({pin:-1,name:"Key "+n,press:{t:"preset",n:n},hold:{t:"save",n:n}});renderKeys();touch()}
 function renderAll(){renderLights();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>t.append(opt(i,n,C.toyMode)));t.onchange=e=>{C.toyMode=+e.target.value;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;

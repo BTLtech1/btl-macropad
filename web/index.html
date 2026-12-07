@@ -56,6 +56,14 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 </table>
 <p><img src="wiring-esp32.png" alt="Wiring diagram for the ESP32 DevKit"></p>
 <p class="sub">ESP32-C3 SuperMini default: Dial 1 = 0 / 1 / push 3, Dial 2 = 4 / 5 / push 6, Keys 1-4 = 7, 10, 20, 21.</p>
+<h2>How many dials and keys fit</h2>
+<p>Each dial uses 3 pins and each key uses 1.</p>
+<table>
+<tr><th>Board</th><th>Fits</th></tr>
+<tr><td>ESP32 DevKit (15 safe pins)</td><td>2 dials + 9 keys, 1 dial + 12 keys, or 15 keys</td></tr>
+<tr><td>ESP32-C3 SuperMini (10 safe pins)</td><td>2 dials + 4 keys, 1 dial + 7 keys, or 10 keys</td></tr>
+</table>
+<p class="sub">More keys than pins? A key matrix (rows and columns, one diode per key) could fit up to 56 keys on an ESP32 or 25 on a SuperMini, but the firmware doesn't support it yet. <a href="https://github.com/BTLtech1/btl-macropad/issues">Request it on GitHub</a> if you'd use it.</p>
 
 <h2>Updating</h2>
 <p>Download the update file for your board, then on the pad's settings page open <b>Settings → Update firmware</b> and upload it. Your settings are kept.</p>

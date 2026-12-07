@@ -58,9 +58,9 @@ int main() {
   JsonDocument gd; deserializeJson(gd, "{\"toyMode\":99,\"keys\":[{\"pin\":\"x\",\"press\":{\"t\":\"nope\"}}]}");
   Config g; defaults(g, "esp32"); fromJson(gd, g);
   CHECK(g.toyMode == 0 && g.keyCount == 1 && g.key[0].pin == -1 && g.key[0].press.a == Act::None);
-  // 13 keys get capped at 12
+  // one key more than the limit gets capped
   std::string many = "{\"keys\":[";
-  for (int i = 0; i < 13; i++) { if (i) many += ","; many += "{\"pin\":-1}"; }
+  for (int i = 0; i < MAX_KEYS + 1; i++) { if (i) many += ","; many += "{\"pin\":-1}"; }
   many += "]}";
   JsonDocument md; deserializeJson(md, many); Config m; defaults(m, "esp32"); fromJson(md, m);
   CHECK(m.keyCount == MAX_KEYS);

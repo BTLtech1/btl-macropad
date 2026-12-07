@@ -66,6 +66,24 @@ Avoid D34, D35, VP and VN: those pins have no built-in pull-up.
 
 All pins can be changed on the settings page.
 
+### How many dials and keys fit
+
+Each dial uses 3 pins (A, B, push) and each key uses 1. The settings page shows how many pins are in use and free.
+
+| Board | Safe pins | Fits |
+|---|---|---|
+| ESP32 DevKit | 15 | 2 dials + 9 keys, 1 dial + 12 keys, or 15 keys |
+| ESP32-C3 SuperMini | 10 | 2 dials + 4 keys, 1 dial + 7 keys, or 10 keys |
+
+**Want more keys than pins?** A key matrix (keys wired in a grid of rows and columns, with one 1N4148 diode per key) lets N pins read up to (N/2)×(N/2) keys:
+
+| Board | No dials | 1 dial | 2 dials |
+|---|---|---|---|
+| ESP32 DevKit | 56 keys (7×8) | 36 keys (6×6) | 20 keys (4×5) |
+| ESP32-C3 SuperMini | 25 keys (5×5) | 12 keys (3×4) | 4 keys (2×2, same as direct) |
+
+Matrix wiring **isn't supported by the firmware yet**. If you'd use it, [open an issue](https://github.com/BTLtech1/btl-macropad/issues) and say how many keys you want.
+
 ![Wiring diagram](images/wiring-esp32.png)
 ![One dial, close up](images/dial-wiring.png)
 
