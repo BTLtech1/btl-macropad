@@ -135,7 +135,13 @@ struct Toy {
         if (c + stretch > len - 1) stretch = (len - 1) - c;
         return;
       }
-      case Mode::Bounce: { vel += ac * len * 0.08f; float mx = sqrtf(2.4f * len * (len - 1)); if (vel > mx) vel = mx; return; }
+      case Mode::Bounce: {                    // one way throws it up, the other slams it down so it bounces higher
+        float mx = sqrtf(2.4f * len * (len - 1));   // the speed that just reaches the top
+        vel += clicks * len * 0.08f;
+        if (vel > mx) vel = mx;
+        if (vel < -mx * 1.4f) vel = -mx * 1.4f;     // a hard slam can bounce it all the way up
+        return;
+      }
       case Mode::Campfire: fuel += ac * 0.05f; if (fuel > 1) fuel = 1; return;
       case Mode::Rain: wind += clicks * len * 0.02f; if (wind > len * 0.8f) wind = len * 0.8f; if (wind < -len * 0.8f) wind = -len * 0.8f; return;
       case Mode::Toggle:

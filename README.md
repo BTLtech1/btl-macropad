@@ -39,7 +39,7 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Fireworks | Flick to launch (harder = higher), turn to steer, it bursts into sparks |
 | Swing | Hangs in the middle; turn in rhythm to pump it higher |
 | Spring | Turn to stretch the band; stop and it snaps back and wobbles |
-| Bounce | LED 0 is the floor: turn to throw the ball up |
+| Bounce | LED 0 is the floor: turn one way to throw the ball up, the other way to slam it down so it bounces higher |
 | Campfire | Turn to stoke the fire; it dies down if you stop |
 | Rain | Drops twinkle; the dial blows the wind |
 | Swarm | Fireflies chase the dial position |

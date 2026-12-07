@@ -43,6 +43,18 @@ int main() {
     for (int f = 0; f < 50 * 15; f++) { t.step(0.02f); if (up && t.pos < last) { peaks.push_back(last); up = false; } if (!up && t.pos > last) up = true; last = t.pos; }
     CHECK(peaks.size() >= 3); if (peaks.size() >= 3) CHECK(peaks[0] > peaks[1] && peaks[1] > peaks[2]);
     CHECK(!t.moving() && t.pos == 0); }
+  // Bounce: turning the other way slams the ball down, and it bounces higher than if you'd left it
+  { auto apexAfter = [](int slam) { Toy t; t.begin(300); t.setMode(Mode::Bounce); t.input(5);
+      for (int f = 0; f < 25; f++) t.step(0.02f);            // on its way up
+      if (slam) t.input(-slam);                              // slam it down
+      float last = t.pos, peak = 0; bool hitFloor = false;
+      for (int f = 0; f < 50 * 6; f++) { t.step(0.02f); if (t.pos == 0) hitFloor = true; if (hitFloor && t.pos > peak) peak = t.pos; if (hitFloor && t.pos < last && peak > 0) break; last = t.pos; }
+      return peak; };
+    float plain = apexAfter(0), slammed = apexAfter(10);
+    CHECK(slammed > plain * 1.3f);
+    Toy r; r.begin(300); r.setMode(Mode::Bounce); r.input(-6);   // slamming a ball resting on the floor bounces it up
+    for (int f = 0; f < 10; f++) r.step(0.02f); CHECK(r.pos > 5);
+    printf("Bounce apex after a throw: %.0f plain, %.0f slammed\n", plain, slammed); }
   // Campfire: stoking makes it taller; it dies out if left alone
   { Toy t; t.begin(300); t.setMode(Mode::Campfire); std::vector<uint8_t> px(900, 0);
     for (int f = 0; f < 50; f++) { t.step(0.02f); render(t, px.data(), 0.02f); } int small = lit(px);
