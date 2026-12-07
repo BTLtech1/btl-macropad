@@ -236,6 +236,7 @@ struct Config {
   uint8_t toyOrder[TOY_MODES];  // the modes the toy dial's push steps through, in order
   uint8_t toyOrderCount = 0;    // 0 = every mode, in the standard order
   uint8_t toyResetClicks = 3;   // 0 = off; 2 or 3 quick pushes of the toy dial = back to the first mode, fresh
+  uint8_t toyLightClicks = 2;   // 0 = off; 2 or 3 quick pushes of the toy dial = play on the next light (or all)
   char pagePass[33] = "";       // optional password for the settings page
   char lights[MAX_LIGHTS][40];  // WLED light IPs this pad controls (first = main)
   uint8_t lightCount = 0;
@@ -307,6 +308,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyTarget"] = c.toyTarget;
   doc["toyDual"] = c.toyDual;
   doc["toyResetClicks"] = c.toyResetClicks;
+  doc["toyLightClicks"] = c.toyLightClicks;
   if (c.toyOrderCount) { JsonArray o = doc["toyOrder"].to<JsonArray>(); for (int i = 0; i < c.toyOrderCount; i++) o.add(c.toyOrder[i]); }
   doc["pagePass"] = c.pagePass;
   JsonArray L = doc["lights"].to<JsonArray>();
@@ -340,6 +342,9 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.toyDual = doc["toyDual"] | c.toyDual;
   c.toyResetClicks = doc["toyResetClicks"] | c.toyResetClicks;
   if (c.toyResetClicks != 0 && c.toyResetClicks != 2 && c.toyResetClicks != 3) c.toyResetClicks = 3;
+  c.toyLightClicks = doc["toyLightClicks"] | c.toyLightClicks;
+  if (c.toyLightClicks != 0 && c.toyLightClicks != 2 && c.toyLightClicks != 3) c.toyLightClicks = 2;
+  if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
   if (doc["toyOrder"].is<JsonArrayConst>()) {   // known modes only, each once; empty = all of them
     c.toyOrderCount = 0;
     for (JsonVariantConst v : doc["toyOrder"].as<JsonArrayConst>()) {

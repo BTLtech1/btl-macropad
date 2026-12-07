@@ -59,7 +59,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <section><h2>Light toy</h2>
 <label>Mode it starts in</label><select id="toyMode"></select>
 <label>Modes the toy dial's push steps through, in order (the blue LED blinks the number)</label><div id="toyOrder"></div>
-<label>Reset: back to the first mode, started fresh</label><select id="toyReset"><option value="3">Triple-click the toy dial</option><option value="2">Double-click the toy dial</option><option value="0">Off</option></select>
+<label>Quick pushes of the toy dial (one push always steps to the next mode)</label><select id="toyClicks"><option value="2,3">2 pushes = next light, 3 = back to the first mode</option><option value="3,2">2 pushes = back to the first mode, 3 = next light</option><option value="0,3">3 pushes = back to the first mode</option><option value="0,2">2 pushes = back to the first mode</option><option value="2,0">2 pushes = next light</option><option value="0,0">Off</option></select>
 <label>Plays on</label><select id="toyTarget"></select>
 <div class="sub" style="margin-top:4px">"Same picture" scales the toy to each light. "One long strip" joins your lights end to end, in the order of the Lights list, so the light travels from one to the next. Give a key the <b>Toy: next light (or all)</b> action to switch while you play.</div>
 <label class="chk" style="margin-top:12px"><input type="checkbox" id="toyDual"> While the toy plays, the other dial plays too</label>
@@ -165,7 +165,8 @@ function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";cons
   if(n>=2){s.append(opt(-1,"All lights, same picture",C.toyTarget),opt(-2,"All lights as one long strip",C.toyTarget))}
   if(!n)s.append(opt(0,"Add a light first",0));s.disabled=n<2;s.onchange=e=>{C.toyTarget=+e.target.value;touch()}}
 function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>{if(n)t.append(opt(i,n,C.toyMode))});t.onchange=e=>{C.toyMode=+e.target.value;touch()};
-  renderOrder();const tr=$("#toyReset");tr.value=String(C.toyResetClicks===undefined?3:C.toyResetClicks);tr.onchange=e=>{C.toyResetClicks=+e.target.value;touch()};
+  renderOrder();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
+  tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down

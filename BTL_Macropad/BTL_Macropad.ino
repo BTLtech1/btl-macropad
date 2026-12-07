@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.5.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -127,7 +127,8 @@ bool toyActive = false;
 bool paused = false;                           // Pause action: toy and WLED effects frozen
 bool dualOff = false;                          // double-clicked: the other dial is back on its normal job
 uint32_t pendingPushMs[2] = {0, 0};            // a single push waiting to see if it becomes a double-click
-uint8_t toyClicks = 0; uint32_t toyClickMs = 0; // quick pushes of the toy dial (reset)
+uint8_t toyClicks = 0; uint32_t toyClickMs = 0; // quick pushes of the toy dial (next light / reset)
+toy::Mode burstMode = toy::Mode::Ball; int burstTarget = 0;   // how things were before the first of those pushes
 int toyTarget = 0;                              // 0-3 = that light, -1 = all (same picture), -2 = all as one strip
 int lightLeds[cfg::MAX_LIGHTS] = {300, 300, 300, 300};
 int savedPl[cfg::MAX_LIGHTS] = {-1, -1, -1, -1}; // playlists paused while the toy plays, per light
@@ -647,18 +648,26 @@ void handleButtons(uint32_t now) {
     // a push while turning is usually an accident
     bool turned = lastTurnMs[i] && (int32_t)(lastTurnMs[i] - (dialBtn[i].downAt - PRESS_GUARD_MS)) >= 0;
     if (turned) continue;
-    // Toy dial: 2 or 3 quick pushes (setting) = back to the first mode in the list, started fresh.
-    // Each push still steps to the next mode right away, so stepping never waits.
-    if (p == Press::Short && conf.dial[i].role == cfg::Role::Toy && conf.dial[i].push.a == cfg::Act::ToyNext && conf.toyResetClicks >= 2) {
-      toyClicks = (toyClicks && now - toyClickMs < MULTI_CLICK_MS) ? toyClicks + 1 : 1;
+    // Toy dial quick pushes (settings): by default 1 = next mode, 2 = next light, 3 = back to the first mode.
+    // Each push still steps to the next mode right away, so stepping never waits; when a double or triple
+    // push completes, the earlier pushes of that burst are undone first.
+    int lightN = conf.toyLightClicks, resetN = conf.toyResetClicks, maxN = max(lightN, resetN);
+    if (p == Press::Short && conf.dial[i].role == cfg::Role::Toy && conf.dial[i].push.a == cfg::Act::ToyNext && maxN >= 2) {
+      toyClicks = (toyClicks && now - toyClickMs < MULTI_CLICK_MS && toyClicks < maxN) ? toyClicks + 1 : 1;
       toyClickMs = now;
-      if (toyClicks >= conf.toyResetClicks) {
-        toyClicks = 0;
+      if (toyClicks == 1) { burstMode = game.mode; burstTarget = toyTarget; }
+      if (toyClicks >= 2 && (toyClicks == lightN || toyClicks == resetN)) {
         setPaused(false, false);
-        game.place(game.center());
-        setToyMode(orderAt(0), false);
-        memset(frame, 0, sizeof(frame));
-        flash(4);                              // 4 quick blinks = reset
+        if (toyTarget != burstTarget) setToyTarget(burstTarget, false);
+        if (toyClicks == lightN) {             // play on the next light (or all), in the mode you were in
+          if (game.mode != burstMode) setToyMode(burstMode, false);
+          setToyTarget(cfg::nextTarget(burstTarget, conf.lightCount), true);
+        } else {                               // back to the first mode in your list, started fresh
+          game.place(game.center());
+          setToyMode(orderAt(0), false);
+          memset(frame, 0, sizeof(frame));
+          flash(4);                            // 4 quick blinks = reset
+        }
         lastInputMs = now;
         continue;
       }

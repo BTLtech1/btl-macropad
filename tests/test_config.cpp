@@ -54,6 +54,11 @@ int main() {
     JsonDocument bad; deserializeJson(bad, "{\"toyResetClicks\":5}"); Config o3; fromJson(bad, o3);
     CHECK(o3.toyResetClicks == 3 && o3.toyOrderCount == 0);
     JsonDocument none; deserializeJson(none, "{\"toyResetClicks\":0}"); fromJson(none, o3); CHECK(o3.toyResetClicks == 0); }
+  { Config f; CHECK(f.toyLightClicks == 2 && f.toyResetClicks == 3);           // 2 = next light, 3 = reset
+    JsonDocument same; deserializeJson(same, "{\"toyLightClicks\":3,\"toyResetClicks\":3}"); fromJson(same, f);
+    CHECK(f.toyResetClicks == 3 && f.toyLightClicks == 0);                       // one job per click count
+    JsonDocument sw; deserializeJson(sw, "{\"toyLightClicks\":3,\"toyResetClicks\":2}"); Config g; fromJson(sw, g);
+    JsonDocument back; toJson(g, back); Config h; fromJson(back, h); CHECK(h.toyLightClicks == 3 && h.toyResetClicks == 2); }
   CHECK(r.lightCount == 2 && strcmp(r.lights[1], "192.168.1.128") == 0);
   CHECK(r.key[4].press.a == Act::Url && strcmp(r.key[4].press.text, "http://192.168.1.50/relay/0?turn=toggle") == 0);
   CHECK(r.key[5].press.a == Act::Json && strcmp(r.key[5].press.text2, "all") == 0);
