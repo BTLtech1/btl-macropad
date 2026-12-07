@@ -24,7 +24,15 @@ enum class Mode : uint8_t {
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Count
 };
-inline Mode next(Mode m) { return (Mode)(((uint8_t)m + 1) % (uint8_t)Mode::Count); }
+// Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
+inline bool offered(Mode m) { return m != Mode::Wander && (uint8_t)m < (uint8_t)Mode::Count; }
+inline Mode usable(Mode m) { return offered(m) ? m : Mode::Ball; }
+inline Mode next(Mode m) {
+  do m = (Mode)(((uint8_t)m + 1) % (uint8_t)Mode::Count); while (!offered(m));
+  return m;
+}
+// 1-based place in the dial's list (what the LED blinks)
+inline int place(Mode m) { return (int)m + 1 - ((uint8_t)m > (uint8_t)Mode::Wander ? 1 : 0); }
 
 struct RGB { uint8_t r, g, b; };
 

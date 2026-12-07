@@ -34,7 +34,6 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Ball | Flick the dial: it flies, slows and bounces off the ends |
 | Follow | The light tracks the dial exactly |
 | Paint | Leaves a rainbow trail that stays |
-| Wander | Moves around on its own; turn to push it |
 | Fireworks | Flick to launch (harder = higher), turn to steer, it bursts into sparks |
 | Swing | Hangs in the middle; turn in rhythm to pump it higher |
 | Spring | Turn to stretch the band; stop and it snaps back and wobbles |

@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.3.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -247,7 +247,7 @@ void loadConfig() {
   Preferences p; p.begin("btl", true);
   conf.toyMode = p.getUChar("mode", conf.toyMode);
   conf.toyTarget = p.getChar("tgt", conf.toyTarget); p.end();
-  if (conf.toyMode >= (uint8_t)toy::Mode::Count) conf.toyMode = 0;
+  conf.toyMode = (uint8_t)toy::usable((toy::Mode)conf.toyMode);
   loadLights();
 }
 bool saveConfig() {
@@ -436,12 +436,13 @@ void runToy() {
   if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy();
 }
 void setToyMode(toy::Mode m, bool blink) {
+  m = toy::usable(m);
   game.setMode(m);
   saveToyMode();
   if (m == toy::Mode::Paint) memset(frame, 0, sizeof(frame));
   startToy();
   lastToyInput = millis();
-  if (blink) flash((int)m + 1);
+  if (blink) flash(toy::place(m));
 }
 
 // ---------- Actions ----------
@@ -748,6 +749,7 @@ void setupWeb() {
     bool mainChanged = strcmp(conf.lights[0], next.lights[0]) != 0 || conf.lightCount != next.lightCount;
     conf = next;
     if (!saveConfig()) { sendOk(false, "Couldn't save to memory"); return; }
+    conf.toyMode = (uint8_t)toy::usable((toy::Mode)conf.toyMode);
     game.mode = (toy::Mode)conf.toyMode; saveToyMode();
     if (mainChanged) { live.c.stop(); live.up = false; live.lastTry = 0; }
     readLedCounts();

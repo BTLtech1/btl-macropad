@@ -45,8 +45,10 @@ int main() {
 
   // Mode cycle
   Mode m = Mode::Ball; m = next(m); CHECK(m == Mode::Follow);
-  m = next(m); CHECK(m == Mode::Paint); m = next(m); CHECK(m == Mode::Wander);
-  m = next(m); CHECK(m == Mode::Fireworks);
+  m = next(m); CHECK(m == Mode::Paint);
+  m = next(m); CHECK(m == Mode::Fireworks);   // Wander (moves on its own) is skipped
+  CHECK(usable(Mode::Wander) == Mode::Ball && usable(Mode::Swing) == Mode::Swing);
+  CHECK(place(Mode::Ball) == 1 && place(Mode::Paint) == 3 && place(Mode::Fireworks) == 4 && place(Mode::Toggle) == 12);
   for (int i = 0; i < 7; i++) m = next(m);      // Swing ... Rain vs Fire
   CHECK(m == Mode::RainVsFire); m = next(m); CHECK(m == Mode::Toggle); m = next(m); CHECK(m == Mode::Ball);
 

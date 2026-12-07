@@ -59,7 +59,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <label>Mode it starts in</label><select id="toyMode"></select>
 <label>Plays on</label><select id="toyTarget"></select>
 <div class="sub" style="margin-top:4px">"Same picture" scales the toy to each light. "One long strip" joins your lights end to end, in the order of the Lights list, so the light travels from one to the next. Give a key the <b>Toy: next light (or all)</b> action to switch while you play.</div>
-<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Wander</b>: moves on its own. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn to throw the ball up. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it.</div>
+<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn to throw the ball up. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it.</div>
 </section>
 
 <section><h2>Wiring checker</h2>
@@ -90,7 +90,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 const $=s=>document.querySelector(s);
 const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
-const TOYS=["Ball (flick it)","Follow","Paint","Wander (moves on its own)","Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase"];
+const TOYS=["Ball (flick it)","Follow","Paint",null,"Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase"];
 let C=null,M=null,FX=[],PAL=[],PRE={},FOUND=[],dirty=false;
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x=="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(x in e&&x!="list")e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
 function opt(v,t,sel){const o=el("option",{value:v},t);if(String(v)===String(sel))o.selected=true;return o}
@@ -125,7 +125,7 @@ function actEditor(a,title,testable){
     if(t=="fx"){params.append(el("label",{},"Effect"),numSel(FX,a.n||0,v=>a.n=v,0))}
     if(t=="pal"){params.append(el("label",{},"Palette"),numSel(PAL,a.n||0,v=>a.n=v,0))}
     if(t=="sleep"){params.append(el("label",{},"Minutes until every light fades off"),el("input",{type:"number",min:1,max:255,value:a.n||45,on:{input:e=>{a.n=Math.max(1,Math.min(255,+e.target.value||45));touch()}}}),el("div",{class:"sub"},"Press again to cancel. The timer runs on the lights themselves (WLED nightlight)."))}
-    if(t=="toy"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});TOYS.forEach((n,i)=>s.append(opt(i,n,a.n||0)));params.append(el("label",{},"Mode"),s)}
+    if(t=="toy"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});TOYS.forEach((n,i)=>{if(n)s.append(opt(i,n,a.n||0))});params.append(el("label",{},"Mode"),s)}
     if(t=="url"){const m=el("select",{on:{change:e=>{a.s2=e.target.value;draw();touch()}}});m.append(opt("GET","GET",a.s2),opt("POST","POST",a.s2));
       params.append(el("label",{},"Web address"),el("input",{type:"text",value:a.s||"",placeholder:"http://192.168.1.50/relay/0?turn=toggle",on:{input:e=>{a.s=e.target.value;touch()}}}),el("label",{},"Method"),m);
       if(a.s2=="POST")params.append(el("label",{},"Body (optional)"),el("textarea",{value:a.b||"",on:{input:e=>{a.b=e.target.value;touch()}}}))}
@@ -159,7 +159,7 @@ function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";cons
   C.lights.forEach((h,i)=>{if(h)s.append(opt(i,"Light "+(i+1)+" ("+h+")",C.toyTarget))});
   if(n>=2){s.append(opt(-1,"All lights, same picture",C.toyTarget),opt(-2,"All lights as one long strip",C.toyTarget))}
   if(!n)s.append(opt(0,"Add a light first",0));s.disabled=n<2;s.onchange=e=>{C.toyTarget=+e.target.value;touch()}}
-function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>t.append(opt(i,n,C.toyMode)));t.onchange=e=>{C.toyMode=+e.target.value;touch()};
+function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>{if(n)t.append(opt(i,n,C.toyMode))});t.onchange=e=>{C.toyMode=+e.target.value;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;
   if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
