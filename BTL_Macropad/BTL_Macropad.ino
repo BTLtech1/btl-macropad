@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.6.0"
+#define FW_VERSION "1.7.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -127,6 +127,7 @@ bool toyActive = false;
 bool paused = false;                           // Pause action: toy and WLED effects frozen
 bool dualOff = false;                          // double-clicked: the other dial is back on its normal job
 uint32_t pendingPushMs[2] = {0, 0};            // a single push waiting to see if it becomes a double-click
+int16_t webClicks[2] = {0, 0};                 // turns sent from the settings page (mouse wheel / touch)
 uint8_t toyClicks = 0; uint32_t toyClickMs = 0; // quick pushes of the toy dial (next light / reset)
 toy::Mode burstMode = toy::Mode::Ball; int burstTarget = 0;   // how things were before the first of those pushes
 int toyTarget = 0;                              // 0-3 = that light, -1 = all (same picture), -2 = all as one strip
@@ -629,7 +630,8 @@ void setupInputs() {
 
 void handleDials(uint32_t now) {
   for (int i = 0; i < 2; i++) {
-    int16_t c = enc[i].take();
+    int16_t c = enc[i].take() + webClicks[i];   // the real dial, plus any turns from the settings page
+    webClicks[i] = 0;
     if (!c) continue;
     if (conf.dial[i].rev) c = -c;
     int steps = panel::accelSteps(c, now - lastTurnMs[i]);
@@ -931,6 +933,32 @@ void setupWeb() {
     static int testCycle = 0;
     bool ok = runAction(a, &testCycle);
     sendOk(ok, ok ? nullptr : "The light or address didn't answer");
+  });
+
+  // Play from the settings page: a mouse wheel or touch drag turns a dial, a click pushes one.
+  // Works on a pad with no dials wired yet.
+  server.on("/api/turn", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    int i = d["d"] | 0, n = d["n"] | 0;
+    if (i < 0 || i > 1) { sendOk(false, "No such dial"); return; }
+    if (n > 60) n = 60;
+    if (n < -60) n = -60;
+    webClicks[i] += n;
+    sendOk(true, nullptr);
+  });
+  server.on("/api/push", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    int i = d["d"] | 0;
+    if (i < 0 || i > 1) { sendOk(false, "No such dial"); return; }
+    lastInputMs = millis();
+    if (d["hold"] | false) { runAction(conf.dial[i].hold, &cycleState[i][1]); sendOk(true, nullptr); return; }
+    if (dialPlaysToy(i) && game.hasAlt()) { game.alt2 = !game.alt2; flash(game.alt2 ? 2 : 1); }   // eraser <-> trail
+    else runAction(conf.dial[i].push, &cycleState[i][0]);
+    sendOk(true, nullptr);
   });
 
   server.on("/api/status", HTTP_GET, []() {

@@ -39,6 +39,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .pad .keys{display:grid;gap:8px}.pad .kb{border:1px solid var(--line);border-radius:8px;padding:7px;min-height:78px;font-size:12px;color:var(--mute);background:var(--bg);transition:background .25s;overflow:hidden;overflow-wrap:anywhere}
 .pad .kb b{display:block;font-size:17px;color:var(--ink)}.pad .kb i{font-style:normal;color:var(--ink)}.pad .pn{font-family:ui-monospace,Consolas,monospace;font-size:11px;margin-top:3px}
 .pad .hit{background:var(--hi)}.pad .low{border-color:var(--acc)}
+.mbox{border:2px dashed var(--line);border-radius:10px;padding:26px 14px;text-align:center;cursor:pointer;user-select:none;touch-action:none;color:var(--mute);background:var(--bg);transition:border-color .2s,background .2s}
+.mbox:focus{outline:none}.mbox.on{border:2px solid var(--acc);color:var(--ink);background:var(--card)}.mbox b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
 .ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #updbanner[hidden]{display:none}#updbanner span{flex:1;min-width:200px}.pbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
@@ -58,6 +60,13 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="pad" id="pad" style="margin-top:12px"></div>
 <div class="row" style="margin-top:10px"><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="dial1Right"> Dial 1 is on the right</label><label style="margin:0;flex:0 0 auto">Keys per row</label><select id="padCols" style="flex:0 0 70px"></select></div>
 <div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a href="https://btltech1.github.io/btl-macropad/wiring-esp32.png" target="_blank" rel="noopener">Full wiring diagram</a></div>
+</section>
+
+<section><h2>Play with your mouse</h2>
+<div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
+<div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b><span id="mhint">Then scroll to play the light toy</span></div>
+<div class="row" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the other dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
+<div class="sub" style="margin-top:6px"><b>Scroll</b> = toy dial · <b>Shift + scroll</b> = the other dial (second player, tail length, eraser…) · <b>click in the box</b> = next mode · <b>right-click</b> = click the other dial · <b>Esc</b> or click outside = let go. Arrow keys work too.</div>
 </section>
 
 <section><h2>Dials</h2><div class="grid" id="dials"></div></section>
@@ -228,6 +237,33 @@ async function pollPad(){if(document.hidden||!padSeen)return;try{const r=await a
   const hit=padPrev[p.g]!==undefined&&p.c!=padPrev[p.g];padPrev[p.g]=p.c;
   for(const e of els){e.classList.toggle("low",p.v==0);if(hit){e.classList.add("hit");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("hit"),450)}}}}catch(e){}}
 if("IntersectionObserver"in window)new IntersectionObserver(es=>{padSeen=es[0].isIntersecting;if(padSeen&&!padTimer)padTimer=setInterval(pollPad,350);if(!padSeen&&padTimer){clearInterval(padTimer);padTimer=null}}).observe($("#pad"));
+// Play with your mouse: wheel / drag / keys -> dial turns sent to the pad (~30 per second, never piling up)
+const toyDial=()=>{const i=C?C.dials.findIndex(x=>x.role=="toy"):-1;return i<0?1:i};
+const otherDial=()=>1-toyDial();
+let mOn=false,mAcc=[0,0],mPx=[0,0],mBusy=false,mDrag=null;
+function mSet(on){mOn=on;const b=$("#mbox");b.classList.toggle("on",on);
+  $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";
+  $("#mhint").textContent=on?"Scroll to play · Shift + scroll for the other dial · Esc to let go":"Then scroll to play the light toy";if(on)b.focus()}
+function mAdd(d,px){mPx[d]+=px;const n=Math.trunc(mPx[d]/50);if(n){mPx[d]-=n*50;mAcc[d]+=n}}   // 50 px of scrolling = one click (a mouse notch = 2)
+async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;let n=mAcc[d];mAcc[d]=0;
+    if(C&&C.dials[d]&&C.dials[d].rev)n=-n;                // the pad flips reversed dials; undo that so up is up
+    mBusy=true;try{await post("/api/turn",{d,n})}catch(e){}mBusy=false}}
+setInterval(mPump,33);
+async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message,"err")}}
+(function(){const b=$("#mbox");
+  b.addEventListener("click",e=>{if(e.pointerType&&e.pointerType!="mouse")return;if(!mOn){mSet(true);return}webPush(toyDial())});   // touch is handled below
+  b.addEventListener("contextmenu",e=>{e.preventDefault();if(mOn)webPush(otherDial())});
+  document.addEventListener("click",e=>{if(mOn&&!b.contains(e.target))mSet(false)});
+  document.addEventListener("keydown",e=>{if(!mOn)return;if(e.key=="Escape"){mSet(false);return}
+    const k={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();mAcc[e.shiftKey?otherDial():toyDial()]+=k}
+    if(e.key==" "||e.key=="Enter"){e.preventDefault();webPush(toyDial())}});
+  window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();
+    let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;
+    mAdd(e.shiftKey?otherDial():toyDial(),-dy)},{passive:false});   // wheel up = turn up
+  b.addEventListener("pointerdown",e=>{if(e.pointerType=="mouse")return;const first=!mOn;if(first)mSet(true);mDrag={x:e.clientX,t:Date.now(),moved:false,first};b.setPointerCapture(e.pointerId)});
+  b.addEventListener("pointermove",e=>{if(!mDrag)return;const dx=e.clientX-mDrag.x;mDrag.x=e.clientX;if(Math.abs(dx)>0)mDrag.moved=true;mAdd(toyDial(),dx*4)});
+  b.addEventListener("pointerup",e=>{if(!mDrag)return;const tap=!mDrag.moved&&!mDrag.first&&Date.now()-mDrag.t<300;mDrag=null;if(tap)webPush(toyDial())});
+})();
 async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;
   if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
 async function saveWifi(){const s=$("#wssid").value.trim();if(!s){msg("Enter a Wi-Fi name","err");return}

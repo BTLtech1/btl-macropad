@@ -25,6 +25,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 - **Works with both kinds of EC11 dial:** "half-step" dials that would otherwise skip every other click are detected after you've turned them a little, and every click counts from then on.
 - **Wiring checker:** shows live which pin each switch is really on. A wrong pin is a setting, not a resolder.
 - **Wi-Fi setup three ways:** over USB right after installing, a phone setup network (`BTL-Macropad-xxxx`), or Settings → Change Wi-Fi. Hold Dial 1 while plugging in to get the phone setup network back.
+- **Play with your mouse:** on the settings page, click the "Play with your mouse" box and your mouse wheel becomes the toy dial (Shift + scroll = the other dial, click = next mode, or drag on a phone). Try the light toy before you've wired a single dial.
 - **Your pad at a glance:** the settings page draws your dials and keys as seen from the front, with what each one does and which pin it's wired to, and lights them up as you press them. Lights show the names you gave them in the WLED app.
 - **Updates over Wi-Fi:** the pad checks GitHub once a day and the settings page shows **Update ready**; tap **Update now** and it downloads and installs the new version itself, keeping your settings (or Settings → Update firmware → Check for updates). Optional page password. Hold both dials 10 s to erase everything.
 
