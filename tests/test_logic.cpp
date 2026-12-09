@@ -62,6 +62,20 @@ int main() {
   char b[96];
   payloadBrightness(b, sizeof b, 300); CHECK(strcmp(b, "{\"on\":true,\"bri\":255}") == 0);
   payloadBrightness(b, sizeof b, -4);  CHECK(strcmp(b, "{\"on\":true,\"bri\":1}") == 0);
+  // Music mode: reading a light's AudioReactive settings out of /json/cfg, and the change that makes it listen
+  { const char* off = "{\"rev\":[1,0],\"light\":{\"nl\":{\"mode\":1}},\"if\":{\"sync\":{\"port0\":21324}},\"um\":{\"AudioReactive\":{\"enabled\":false,\"add-palettes\":false,\"digitalmic\":{\"type\":1,\"pin\":[32,15,14,-1]},\"config\":{\"squelch\":10,\"gain\":60,\"AGC\":0},\"sync\":{\"port\":11988,\"mode\":0}}}}";
+    MusicCfg m = parseMusicCfg(off); CHECK(m.supported && !m.enabled && m.mode == 0 && !musicReady(m));
+    const char* on = "{\"light\":{\"nl\":{\"mode\":1}},\"um\":{\"AudioReactive\":{\"enabled\":true,\"sync\":{\"port\":11988,\"mode\":2}}}}";
+    m = parseMusicCfg(on); CHECK(m.supported && m.enabled && m.mode == 2 && musicReady(m));
+    const char* sendOnly = "{\"um\":{\"AudioReactive\":{\"enabled\":true,\"sync\":{\"port\":11988,\"mode\":1}}}}";
+    m = parseMusicCfg(sendOnly); CHECK(m.enabled && m.mode == 1 && !musicReady(m));      // has a mic and sends, but doesn't listen
+    const char* halfOn = "{\"um\":{\"AudioReactive\":{\"enabled\":false,\"sync\":{\"port\":11988,\"mode\":2}}}}";
+    CHECK(!musicReady(parseMusicCfg(halfOn)));                                             // receive set, but the usermod is switched off
+    m = parseMusicCfg("{\"light\":{\"nl\":{\"mode\":1}},\"um\":{}}"); CHECK(!m.supported && !musicReady(m));   // WLED without audio
+    CHECK(!parseMusicCfg(nullptr).supported && !parseMusicCfg("").supported);
+    payloadMusicCfg(b, sizeof b, 0); CHECK(strcmp(b, "{\"um\":{\"AudioReactive\":{\"enabled\":true,\"sync\":{\"mode\":2}}}}") == 0);
+    payloadMusicCfg(b, sizeof b, 1); CHECK(strstr(b, "\"mode\":3") != nullptr);            // keeps "send" for a light with a mic
+    payloadMusicCfg(b, sizeof b, 2); CHECK(strstr(b, "\"mode\":2") != nullptr); }
   payloadSpeed(b, sizeof b, true, 140); CHECK(strcmp(b, "{\"seg\":{\"sx\":140}}") == 0);
   payloadSpeed(b, sizeof b, false, 140); CHECK(strcmp(b, "{\"seg\":[{\"id\":0,\"sx\":140}]}") == 0);
   payloadReverse(b, sizeof b, true, true); CHECK(strcmp(b, "{\"seg\":{\"rev\":true}}") == 0);

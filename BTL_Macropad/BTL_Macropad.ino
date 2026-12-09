@@ -41,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.18.1"
+#define FW_VERSION "1.19.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -327,6 +327,18 @@ void factoryReset() {
 }
 
 // ---------- WLED over HTTP ----------
+bool postPath(const char* host, const char* path, const char* body, uint32_t timeout = 500) {
+  if (WiFi.status() != WL_CONNECTED || !host || !host[0]) return false;
+  HTTPClient http;
+  http.setConnectTimeout(300);
+  http.setTimeout(timeout);
+  if (!http.begin(wifiClient, String("http://") + host + path)) return false;
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST((uint8_t*)body, strlen(body));
+  http.end();
+  Serial.printf("-> %s%s %s %s\n", host, path, body, code == 200 ? "ok" : "FAILED");
+  return code == 200;
+}
 bool postOne(const char* host, const char* body) {
   if (WiFi.status() != WL_CONNECTED || !host || !host[0]) return false;
   HTTPClient http;
@@ -620,6 +632,54 @@ void setToyMode(toy::Mode m, bool blink) {
   if (blink) { int k = orderIndex(m); flash(k >= 0 ? k + 1 : toy::place(m)); }   // its place in your list
 }
 
+// ---------- Music mode ----------
+// On: every light of mine is told (once, in its own settings) to listen for sound sent over the network,
+// then switched to a sound-reactive effect. Off: each light goes back to the effect it had.
+// The sound itself comes from elsewhere: a PC app streaming what the computer plays, or a WLED light with a mic.
+bool musicOn = false;
+bool musicSetUp[cfg::MAX_LIGHTS] = {};           // this light's settings are known to be right (checked since boot)
+int  musicPrevFx[cfg::MAX_LIGHTS] = {-1, -1, -1, -1};
+int  musicCount = 0;                             // lights that joined in last time (for the settings page)
+bool musicPrepare(int i) {                       // false = this light can't do it (old WLED, or unreachable)
+  if (musicSetUp[i]) return true;
+  String body;
+  if (!getJson(conf.lights[i], "/json/cfg", body, 1500)) return false;
+  panel::MusicCfg m = panel::parseMusicCfg(body.c_str());
+  if (!m.supported) return false;
+  if (!panel::musicReady(m)) {
+    char buf[96]; panel::payloadMusicCfg(buf, sizeof(buf), m.mode);
+    if (!postPath(conf.lights[i], "/json/cfg", buf, 1500)) return false;
+  }
+  musicSetUp[i] = true;
+  return true;
+}
+bool setMusic(bool on, int fx) {
+  char buf[64];
+  if (!on) {
+    for (int i = 0; i < conf.lightCount; i++) {
+      if (musicPrevFx[i] >= 0) { panel::payloadFx(buf, sizeof(buf), false, musicPrevFx[i]); sendTo(i, buf); }
+      musicPrevFx[i] = -1;
+    }
+    musicOn = false;
+    return true;
+  }
+  stopToy(false);
+  musicCount = 0;
+  for (int i = 0; i < conf.lightCount; i++) {
+    if (!musicPrepare(i)) continue;
+    if (!musicOn) {                              // remember what to go back to (not when just changing the music effect)
+      panel::LightState ls; bool ok;
+      if (i == 0 && live.up) { ls = st; ok = true; }
+      else { String body; ok = getJson(conf.lights[i], "/json/state", body) && panel::parseState(body.c_str(), ls); }
+      musicPrevFx[i] = ok ? ls.fx : -1;
+    }
+    snprintf(buf, sizeof(buf), "{\"on\":true,\"seg\":[{\"id\":0,\"fx\":%d}]}", fx);
+    if (sendTo(i, buf)) musicCount++;
+  }
+  musicOn = musicCount > 0;
+  return musicOn;
+}
+
 // ---------- Actions ----------
 // cycle: this control's memory for Cycle actions. Returns true if the command went out.
 bool runAction(const cfg::Action& a, int* cycle) {
@@ -627,10 +687,22 @@ bool runAction(const cfg::Action& a, int* cycle) {
   char buf[260];
   cfg::Target to;
   if (paused && a.a != Act::Pause && a.a != Act::None) setPaused(false, false);   // anything else resumes first
+  // picking another look ends music mode without putting the old effect back over it
+  if (musicOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
+                  a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json)) {
+    musicOn = false;
+    for (int i = 0; i < cfg::MAX_LIGHTS; i++) musicPrevFx[i] = -1;
+  }
   switch (a.a) {
     case Act::None: return true;
     case Act::Pause: setPaused(!paused, true); return true;
     case Act::Note: { bool ok = noteLook(); flash(ok ? 3 : 1); return ok; }   // 3 blinks = noted
+    case Act::Music: {                          // press again to go back to what was showing
+      bool on = !musicOn;
+      bool ok = setMusic(on, a.n > 0 ? a.n : 132);
+      flash(!ok ? 3 : on ? 2 : 1);
+      return ok;
+    }
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(nextInOrder(game.mode), true); return true;
     case Act::ToyStop: stopToy(); flash(1); return true;
@@ -1106,6 +1178,7 @@ void setupWeb() {
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
+    d["music"] = musicOn; d["musicLights"] = musicCount;
     d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
     d["alt"] = game.alt2;
     d["fwBuild"] = FW_BUILD; d["uptime"] = millis() / 1000;

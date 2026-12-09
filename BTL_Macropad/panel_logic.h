@@ -172,6 +172,27 @@ inline void payloadFill(char* out, size_t n, bool segAll, int pct) {
   char b[32]; snprintf(b, sizeof(b), "\"fx\":%d,\"ix\":%d", FX_PERCENT, clampInt(pct, 0, 100));
   segWrap(out, n, segAll, b);
 }
+// ---------- Music mode ----------
+// A WLED light only reacts to sound sent over the network (from a PC app, or another light with a mic)
+// when its AudioReactive usermod is enabled and its sync mode has the "receive" bit set. Both live in
+// the light's settings (/json/cfg, under um.AudioReactive), are off out of the box, and survive reboots.
+// sync.mode is a bit field: 1 = send, 2 = receive.
+struct MusicCfg { bool supported = false, enabled = false; int mode = 0; };
+inline MusicCfg parseMusicCfg(const char* json) {
+  MusicCfg m;
+  const char* ar = json ? strstr(json, "\"AudioReactive\":") : nullptr;
+  if (!ar) return m;                                   // this build of WLED has no audio support
+  m.supported = true;
+  readBool(json, "enabled", m.enabled, ar);
+  const char* sync = strstr(ar, "\"sync\":");
+  if (sync) readInt(json, "mode", m.mode, sync);
+  return m;
+}
+inline bool musicReady(const MusicCfg& m) { return m.supported && m.enabled && (m.mode & 2); }
+// The settings change that makes a light listen. Keeps the "send" bit if the light has a mic and shares it.
+inline void payloadMusicCfg(char* out, size_t n, int oldMode) {
+  snprintf(out, n, "{\"um\":{\"AudioReactive\":{\"enabled\":true,\"sync\":{\"mode\":%d}}}}", (oldMode & 1) | 2);
+}
 inline void payloadFx(char* out, size_t n, bool segAll, int fx) {
   char b[24]; snprintf(b, sizeof(b), "\"fx\":%d", fx < 0 ? 0 : fx); segWrap(out, n, segAll, b);
 }

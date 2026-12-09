@@ -144,6 +144,7 @@ int main() {
     Config u; defaults(u, "esp32"); fromJson(td, u); CHECK(u.toyTarget == -2);
     JsonDocument bd; deserializeJson(bd, "{\"toyTarget\":9}"); fromJson(bd, u); CHECK(u.toyTarget == 0); }
   CHECK(actFromId("toylight") == Act::ToyLight);
+  CHECK(actFromId("music") == Act::Music && strcmp(actId(Act::Music), "music") == 0 && (int)Act::Music == (int)Act::Note + 1);   // added at the end: saved numbers stay put
   // Sleep timer
   char sb[80];
   sleepBody(sb, sizeof sb, 45, true);  CHECK(strcmp(sb, "{\"nl\":{\"on\":true,\"dur\":45,\"mode\":1,\"tbri\":0}}") == 0);
