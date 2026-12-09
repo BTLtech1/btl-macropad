@@ -23,7 +23,7 @@ enum class Mode : uint8_t {
   RainVsFire,// blue rain from one end, red fire from the other; the dial moves where they clash
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
-  Pacman,   // a game: dial Pac-Man up the strip ahead of the row of ghosts; a power dot turns them blue and he chases them back
+  Pacman,   // plays by itself: Pac-Man runs up the strip ahead of four ghosts; a power dot turns them blue and he chases them back; the dial speeds him up a little
   Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials set speed and how many
   Fusion,   // balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts. The dial takes over one ball to ram the rest
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
@@ -143,6 +143,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float pongPause = 0, pongWin = 0, pongClock = 0;   // seconds left: between points / winner's celebration
   uint8_t pongAi = 0; float pongAiAt = 0;    // the computer plays the far end until someone turns the second dial: 0 undecided, 1 will hit (at pongAiAt), 2 will miss
   static const int PONG_WIN = 5;
+  int pmDir = 1;                                              // +1 running up the strip, -1 chasing the blue ghosts back
+  float pmBoost = 0;                                          // extra speed from the dial, as a fraction of his normal speed; fades in under a second
+  static constexpr float PM_BOOST_MAX = 0.30f;
   float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle; }   // modes where a click switches the second dial's job
@@ -179,7 +182,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; }
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0; }
-    if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
+    if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
         Part& q = parts[i];
@@ -221,11 +224,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
           target = 0;
         }
         return;
-      case Mode::Pacman:                        // the dial moves Pac-Man (not while he's dying or the level is flashing)
-        if (pmDead > 0 || pmWin > 0) return;
-        target += clicks * stride();
-        if (target < 0) target = 0;
-        if (target > len - 1) target = (float)(len - 1);
+      case Mode::Pacman:                        // he runs by himself; turning the dial (either way) gives him a little extra speed
+        pmBoost += ac * 0.07f;
+        if (pmBoost > PM_BOOST_MAX) pmBoost = PM_BOOST_MAX;
         return;
       case Mode::Swing:  vel += clicks * p.kick * 0.6f; return;
       case Mode::Spring: {
@@ -919,79 +920,89 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   }
 
   // ---------- Pac-Man ----------
-  float pmGhostSpeed() const {                    // LEDs per second; a little faster every level
-    float v = len * 0.045f * (1.0f + 0.15f * (pmLevel - 1));
-    return v > 2.5f ? v : 2.5f;
+  // It plays by itself, like the WLED effect it's modelled on: Pac-Man runs up the strip eating the dots, four
+  // ghosts follow in a row at his speed. A power dot turns them blue and everything reverses: they run back to
+  // LED 0 with him behind them. Left alone he never catches them. Turning the dial gives him up to 30% more
+  // speed while you keep turning, which is enough to catch the nearest one or two on the way back (more if the
+  // run is long). Back at LED 0 the ghosts return in their colours and it starts again; after the last power
+  // dot (the far end) the dots come back too. The second dial lets someone hurry the ghosts and catch him.
+  float pmSpeed() const {                         // LEDs per second: the strip in about nine seconds, a touch faster each round
+    float v = len * 0.11f * (1.0f + 0.05f * (pmLevel > 6 ? 5 : pmLevel - 1));
+    return v > 3.0f ? v : 3.0f;
   }
-  int pmGhostCount() const { int c = 1 + pmLevel; return c < MAX_GHOSTS ? c : MAX_GHOSTS; }
-  void pmLineUp() {                               // the ghosts queue up below LED 0, two LEDs apart, and march in
-    float lead = len * 0.10f; if (lead < 4) lead = 4;
-    int count = pmGhostCount();
+  // The gaps set how many he can catch with the dial flat out: about one from a quarter of the way up the strip,
+  // two from the middle, three from three quarters, all four only from the far end.
+  float pmGap() const { float g = len * 0.045f; return g < 4 ? 4 : g; }       // from him back to the first ghost
+  float pmSpacing() const { float g = len * 0.05f; return g < 2 ? 2 : g; }    // from ghost to ghost
+  void pmLineUp() {                               // the four ghosts queue up below LED 0 and follow him in
     for (int i = 0; i < MAX_GHOSTS; i++) {
       Ghost& g = ghosts[i];
-      g.used = i < count; g.top = false; g.state = 0; g.timer = 0; g.pos = -lead - 2.0f * i;
+      g.used = true; g.top = false; g.state = 0; g.timer = 0; g.pos = -pmGap() - pmSpacing() * i;
     }
-    pmBlue = pmFinal = false; pmPush = 0;
+    pmBlue = pmFinal = false; pmPush = 0; pmDir = 1;
   }
   void pmNewLevel() {                             // every dot back, Pac-Man at LED 0
     for (int& d : pmDot) d = -1;
     if (len >= 2) pmDot[0] = len - 1;             // one power dot is always the very last LED
     int inner = len / 80; if (inner > MAX_PMDOTS - 1) inner = MAX_PMDOTS - 1;
     for (int i = 0; i < inner; i++) pmDot[i + 1] = (int)((len - 1) * (float)(i + 1) / (inner + 1));
-    pmTop = 0;
+    pmTop = 0; pmBoost = 0;
     place(0);
     pmLineUp();
   }
   void stepPacman(float dt) {
     pmClock += dt;
-    if (pmWin > 0) {                              // every ghost chased off after the last power dot: flash, next level
+    if (pmWin > 0) {                              // back at the start after the last power dot: flash, then all the dots return
       pmWin -= dt;
       if (pmWin <= 0) { pmWin = 0; pmLevel++; pmNewLevel(); }
       return;
     }
-    if (pmDead > 0) {                             // caught: he fades away, then the level starts over
+    if (pmDead > 0) {                             // caught (only the second dial can do that): he fades, then it starts over
       pmDead -= dt;
       if (pmDead <= 0) { pmDead = 0; pmNewLevel(); }
       return;
     }
     flashGlow *= powf(0.02f, dt);
-    // Pac-Man follows the dial
+    float hi = hiEnd(), speed = pmSpeed();
+    pmBoost *= powf(0.02f, dt);                   // the dial's push fades within a second unless you keep turning
+    if (pmBoost < 0.005f) pmBoost = 0;
     float old = pos;
-    float k = dt * 18.0f; if (k > 1) k = 1;
-    pos += (target - pos) * k;
-    if (fabsf(target - pos) < 0.02f) pos = target;
-    vel = (pos - old) / dt;
+    pos += pmDir * speed * (1.0f + pmBoost) * dt;
+    if (pos > hi) pos = hi;
+    if (pos < 0) pos = 0;
+    target = pos; vel = (pos - old) / dt;
     if (pos > pmTop) pmTop = pos;
-    // a power dot he reached: the ghosts turn blue and run
+    // a power dot he reached (or the far end itself on a strip too short to have one): the ghosts turn blue, all turn round
     int a = (int)(old + 0.5f), b = (int)(pos + 0.5f);
     if (a > b) { int t = a; a = b; b = t; }
+    bool turn = false, last = false;
     for (int q = 0; q < MAX_PMDOTS; q++) {
       if (pmDot[q] < a || pmDot[q] > b) continue;
-      if (q == 0) pmFinal = true;
-      pmDot[q] = -1; pmBlue = true; pmPush = 0;
+      pmDot[q] = -1; turn = true; if (q == 0) last = true;
+    }
+    if (pmDir > 0 && pos >= hi) { turn = true; last = true; }
+    if (turn && pmDir > 0) {
+      pmBlue = true; pmDir = -1; pmPush = 0; if (last) pmFinal = true;
       for (auto& g : ghosts) if (g.used && g.state == 0) g.state = 1;
     }
-    // ghosts: all at one speed, so they keep their row
-    float speed = pmGhostSpeed();
+    // ghosts: all at his normal speed, so the row keeps its shape
     float lunge = 0;
     if (pmPush > 0) { lunge = speed * 2.0f * dt; if (lunge > pmPush) lunge = pmPush; pmPush -= lunge; }
-    bool blueLeft = false;
     for (auto& g : ghosts) {
       if (!g.used || g.state == 2) continue;
       float gWas = g.pos;
       if (g.state == 1) {                         // blue: back toward LED 0 and off the end
-        g.pos -= speed * 1.25f * dt;
+        g.pos -= speed * dt;
         if (pos <= g.pos + 1.0f || old <= gWas + 1.0f) { g.state = 2; flashGlow = 1; continue; }   // he caught it
-        if (g.pos < -1.0f) { g.state = 2; continue; }                                               // it got away
-        blueLeft = true;
-      } else {                                    // chasing: up the strip after him
+        if (g.pos < -1.0f) g.state = 2;                                                             // it got away
+      } else {                                    // following him up the strip
         g.pos += speed * dt + lunge;
-        if (g.pos >= pos - 1.0f && g.pos >= 0) { pmDead = 1.4f; pmDeadAt = pos; target = pos; vel = 0; return; }
+        if (g.pos >= pos - 1.0f && g.pos >= 0) { pmDead = 1.4f; pmDeadAt = pos; vel = 0; return; }
       }
     }
-    if (pmBlue && !blueLeft) {                    // the strip is clear
+    if (pmDir < 0 && pos <= 0) {                  // he's back at the start
       if (pmFinal) { pmBlue = false; pmWin = 1.6f; }
-      else pmLineUp();                            // they come back in from LED 0 in their colours
+      else pmLineUp();                            // the ghosts come back in their colours, all four, and follow him up again
     }
   }
 
@@ -1209,7 +1220,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
     switch (mode) {
-      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music:
+      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::Pacman:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
@@ -1223,7 +1234,6 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return c == 0;                                       // waiting for the next serve
       }
       case Mode::Pong:     return sinceInput < 20.0f || pongWin > 0;                 // the game waits a while for you, then the toy ends
-      case Mode::Pacman:   return sinceInput < 12.0f || pmDead > 0 || pmWin > 0;   // the ghosts play on a while after you stop
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -1570,14 +1580,15 @@ inline void renderPacman(const Toy& t, uint8_t* px) {
   bool blink = ((int)(t.pmClock * 4)) % 2 == 0;
   for (int d : t.pmDot) if (d >= 0) set(d, blink ? RGB{255, 180, 0} : RGB{0, 0, 0});   // power dots blink orange
   static const RGB GHOST[4] = {{255, 0, 0}, {176, 0, 176}, {0, 220, 220}, {255, 120, 0}};   // red, purple, cyan, orange
-  float lowest = 1e9f;                             // blue ghosts flash white once they're nearly back at LED 0
-  for (const auto& g : t.ghosts) if (g.used && g.state == 1 && g.pos < lowest) lowest = g.pos;
-  bool nearlyOut = lowest < n * 0.25f && ((int)(t.pmClock * 8)) % 2;
+  // Blue ghosts stay plain blue for the run back, and flash white only over the last stretch before LED 0,
+  // each one as it gets there itself.
+  float flashZone = n * 0.10f; if (flashZone < 6) flashZone = 6;
+  bool flashOn = ((int)(t.pmClock * 8)) % 2;
   for (int gi = 0; gi < Toy::MAX_GHOSTS; gi++) {
     const auto& g = t.ghosts[gi];
     if (!g.used || g.state == 2) continue;
     RGB c = GHOST[gi];
-    if (g.state == 1) c = nearlyOut ? RGB{200, 200, 200} : RGB{0, 0, 255};
+    if (g.state == 1) c = (g.pos < flashZone && flashOn) ? RGB{200, 200, 200} : RGB{0, 0, 255};
     set((int)floorf(g.pos + 0.5f), c);
   }
   if (t.pmDead > 0) {                              // Pac-Man fades and a red ring spreads from where he was caught
