@@ -66,6 +66,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="ends"><span>Only the obvious hits</span><span>Every little sound</span></div>
 <label for="delay">Delay the lights: <span id="delayv"></span></label><input type="range" id="delay" min="0" max="600" step="10">
 <div class="sub">For a Bluetooth speaker. It plays a moment late, so the lights run ahead of the sound; slide this up until they land together. Leave at 0 for wired speakers and headphones.</div>
+<div class="row" style="margin-top:14px;justify-content:flex-start"><button id="chk">Check for updates now</button><span class="sub" id="chkmsg"></span></div>
 <label class="chk"><input type="checkbox" id="autoupd"> Install new versions by itself (it checks a few times a day and restarts in a few seconds)</label>
 <label class="chk"><input type="checkbox" id="auto"> Start with Windows (stays in the background; open BTL Music again to see this page)</label></div>
 
@@ -141,10 +142,15 @@ let finding=false;
 $("#find").addEventListener("click",async()=>{finding=true;$("#findmsg").textContent="Looking… (a few seconds)";await post("/find")});
 $("#add").addEventListener("click",async()=>{const r=await post("/light",{addr:$("#addr").value});$("#findmsg").textContent=!r?"Couldn't add it.":r.error||"Added.";if(r&&r.ok)$("#addr").value=""});
 function findDone(s){if(finding&&s.show&&!s.show.scanning&&s.show.found>=0){finding=false;$("#findmsg").textContent=s.show.found?"Found "+s.show.found+" light"+(s.show.found==1?"":"s")+"."+(s.show.on?"":" Tick the box at the top of this card to start."):"Didn't find any. Are they on, and on the same Wi-Fi as this computer? You can type an address instead."}}
-async function tick(){try{const s=await (await fetch("/state")).json();gone=0;show(s);findDone(s)}catch(e){if(++gone>3){$("#status").textContent="BTL Music isn't running. Start it again.";$("#status").className="bad"}}}
+async function tick(){try{const s=await (await fetch("/state")).json();gone=0;show(s);findDone(s);checkDone(s)}catch(e){if(++gone>3){$("#status").textContent="BTL Music isn't running. Start it again.";$("#status").className="bad"}}}
 setInterval(tick,100);tick();
 let pend=null;function send(){touched=Date.now();$("#delayv").textContent=(+$("#delay").value)+" ms";clearTimeout(pend);pend=setTimeout(()=>post("/set",{sensitivity:+$("#sens").value,delay_ms:+$("#delay").value}),150)}
 $("#sens").addEventListener("input",send);$("#delay").addEventListener("input",send);
+let checking=0;
+$("#chk").addEventListener("click",async()=>{checking=Date.now();$("#chkmsg").textContent="Checking…";await post("/check")});
+function checkDone(s){if(!checking||Date.now()-checking<700||!s.checked)return;
+  if(s.updating){$("#chkmsg").textContent="Version "+s.latest+" found. "+s.updating;return}
+  checking=0;$("#chkmsg").textContent=s.update?(s.update_error||"Version "+s.latest+" is out: see the top of this page."):s.latest?"You have the newest version ("+s.version+").":"Couldn't reach the update page. Is this computer online?"}
 $("#updnow").addEventListener("click",()=>post("/update"));
 $("#autoupd").addEventListener("change",e=>{touched=Date.now();post("/set",{auto_update:e.target.checked})});
 $("#auto").addEventListener("change",e=>{touched=Date.now();post("/set",{autostart:e.target.checked})});

@@ -44,7 +44,10 @@ def update_loop(core, every=6 * 3600):
         info = updater.fetch_info()
         if info: core.latest = info["version"]; core.latest_info = info
         core.checked = True
-        if info and core.settings.get("auto_update") and not core.just_updated and newer(core.latest): core.install_update()
+        # Started by an update and there's still a "newer" one? Then that update didn't take: leave that version
+        # alone for this run (the button still offers it) rather than updating round in circles.
+        if info and core.just_updated and core.skip_version is None: core.skip_version = core.latest if newer(core.latest) else ""
+        if info and core.settings.get("auto_update") and newer(core.latest) and core.latest != core.skip_version: core.install_update()
         for _ in range(int(every)):
             if core.quit or core.check_now: break
             time.sleep(1)
@@ -218,6 +221,7 @@ class Core:
         self.latest = ""                           # the newest published version, once known
         self.checked = False; self.check_now = False
         self.latest_info = None; self.updating = ""; self.update_error = ""
+        self.skip_version = None
         self.just_updated = False                  # this run was started by an update: don't update again (no loops)
         self.args = []                             # how it was started, to start the new version the same way
         self.found = -1                            # how many lights the last search found (-1 = not searched yet)
@@ -401,7 +405,7 @@ def make_handler(core):
                 threading.Thread(target=core.install_update, daemon=True).start()
                 return self._send(200, "{}")
             if self.path == "/check":
-                core.checked = False; core.check_now = True
+                core.checked = False; core.latest = ""; core.check_now = True      # (forget the old answer: a failed check must not look like "up to date")
                 return self._send(200, "{}")
             if self.path == "/find":
                 core.found = -1
