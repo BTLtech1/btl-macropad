@@ -90,11 +90,12 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <section><h2>Play with your mouse</h2>
 <div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
 <div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b>
-<div class="mrows"><div class="mrow" id="mr1"><kbd>Scroll</kbd> toy dial</div><div class="mrow" id="mr2"><kbd>Shift</kbd> + <kbd>Scroll</kbd> 2nd dial<span id="m2what"></span></div></div>
+<div class="mrows"><div class="mrow" id="mr1"><kbd>Scroll</kbd> <span id="m1name">toy dial</span><span id="m1what"></span></div><div class="mrow" id="mr2"><kbd>Shift</kbd> + <kbd>Scroll</kbd> or <kbd>A</kbd> <kbd>D</kbd> <span id="m2name">2nd dial</span><span id="m2what"></span></div></div>
 <span id="mhint">Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go</span></div>
 <div class="chips" id="mmodes" style="margin-top:10px"></div>
 <div class="row mbtns" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the 2nd dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
 <div class="sub" style="margin-top:6px">Arrow keys work too (Shift + arrows = 2nd dial). Esc or a click outside the box lets go.</div>
+<div class="sub" style="margin-top:6px"><b>Two players:</b> on one computer, one person uses the mouse wheel and the other the <kbd>A</kbd> and <kbd>D</kbd> keys (a browser can't tell two mice apart, so a second mouse just moves the same dial). Or open this page on a second computer or phone and tick this there: <label style="white-space:nowrap"><input type="checkbox" id="mp2" onchange="setP2(this.checked)"> this device is player 2</label></div>
 </section>
 
 <section><h2>Notepad</h2>
@@ -325,6 +326,9 @@ if("IntersectionObserver"in window)new IntersectionObserver(es=>{padSeen=es[0].i
 // Play with your mouse: wheel / drag / keys -> dial turns sent to the pad (~30 per second, never piling up)
 const toyDial=()=>{const i=C?C.dials.findIndex(x=>x.role=="toy"):-1;return i<0?1:i};
 const otherDial=()=>1-toyDial();
+let p2=false;try{p2=localStorage.getItem("btlP2")=="1"}catch(e){}      // this device plays the 2nd dial
+const mMain=()=>p2?otherDial():toyDial(),mAlt=()=>p2?toyDial():otherDial();
+function setP2(on){p2=on;try{localStorage.setItem("btlP2",on?"1":"0")}catch(e){}markMode()}
 let mOn=false,mAcc=[0,0],mPx=[0,0],mBusy=false,mDrag=null;
 let curMode=-1,toyOn=false;
 const shortMode=m=>(TOYS[m]||"").replace(/ \(.*$/,"");
@@ -337,9 +341,10 @@ function renderModes(){const box=$("#mmodes");if(!box||!C)return;box.innerHTML="
 const SECOND={0:"tail length",1:"second player",2:"how long the paint lasts",4:"launcher at the far end",5:"tail length",6:"where it's tied",7:"gravity",8:"douses the fire",9:"how much rain",10:"second swarm",11:"how much rain and fire",12:"eraser",13:"fine moves",14:"hurries the ghosts along",15:"how many beams (1-20)",16:"how fast the other balls drift",17:"the paddle at the far end",18:"the far paddle (the computer plays it until you do)"};
 let shiftHeld=false;
 function markMode(){document.querySelectorAll("#mmodes button").forEach(b=>b.classList.toggle("cur",toyOn&&+b.dataset.m==curMode));
-  if(mOn)$("#mtitle").textContent="Your mouse wheel is the toy dial"+(toyOn&&curMode>=0?" · "+shortMode(curMode):"");
+  if(mOn)$("#mtitle").textContent="Your mouse wheel is the "+(p2?"2nd dial (player 2)":"toy dial")+(toyOn&&curMode>=0?" · "+shortMode(curMode):"");
+  $("#mp2").checked=p2;$("#m1name").textContent=p2?"2nd dial":"toy dial";$("#m2name").textContent=p2?"toy dial":"2nd dial";
   let w="";if(lastSt&&toyOn){if(!lastSt.dual){const o=C&&C.dials[otherDial()];w=o?ROLES.find(r=>r[0]==o.role)?.[1]||"":""}else w=curMode==12&&lastSt.alt?"trail length":(SECOND[curMode]||"")}
-  $("#m2what").textContent=w?": "+w.replace(" (move the light)","").toLowerCase():"";
+  w=w?": "+w.replace(" (move the light)","").toLowerCase():"";$("#m2what").textContent=p2?"":w;$("#m1what").textContent=p2?w:"";
   $("#mr1").classList.toggle("act",mOn&&!shiftHeld);$("#mr2").classList.toggle("act",mOn&&shiftHeld)}
 function mSet(on){mOn=on;const b=$("#mbox");b.classList.toggle("on",on);
   $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";if(on)markMode();
@@ -362,13 +367,14 @@ async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message
   const sh=e=>{if(e.shiftKey!=shiftHeld){shiftHeld=e.shiftKey;markMode()}};
   document.addEventListener("keyup",sh);window.addEventListener("blur",()=>{shiftHeld=false;markMode()});
   document.addEventListener("keydown",e=>{sh(e);if(!mOn)return;if(e.key=="Escape"){mSet(false);return}
-    const k={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();mAcc[e.shiftKey?otherDial():toyDial()]+=k}
+    const k={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();mAcc[e.shiftKey?mAlt():mMain()]+=k}
+    const k2={d:1,w:1,a:-1,s:-1}[(e.key||"").toLowerCase()];if(k2&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();mAcc[mAlt()]+=k2}   // a second person on the same keyboard
     if(e.key==" "||e.key=="Enter"){e.preventDefault();webPush(toyDial())}});
   window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();sh(e);
     let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;
-    mAdd(e.shiftKey?otherDial():toyDial(),-dy)},{passive:false});   // wheel up = turn up
+    mAdd(e.shiftKey?mAlt():mMain(),-dy)},{passive:false});   // wheel up = turn up
   b.addEventListener("pointerdown",e=>{if(e.pointerType=="mouse")return;const first=!mOn;if(first)mSet(true);mDrag={x:e.clientX,t:Date.now(),moved:false,first};b.setPointerCapture(e.pointerId)});
-  b.addEventListener("pointermove",e=>{if(!mDrag)return;const dx=e.clientX-mDrag.x;mDrag.x=e.clientX;if(Math.abs(dx)>0)mDrag.moved=true;mAdd(toyDial(),dx*4)});
+  b.addEventListener("pointermove",e=>{if(!mDrag)return;const dx=e.clientX-mDrag.x;mDrag.x=e.clientX;if(Math.abs(dx)>0)mDrag.moved=true;mAdd(mMain(),dx*4)});
   b.addEventListener("pointerup",e=>{if(!mDrag)return;const tap=!mDrag.moved&&!mDrag.first&&Date.now()-mDrag.t<300;mDrag=null;if(tap)webPush(toyDial())});
 })();
 // Notepad: looks the pad was told to remember
