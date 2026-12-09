@@ -915,16 +915,20 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       q.pos += q.vel * dt;
       // left touching a paddle (decay counts the seconds): after PIN_WALL_SEC a new ball buds off it
       if (q.pos <= left + 0.6f || q.pos >= right - 0.6f) {
-        q.decay += dt;
+        if (count >= PIN_MAX_BALLS) q.decay = 0;             // the strip is full: no budding, so no pulsing either
+        else q.decay += dt;
         if (q.decay >= PIN_WALL_SEC) {
           q.decay = 0;
-          if (count < PIN_MAX_BALLS) {
-            float out = q.pos <= left + 0.6f ? 1.0f : -1.0f;
-            float at = q.pos + out * 2 * r; if (at < left) at = left; if (at > right) at = right;
-            if (right > left && fusionAdd(at, out * len * 0.3f, rand01() * 256.0f, 0)) count++;
+          float out = q.pos <= left + 0.6f ? 1.0f : -1.0f;
+          float at = q.pos + out * 2 * r; if (at < left) at = left; if (at > right) at = right;
+          if (right > left && fusionAdd(at, out * len * 0.3f, rand01() * 256.0f, 0)) {
+            count++;
+            for (int k2 = 0; k2 < 5; k2++) addSpark(q.pos, out * rand01() * len * 0.5f, 0.4f + rand01() * 0.3f, (uint8_t)q.phase);
           }
         }
-      } else q.decay = 0;
+      } else if (q.decay > 0) {                              // knocked off the paddle: the wait runs back down slowly
+        q.decay -= dt * 0.5f; if (q.decay < 0) q.decay = 0;  // rather than starting over, so a jostled ball still buds
+      }
       // a paddle is a moving wall, and a slightly bouncy one: the ball leaves with the paddle's push added
       for (int side = 0; side < 2; side++) {
         bool hit = side ? q.pos > right : q.pos < left;

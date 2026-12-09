@@ -525,6 +525,16 @@ int main() {
       for (int f = 0; f < 140; f++) wl.step(0.02f); CHECK(count(wl) == 2 && wl.moving());
       for (int f = 0; f < 20; f++) wl.step(0.02f); CHECK(count(wl) == 3);
       for (int f = 0; f < 50 * 60; f++) wl.step(0.02f); CHECK(count(wl) <= Toy::PIN_MAX_BALLS);
+      // a ball that keeps getting knocked a little way off the paddle still buds: the wait isn't started over each time
+      { Toy jo; jo.begin(N); jo.setMode(Mode::Pinball); for (auto& q : jo.parts) q.live = false;
+        Toy::Part* b = jo.fusionAdd(touch, 0, 0, 0);
+        for (int f = 0; f < 50 * 8 && count(jo) == 1; f++) { if (f % 50 == 49) b->pos = touch + 2; if (f % 50 == 9) b->pos = touch; jo.step(0.02f); }
+        CHECK(count(jo) == 2); }
+      // with the strip full, a ball on a paddle doesn't pulse (nothing is coming) and doesn't keep the toy awake
+      { Toy fu; fu.begin(N); fu.setMode(Mode::Pinball); for (auto& q : fu.parts) q.live = false;
+        Toy::Part* b = fu.fusionAdd(touch, 0, 0, 0); for (int i = 1; i < Toy::PIN_MAX_BALLS; i++) fu.fusionAdd(40 + i * 20, 0, 0, 0);
+        for (int f = 0; f < 50 * 5; f++) fu.step(0.02f);
+        CHECK(count(fu) == Toy::PIN_MAX_BALLS && b->decay == 0 && !fu.moving()); }
       Toy fr; fr.begin(N); fr.setMode(Mode::Pinball); for (auto& q : fr.parts) q.live = false;
       fr.fusionAdd(100, 0, 0, 0); for (int f = 0; f < 50 * 20; f++) fr.step(0.02f); CHECK(count(fr) == 1 && !fr.moving()); }
     for (int f = 0; f < 50 * 6; f++) z.step(0.02f);
