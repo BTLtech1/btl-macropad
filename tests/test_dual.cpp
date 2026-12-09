@@ -141,6 +141,45 @@ int main() {
     float before = t.target; t.input2(3); CHECK(fabsf(t.target - (before + 3)) < 0.01f);
     run(t, 30); CHECK(!t.moving()); }
 
+  // Pac-Man
+  { auto pellets = [](Toy& t) { int n = 0; for (int i = 0; i < t.len; i++) n += t.heat[i] == 1; return n; };
+    // moving eats pellets
+    Toy t; t.begin(N); t.setMode(Mode::Pacman);
+    int start = pellets(t); CHECK(start > 30 && t.heat[t.pmPowerCell(0)] == 2 && t.heat[t.pmPowerCell(1)] == 2);
+    CHECK(t.ghosts[0].used && !t.ghosts[1].used);            // level 1: one ghost
+    for (int i = 0; i < 5; i++) { t.input(-1); run(t, 3); }
+    CHECK(pellets(t) < start);
+    // standing still gets you caught, and you start again in the middle with the pellets you'd eaten still gone
+    int left = pellets(t); bool died = false;
+    for (int f = 0; f < 50 * 30 && !died; f++) { t.step(0.02f); died = t.pmDead > 0; }
+    CHECK(died);
+    run(t, 100); CHECK(t.pmDead == 0 && fabsf(t.pos - t.center()) < 0.01f && pellets(t) == left && t.ghosts[0].state == 2);
+    // a power pellet turns the ghost blue; catching it sends it out
+    Toy u; u.begin(N); u.setMode(Mode::Pacman);
+    for (int f = 0; f < 110; f++) u.step(0.02f);             // ghost has come in at the far end
+    CHECK(u.ghosts[0].state == 0);
+    u.target = (float)u.pmPowerCell(1); for (int f = 0; f < 40; f++) u.step(0.02f);
+    CHECK(u.ghosts[0].state == 1 && u.pmDead == 0);
+    u.target = u.hiEnd(); for (int f = 0; f < 100; f++) u.step(0.02f);
+    CHECK(u.ghosts[0].state == 2 && u.pmDead == 0);          // eaten, Pac-Man alive
+    // eating every pellet clears the level: next level has two ghosts
+    Toy w; w.begin(60); w.setMode(Mode::Pacman);
+    for (int i = 0; i < 60; i++) if (w.heat[i] == 1) w.heat[i] = 0;
+    w.heat[31] = 1; w.target = 31; for (int f = 0; f < 20; f++) w.step(0.02f);
+    CHECK(w.pmWin > 0);
+    for (int f = 0; f < 100; f++) w.step(0.02f);
+    CHECK(w.pmLevel == 2 && w.ghosts[1].used && pellets(w) > 10);
+    // a second player can drive the red ghost
+    Toy z; z.begin(N); z.setMode(Mode::Pacman);
+    for (int f = 0; f < 110; f++) z.step(0.02f);
+    float gWas = z.ghosts[0].pos;
+    for (int i = 0; i < 10; i++) z.input2(1);
+    for (int f = 0; f < 50; f++) z.step(0.02f);
+    CHECK(z.two && fabsf(z.ghosts[0].pos - (gWas - 40)) < 1.0f);
+    // drawing: Pac-Man is yellow, in the middle
+    std::fill(px.begin(), px.end(), 0); Toy d; d.begin(N); d.setMode(Mode::Pacman); render(d, px.data(), 0.02f);
+    int c = (int)(d.pos + 0.5f); CHECK(px[c*3] == 255 && px[c*3+1] == 210 && px[c*3+2] == 0); }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }
