@@ -167,9 +167,11 @@ class Analyzer:
             self.quiet_hops += 1
             self.vol_fast *= 0.9
             self.lv *= 0.9
-            self.beat.step(0.0, 0.0); self.beat_prev[:] = 0
+            # the beat clock keeps running through a gap between sounds: a beat due now is still a beat
+            fr.beat, fr.beat_pos = self.beat.step(0.0, 0.0); fr.bpm = self.beat.bpm
+            self.beat_prev[:] = 0
             if self.quiet_hops > self.hps * 3:      # a long silence: forget the old levels, and warm up again when sound returns
-                self.beat.reset()
+                self.beat.reset(); fr.beat = False; fr.bpm = 0.0
                 self.ref = 1e-7; self.band_ref[:] = 1e-9; self.warm = 0
             fr.volume = float(self.vol_fast); fr.hue = int(self.hue) & 255
             for o in (self.on_kick, self.on_hat): o.step(0.0)

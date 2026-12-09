@@ -40,7 +40,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 </div>
 <div class="bars"><span>Volume</span><div class="bar"><b id="b_volume"></b></div><span>Bass</span><div class="bar"><b id="b_bass"></b></div>
 <span>Middle</span><div class="bar"><b id="b_mid"></b></div><span>Treble</span><div class="bar"><b id="b_high"></b></div></div>
-<div class="sub" style="margin-top:10px">The Beat lamp follows the song's pulse once it has heard a few seconds of it, and stays dark for music without a steady beat. Each other lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
+<div class="sub" style="margin-top:10px">The Beat lamp follows the song's pulse once it has heard a few seconds of it, and stays dark for music without a steady beat. It always pulses between 80 and 160 times a minute, so a slow song (say 64 BPM) is followed at double speed and shows as 128. Each other lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
 <div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">Getting it wrong? Press this right after, and send the file it saves so the app can be tuned on your music.</span></div></div>
 
 <div class="card"><h2>Settings</h2>

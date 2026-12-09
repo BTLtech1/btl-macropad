@@ -71,6 +71,33 @@ def test_a_two_thirds_impostor_tempo_loses_to_the_real_one():
     assert abs(got - 143) < 2 and abs(len(late) - 12 / beat) <= 1.5 and abs(err).max() < 45
 
 
+def _metronome(b0, b1, seconds):
+    """A click on every beat with softer ticks on the quarter-beats, and true digital silence in between."""
+    ev, t, clicks = [], 1.0, []
+    while t < seconds - 1:
+        bl = 60 / (b0 + (b1 - b0) * (t / seconds)); clicks.append(t)
+        ev.append((t, synth.tone(1000, 0.05, 0.001, 0.015), 0.6))
+        for k in (1, 2, 3): ev.append((t + k * bl / 4, synth.tone(1600, 0.03, 0.001, 0.01), 0.25))
+        t += bl
+    return synth.mix(seconds, ev), np.array(clicks)
+
+
+def test_a_sparse_metronome_with_silence_between_the_clicks():
+    """Beats are called slightly early, so on a metronome every one of them falls in the silence just before a
+    click. They used to be thrown away there (found with a metronome video: no beats at all)."""
+    for b0, b1, secs, ratio in ((64, 64, 30, 2.0), (60, 70, 40, 2.0), (100, 110, 40, 1.0), (120, 140, 40, 1.0)):
+        x, clicks = _metronome(b0, b1, secs)
+        beats, bpm, _ = beats_of(x)
+        late = [t for t, _ in beats if 8 < t < clicks[-1]]
+        grid = np.sort(np.concatenate([clicks, (clicks[:-1] + clicks[1:]) / 2]))      # double time is allowed: clicks and half-way points
+        err = np.array([abs(grid - t).min() for t in late]) * 1000
+        want = (clicks[-1] - 8) / (60 / ((b0 + b1) / 2)) * ratio
+        print(f"metronome {b0}-{b1} BPM: {len(late)} beats after 8 s (about {want:.0f} expected), 90% within {np.percentile(err, 90):.0f} ms, ends showing {bpm:.0f}")
+        assert len(late) > 0.8 * want and len(late) < 1.15 * want, (b0, b1)
+        assert np.percentile(err, 90) < 40, (b0, b1)
+        assert abs(bpm / b1 - ratio) < 0.08 * ratio, (b0, b1)                          # a rising tempo is followed, a few percent behind
+
+
 def test_no_beat_is_invented():
     x, _ = synth.ambient_track()
     beats, bpm, _ = beats_of(x); assert not beats and bpm == 0        # calm music with no pulse
