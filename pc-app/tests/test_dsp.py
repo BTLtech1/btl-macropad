@@ -75,6 +75,23 @@ def test_ambient_changes_notes_and_swell():
     assert len(hues) >= 3                                               # the colour moves with the chords
 
 
+def test_claps_in_a_busy_mix():
+    """Real mixes already fill the clap range (voices, guitars, cymbals), so a clap is a smaller, patchier jump."""
+    rng = np.random.default_rng(7)
+    times = [2 + i * 0.5 for i in range(10)]
+    claps = synth.mix(8, [(t, synth.clap(np.random.default_rng(i)), 0.5) for i, t in enumerate(times)])
+    n = 8 * SR; t = np.arange(n) / SR
+    ph = 2 * np.pi * np.cumsum(220 * (1 + 0.02 * np.sin(2 * np.pi * 5.5 * t))) / SR
+    voice = sum(np.sin(ph * k) / k for k in range(1, 24)) * 0.4          # a sung note with vibrato: harmonics up to 5 kHz
+    for name, bed, need, allow in (("voice, quiet", voice * 0.05, 9, 0), ("voice, loud", voice * 0.4, 9, 0),
+                                   ("noise, quiet", synth._noise(n, 300, 9000, rng) * 0.05, 9, 3),
+                                   ("noise, as loud as the claps", synth._noise(n, 300, 9000, rng) * 0.4, 8, 4)):
+        got, _ = run(claps + bed)
+        found, extra = score(got["clap"], times, 0.05)
+        print(f"claps over {name}: found {found}/10, false {extra}")
+        assert found >= need and extra <= allow, name
+
+
 def test_steady_sound_and_silence_trigger_nothing():
     t = np.arange(SR * 6) / SR
     got, frames = run(np.sin(2 * np.pi * 220 * t) * 0.5)

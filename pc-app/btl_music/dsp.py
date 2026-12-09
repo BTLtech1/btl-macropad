@@ -24,6 +24,8 @@ N = 1024          # short window: drums
 HOP = 512
 N2 = 4096         # long window: pitch
 EVERY2 = 4        # the long FFT runs once per this many hops
+CLAP_JUMP = 1.6   # the clap range's total energy must rise to at least this many times its recent average
+KCLAP = 1.6       # how far above the clap range's recent background a jump must be
 
 
 @dataclass
@@ -99,9 +101,10 @@ class Analyzer:
         self.i_mid, self.i_clap = band(250, 2000), band(1500, 6000)
         self.i_hat, self.i_high = band(7000, 16000), band(2000, 16000)
         self.on_kick = _Onset(self.hps, 0.50, 0.16, rel=0.45)
-        self.on_clap = _Onset(self.hps, 0.40, 0.09, rel=0.35)
+        self.on_clap = _Onset(self.hps, 0.07, 0.09, k=KCLAP, rel=0.35)
         self.clap_prev = [np.zeros(int(self.i_clap.sum())), np.zeros(int(self.i_clap.sum()))]
         self.kick_share_prev = 0.0
+        self.clap_avg = 0.0                        # the clap range's energy, averaged over the last ~0.3 s
         self.on_hat = _Onset(self.hps, 0.45, 0.05, rel=0.25)
         self.on_note = _Onset(self.hps, 0.012, 0.12, k=2.0, rel=0.3)
         self.i_note = band(250, 4000)
@@ -168,14 +171,24 @@ class Analyzer:
         kick = self.on_kick.step(float(le[0]), self.sens)
         if kick and max(share, self.kick_share_prev) < 0.08: kick = 0.0
         self.kick_share_prev = share
-        # Clap / snare: noise, so the WHOLE 1.5-6 kHz range jumps at once. A bright note also lands up there,
-        # but only as a few narrow peaks. "spread" is how evenly the rise is shared between the bins
-        # (1 = all of them, near 0 = a few): measured 0.67-0.93 for claps, 0.05-0.62 for notes.
+        # Clap / snare: noise, so much of the 1.5-6 kHz range jumps at once; a soft note lands up there only as a
+        # few narrow peaks. "spread" is how evenly the rise is shared between the bins (1 = all, near 0 = a few).
+        # Measured: claps over a sparse backing 0.67-0.93, but over a busy mix (voices, guitars, cymbals already
+        # filling the range) only 0.25-0.52, with soft notes at 0.05-0.18. So spread is just a loose gate, and what
+        # decides is the size of the jump against that range's last second (the _Onset threshold): in a busy mix
+        # claps rise 0.12-0.37 where everything else stays under 0.16.
         mc = np.log1p(30.0 * np.sqrt(pw[self.i_clap] / self.band_ref[1]))
         dc = np.maximum(0.0, mc - np.maximum(self.clap_prev[0], self.clap_prev[1]))
         self.clap_prev = [self.clap_prev[1], mc]
         spread = float(dc.sum() ** 2 / (len(dc) * float((dc ** 2).sum()) + 1e-20))
-        clap = self.on_clap.pick(float(dc.mean()) if spread >= 0.65 else 0.0, self.sens)
+        crise = float(dc.mean())
+        # ...and the range's TOTAL energy must jump too. In steady noise (applause, a long cymbal crash) single
+        # frequencies flicker up and down constantly, but the total barely moves; a clap lifts it.
+        jump = float(be[1]) / (self.clap_avg + 1e-12)
+        self.clap_avg += (float(be[1]) - self.clap_avg) * (1 / (self.hps * 0.3))
+        clap = self.on_clap.pick(crise if spread >= 0.22 and jump >= CLAP_JUMP else 0.0, self.sens)
+        # (the hit just reported peaked one hop ago: its size is the last entry in the detector's memory)
+        if clap and kick and self.on_clap.hits and self.on_clap.hits[-1][1] < 0.35: clap = 0.0   # a kick's own click up there, not a clap on top of it
         hat = self.on_hat.step(float(le[2]), self.sens)
         # Notes: each frequency on its own. A new note puts energy where there was none; a held chord only wobbles
         # where it already is. So: per-bin rise in log-magnitude over the last two hops, averaged over the mids.
