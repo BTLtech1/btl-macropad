@@ -153,7 +153,15 @@ int main() {
     CHECK(half[12] >= src[24]);                                                // last LED from the end
     scaleStrip(src, 10, dbl, 20);
     CHECK(dbl[0] == src[0] && dbl[57] == src[27] && dbl[60] == 0xAB);           // ends match, no overrun
-    for (int i = 1; i < 20; i++) CHECK(dbl[i*3] >= dbl[(i-1)*3]); }            // order kept
+    for (int i = 1; i < 20; i++) CHECK(dbl[i*3] >= dbl[(i-1)*3]);              // order kept
+    // one lit LED on 300 shrunk to 50 always shows, full brightness, moving one LED per 6
+    uint8_t big[300 * 3], small[50 * 3];
+    for (int at = 0; at < 300; at++) {
+      memset(big, 0, sizeof(big)); big[at * 3] = 255;
+      scaleStrip(big, 300, small, 50);
+      int lit = 0, where = -1; for (int i = 0; i < 50; i++) if (small[i * 3]) { lit++; where = i; }
+      if (lit != 1 || small[where * 3] != 255 || where != at / 6) { CHECK(!"dot lost when shrinking"); break; }
+    } }
 
   printf(fails ? "%d FAILED\n" : "all toy tests passed\n", fails);
   return fails != 0;

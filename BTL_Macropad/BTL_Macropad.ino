@@ -40,7 +40,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.8.0"
+#define FW_VERSION "1.8.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -635,11 +635,12 @@ void setupInputs() {
 
 void handleDials(uint32_t now) {
   for (int i = 0; i < 2; i++) {
-    int16_t c = enc[i].take() + webClicks[i];   // the real dial, plus any turns from the settings page
+    int16_t c = enc[i].take(), w = webClicks[i];   // the real dial, and turns from the settings page
     webClicks[i] = 0;
-    if (!c) continue;
-    if (conf.dial[i].rev) c = -c;
-    int steps = panel::accelSteps(c, now - lastTurnMs[i]);
+    if (!c && !w) continue;
+    if (conf.dial[i].rev) { c = -c; w = -w; }
+    // a fast spin of the real dial counts extra; the mouse wheel's own speed already says how fast
+    int steps = (c ? panel::accelSteps(c, now - lastTurnMs[i]) : 0) + w;
     lastTurnMs[i] = now; lastInputMs = now;
     if (dialPlaysToy(i)) {                   // the second player / extra toy setting
       setPaused(false, false); game.input2(steps); lastToyInput = now; toyInputs++;

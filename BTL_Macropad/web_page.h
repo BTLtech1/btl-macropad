@@ -266,7 +266,7 @@ function mSet(on){mOn=on;const b=$("#mbox");b.classList.toggle("on",on);
   $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";if(on)markMode();
   $("#mhint").textContent=on?"Click = next mode · right-click = click the 2nd dial · Esc = let go":"Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go";
   markMode();if(on)b.focus()}
-function mAdd(d,px){mPx[d]+=px;const n=Math.trunc(mPx[d]/50);if(n){mPx[d]-=n*50;mAcc[d]+=n}}   // 50 px of scrolling = one click (a mouse notch = 2)
+function mAdd(d,px){const per=curMode==13?100:50;mPx[d]+=px;const n=Math.trunc(mPx[d]/per);if(n){mPx[d]-=n*per;mAcc[d]+=n}}   // a mouse notch = 2 clicks (laser: 1, so it moves 1 LED)
 async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;let n=mAcc[d];mAcc[d]=0;
     if(C&&C.dials[d]&&C.dials[d].rev)n=-n;                // the pad flips reversed dials; undo that so up is up
     mBusy=true;try{await post("/api/turn",{d,n})}catch(e){}mBusy=false}}

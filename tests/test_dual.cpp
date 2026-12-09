@@ -137,7 +137,7 @@ int main() {
     run(t, 30);
     int lit = 0, at = -1; for (int i = 0; i < N; i++) if (px[i*3] | px[i*3+1] | px[i*3+2]) { lit++; at = i; }
     CHECK(lit == 1 && px[at*3] == 255 && px[at*3+1] == 0 && px[at*3+2] == 0);
-    CHECK(at == (int)(149.5f + 40 + 0.5f));
+    CHECK(at == (int)(149.5f + 10 + 0.5f));                  // 1 LED per click (no 4-LED jumps)
     float before = t.target; t.input2(3); CHECK(fabsf(t.target - (before + 3)) < 0.01f);
     run(t, 30); CHECK(!t.moving()); }
 

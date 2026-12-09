@@ -200,7 +200,7 @@ struct Toy {
       if (vel > p.maxSpeed) vel = p.maxSpeed;
       if (vel < -p.maxSpeed) vel = -p.maxSpeed;
     } else {
-      target += clicks * stride();
+      target += clicks * (mode == Mode::Laser ? 1.0f : stride());   // laser: 1 LED per click; spinning fast speeds it up
       if (target < 0) target = 0;
       if (target > len - 1) target = (float)(len - 1);
     }
@@ -223,7 +223,7 @@ struct Toy {
         else if (fadeSec != 0 && fadeSec < 0.4f) fadeSec = 0.4f;
         return;
       }
-      case Mode::Laser:                         // fine moves: 1 LED per click, for creeping up slowly before a dart
+      case Mode::Laser:                         // fine moves: 1 LED per click, for creeping up slowly before a pounce
         target += clicks;
         if (target < 0) target = 0;
         if (target > hi) target = hi;
@@ -776,12 +776,27 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
 }
 
 // Stretches or squeezes a frame to another strip length (nearest LED), for "same picture on every light".
+// Shrinking keeps the brightest of each group of LEDs, so a single dot (the laser, a spark) stays
+// fully lit and steps smoothly from LED to LED instead of flickering in and out.
 inline void scaleStrip(const uint8_t* src, int srcLen, uint8_t* dst, int dstLen) {
   if (srcLen <= 0 || dstLen <= 0) return;
   for (int i = 0; i < dstLen; i++) {
-    int j = (int)(((long)i * srcLen + srcLen / 2) / dstLen);
-    if (j >= srcLen) j = srcLen - 1;
-    memcpy(dst + i * 3, src + j * 3, 3);
+    if (dstLen >= srcLen) {                       // stretching: nearest LED
+      int j = (int)(((long)i * srcLen + srcLen / 2) / dstLen);
+      if (j >= srcLen) j = srcLen - 1;
+      memcpy(dst + i * 3, src + j * 3, 3);
+      continue;
+    }
+    int a = (int)((long)i * srcLen / dstLen), b = (int)((long)(i + 1) * srcLen / dstLen);
+    if (b <= a) b = a + 1;
+    if (b > srcLen) b = srcLen;
+    uint8_t r = 0, g = 0, bl = 0; int best = -1;
+    for (int j = a; j < b; j++) {                 // the brightest LED in this group, colour and all
+      const uint8_t* q = src + j * 3;
+      int lum = q[0] + q[1] + q[2];
+      if (lum > best) { best = lum; r = q[0]; g = q[1]; bl = q[2]; }
+    }
+    dst[i * 3] = r; dst[i * 3 + 1] = g; dst[i * 3 + 2] = bl;
   }
 }
 
