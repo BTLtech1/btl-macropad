@@ -308,7 +308,7 @@ class Core:
                 "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent, "bpm": round(self.bpm, 1),
                 "networks": local_addresses() if self.sender.targets is None else self.sender.targets,
                 "settings": self.settings, "autostart": autostart_get(),
-                "show": dict(self.show.state(), found=self.found, modes=lightlib.MODES) if self.show else None}
+                "show": dict(self.show.state(), found=self.found, modes=lightlib.mode_groups()) if self.show else None}
 
 
 # ---------- where the sound comes from ----------
@@ -373,6 +373,24 @@ def make_handler(core):
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
                 return self._send(200, json.dumps(core.state()))
+            if self.path == "/turn":                   # the mouse wheel on the page: {d: which dial, n: clicks}
+                try: which, n = int(body.get("d", 0)) & 1, max(-60, min(60, int(body.get("n", 0))))
+                except Exception: return self._send(400, "{}")
+                mode = core.settings["light_mode"]
+                slider = next((x for x in lightlib.DIALS.get(mode, []) if x[0] == which), None)
+                if slider:                             # this dial is a slider in this mode: the wheel moves the slider
+                    d = {k: list(v) for k, v in core.settings["light_dials"].items()}
+                    d[str(mode)][which] += n
+                    core.settings = clean_settings(dict(core.settings, light_dials=d)); core.apply_settings(); save_settings(core.settings)
+                elif core.show: core.show.turn(which, n)
+                return self._send(200, "{}")
+            if self.path == "/reverse":                # the lights' own (normal) effects: run them the other way, or back
+                want = bool(body.get("on"))
+                def go():
+                    for d in core.settings["lights"]:
+                        if d.get("use"): lightlib.Show._quiet_post(d["addr"], {"seg": {"rev": want}})
+                threading.Thread(target=go, daemon=True).start()
+                return self._send(200, "{}")
             if self.path == "/dial":                   # one slider of the light show: {mode, which, value}
                 d = {k: list(v) for k, v in core.settings["light_dials"].items()}
                 try: d[str(int(body["mode"]))][int(body["which"]) & 1] = int(body["value"])

@@ -54,7 +54,11 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="row" style="margin-top:8px;justify-content:flex-start"><input id="addr" placeholder="or type a light's address, like 192.168.1.50" style="flex:1;min-width:200px;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><button id="add">Add</button></div>
 <label for="lmode" style="margin-top:12px">What to play</label><select id="lmode" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></select>
 <div id="ldials"></div>
-<label class="chk"><input type="checkbox" id="lflip"> Flip it end for end (runs the other way along the strip: the bars fill the other way)</label>
+<div id="mbox" tabindex="0" style="margin-top:12px;border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;outline:none">
+<b id="mtitle">Play with your mouse: click here</b><div class="sub" id="mhint">Then the mouse wheel is the toy's dial, and Shift + wheel (or the A and D keys) is the second dial. Esc lets go.</div></div>
+<label class="chk"><input type="checkbox" id="lflip"> Flip the toy end for end (whatever is picked above runs the other way along the strip)</label>
+<div class="row" style="margin-top:12px;justify-content:flex-start"><span>The lights' own effects (when this isn't playing):</span><button id="revon">Run them the other way</button><button id="revoff">Back to normal</button></div>
+<div class="sub">This flips the direction of the normal WLED effects on the ticked lights. A WLED preset that has its own direction saved will set it back when you pick it.</div>
 <div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. A BTL Macropad running its own toy on the same light steps aside while this is playing (pad firmware 1.22.2 on).</div></div>
 
 <div class="card"><h2>Settings</h2>
@@ -91,6 +95,19 @@ function show(s){
   if(Date.now()-touched>1500)$("#autoupd").checked=s.settings.auto_update;
   $("#foot").textContent="Version "+s.version+" · "+s.sent+" messages sent · sending on "+(s.networks.length?s.networks.join(", "):"no network");
   last=s}
+let curMode=19,playing=false,mOn=false,mAcc=[0,0],mPx=[0,0],mBusy=false;
+function mSet(on){mOn=on;const b=$("#mbox");b.style.borderStyle=on?"solid":"dashed";b.style.borderColor=on?"var(--acc)":"var(--line)";
+  $("#mtitle").textContent=on?(playing?"Your mouse wheel is the toy's dial":"Tick \"Play on the lights\" first, then scroll"):"Play with your mouse: click here";if(on)b.focus()}
+function mAdd(d,px){mPx[d]+=px;const n=Math.trunc(mPx[d]/50);if(n){mPx[d]-=n*50;mAcc[d]+=n}}      // one mouse notch = 2 clicks
+async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;const n=mAcc[d];mAcc[d]=0;dTouched=0;mBusy=true;await post("/turn",{d,n});mBusy=false}}
+setInterval(mPump,33);
+$("#mbox").addEventListener("click",()=>mSet(true));
+document.addEventListener("click",e=>{if(mOn&&!$("#mbox").contains(e.target))mSet(false)});
+document.addEventListener("keydown",e=>{if(!mOn)return;if(e.key=="Escape"){mSet(false);return}
+  const k={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();mAcc[e.shiftKey?1:0]+=k}
+  const k2={d:1,w:1,a:-1,s:-1}[(e.key||"").toLowerCase()];if(k2&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();mAcc[1]+=k2}});
+window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;mAdd(e.shiftKey?1:0,-dy)},{passive:false});
+$("#revon").addEventListener("click",()=>post("/reverse",{on:true}));$("#revoff").addEventListener("click",()=>post("/reverse",{on:false}));
 let dkey="",dTouched=0;
 function showDials(w){const box=$("#ldials"),key=w.mode+":"+w.dials.length;
   if(key!=dkey){dkey=key;box.textContent="";
@@ -103,7 +120,8 @@ function showDials(w){const box=$("#ldials"),key=w.mode+":"+w.dials.length;
 let lkey="";
 function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent="";return}
   if(Date.now()-touched>1500)$("#lon").checked=w.on;
-  const m=$("#lmode");if(!m.options.length){for(const[k,v]of Object.entries(w.modes).sort((a,b)=>(a[0]==19?-1:b[0]==19?1:a[1].localeCompare(b[1]))))m.append(new Option(v,k))}
+  const m=$("#lmode");if(!m.options.length){for(const[g,list]of w.modes){const og=document.createElement("optgroup");og.label=g;for(const[k,v]of list)og.append(new Option(v,k));m.append(og)}}
+  curMode=w.mode;playing=w.playing;
   if(Date.now()-touched>1500){m.value=w.mode;$("#lflip").checked=w.flip}
   showDials(w);
   const use=w.lights.filter(l=>l.use);

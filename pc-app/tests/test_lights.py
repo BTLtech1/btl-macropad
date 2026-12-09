@@ -40,7 +40,7 @@ def test_engine_draws_the_music():
     assert t.music(b"junk") == 0
     # the modes that play by themselves do so with no input at all
     for mode in lights.MODES:
-        if mode in lights.MUSIC_MODES: continue
+        if mode not in lights.SELF_RUNNING: continue
         t = lights.Toy(60, mode, seed=3); lit = 0
         for _ in range(400): lit += any(t.frame(0.02))
         assert lit > 100, (mode, lit)
@@ -57,6 +57,13 @@ def test_engine_draws_the_music():
     assert lights.clean_dials({"20": [99, -99], "15": ["x"], "7": [1, 1]}) == {"19": [0, 0], "20": [8, -4], "15": [0, 0], "16": [0, 0]}
     t = lights.Toy(120, 20, seed=1); t.dial(1, -4); px = t.frame(0.02)
     assert sum(1 for i in range(120) if any(px[i * 3:i * 3 + 3])) == 2
+    # the ones you play: nothing much until the dial turns, then the light moves (Follow: one click, one step)
+    t = lights.Toy(60, 1, seed=3); a = t.frame(0.02); t.dial(0, 20)
+    for _ in range(50): b = t.frame(0.02)
+    brightest = lambda px: max(range(60), key=lambda i: sum(px[i * 3:i * 3 + 3]))
+    assert brightest(b) > brightest(a) + 10
+    groups = lights.mode_groups(); ids = [m for _, ms in groups for m, _ in ms]
+    assert sorted(ids) == sorted(lights.MODES) and len(set(ids)) == len(ids) and 3 not in ids and groups[0][1][0][0] == 19
     assert lights.Toy(99999).leds == lights.engine().btl_max_leds()
 
 
@@ -156,6 +163,23 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     core.settings = app.clean_settings(dict(core.settings, lights_flip=True)); core.apply_settings(); time.sleep(0.5)
     assert w.frames[-1][1][4:7] == b"\0\0\0" and w.frames[-1][1][-3:] != b"\0\0\0"
     show.last_sound = 0; core.settings = app.clean_settings(dict(core.settings, light_mode=15, lights_flip=False)); core.apply_settings(); time.sleep(0.3)
+    # the mouse wheel: in a mode you play it reaches the toy; in a mode with a slider for that dial it moves the slider
+    from http.server import ThreadingHTTPServer
+    import urllib.request
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(core)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    post = lambda path, body: urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=2).read()
+    orig = app.save_settings; app.save_settings = lambda s, path=None: None
+    try:
+        core.settings = app.clean_settings(dict(core.settings, light_mode=1, lights_flip=False)); core.apply_settings(); time.sleep(0.5)
+        spot = lambda: max(range(90), key=lambda i: sum(w.frames[-1][1][4 + i * 3:7 + i * 3]))
+        before = spot(); post("/turn", {"d": 0, "n": 30}); time.sleep(1.0)
+        assert spot() > before + 15, (before, spot())
+        core.settings = app.clean_settings(dict(core.settings, light_mode=15)); core.apply_settings()
+        post("/turn", {"d": 1, "n": 3}); assert core.settings["light_dials"]["15"] == [0, 3]
+        post("/turn", {"d": 1, "n": 99}); assert core.settings["light_dials"]["15"] == [0, 14]
+        post("/reverse", {"on": True}); time.sleep(0.5); assert {"seg": {"rev": True}} in w.posts
+    finally:
+        app.save_settings = orig
     core.settings = app.clean_settings(dict(core.settings, lights_on=False)); core.apply_settings()
     time.sleep(0.4); n = len(w.frames); time.sleep(0.4)
     assert len(w.frames) == n and not show.state()["playing"]
