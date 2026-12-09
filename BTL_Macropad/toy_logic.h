@@ -30,6 +30,7 @@ enum class Mode : uint8_t {
   Pong,     // a bouncy ball between two paddles: flick your dial to swing as it arrives; the harder the swing the faster it flies back. Miss and the other side scores
   Music,    // driven by the BTL Music app on a computer: bass hits, claps, hi-hats, soft notes and chord changes each get their own light
   MusicBars,// the BTL Music app again, as a row of level bars: the strip is split into sections with dark gaps, one bar per pitch range, bass to treble
+  Matrix,   // plays by itself: green code rain. Bright pale-green heads fall along the strip leaving green trails that fade and flicker; the dials set speed and how many
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -122,6 +123,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool pmBlue = false, pmFinal = false;                       // ghosts are blue; the last power dot (at the far end) started it
   float fusHold = 0;         // Fusion: seconds your ball stays yours after the last turn of the dial
   float beamMul = 1;         // Beams: speed, set by the dial
+  float matMul = 1; int matWant = 0, matBase = 2, matAdd = 0;   // Matrix: speed (toy dial); how many drops to keep falling = what suits the strip (matBase) + the second dial's clicks (matAdd)
   int beamWant = 6;          // Beams: how many to keep on the strip, set by the second dial
   float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
   float pinPlunge[2] = {0, 0}, pinPlungeT[2] = {0, 0}, pinLaunch[2] = {0, 0};   // Pinball plunger per paddle: wind-up (LEDs), seconds since it was last wound, seconds of launch left
@@ -185,6 +187,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
     if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
+    if (m == Mode::Matrix) { matMul = 1; matBase = len / 28; if (matBase < 2) matBase = 2; if (matBase > 12) matBase = 12; matAdd = 0; matWant = matBase; for (int i = 0; i < len && i < MAX_HEAT; i++) heat[i] = 0; spawnAcc[0] = 0; }
     if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::MusicBars) { musVol = 0; musAge = 99; musPunch = 1; musClock = 0; musBars = 6; for (int i = 0; i < 8; i++) musBar[i] = musPeak[i] = musHold[i] = 0; for (float& v : musBandIn) v = 0; }
@@ -205,6 +208,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     sinceInput = 0;
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
+      case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
+        float was = matMul;
+        matMul *= powf(1.15f, (float)clicks);
+        if (matMul < 0.15f) matMul = 0.15f;
+        if (matMul > 4.0f) matMul = 4.0f;
+        for (auto& q : parts) if (q.live) q.vel *= matMul / was;
+        return;
+      }
       case Mode::Beams: {                       // the dial sets how fast the beams travel, the ones already out included
         float was = beamMul;
         beamMul *= powf(1.15f, (float)clicks);
@@ -321,6 +332,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         target += clicks;
         if (target < 0) target = 0;
         if (target > hi) target = hi;
+        return;
+      case Mode::Matrix:                        // how many drops are falling at once: one click, one drop
+        matAdd += clicks;
+        if (matAdd < -11) matAdd = -11;
+        if (matAdd > 22) matAdd = 22;
+        matWant = matBase + matAdd;
+        if (matWant < 1) matWant = 1;
+        if (matWant > 24) matWant = 24;
         return;
       case Mode::Beams:                         // how many beams are on the strip at once: one click, one beam
         beamWant += clicks;
@@ -524,6 +543,40 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (spawnAcc[0] <= 0 && live < beamWant) {
       spawnAcc[0] = 0.15f + rand01() * 0.5f;       // a moment apart, so they don't all start together
       fireBeam(rand01() < 0.5f, len * (0.05f + rand01() * 0.17f) * beamMul);
+    }
+  }
+
+  // ---------- Matrix ----------
+  // Green code rain, as on the film's screens, on one line of LEDs. Each drop is a Part: a bright head that
+  // falls from the far end of the strip towards LED 0 at its own speed. heat[] is the green left behind at
+  // each LED: set to full as a head passes, then fading, with the odd LED flaring up again for a moment the
+  // way the characters on the screen change. Part fields: pos, vel (negative), phase = how long its trail lasts.
+  void stepMatrix(float dt) {
+    int n = len < MAX_HEAT ? len : MAX_HEAT;
+    float keep = powf(0.5f, dt / 0.4f);
+    for (int i = 0; i < n; i++) {
+      if (heat[i] <= 0) continue;
+      heat[i] *= keep;
+      if (heat[i] < 0.015f) heat[i] = 0;
+      else if (heat[i] < 0.6f && rand01() < dt * 0.7f) heat[i] *= 1.0f + 1.2f * rand01();   // a character changes: it flares (in proportion, so a trail still dies away)
+    }
+    int live = 0;
+    for (auto& q : parts) {
+      if (!q.live) continue;
+      float was = q.pos;
+      q.pos += q.vel * dt;
+      int a = (int)ceilf(q.pos), b = (int)floorf(was);                                   // every LED the head passed this frame
+      for (int i = a; i <= b; i++) if (i >= 0 && i < n) heat[i] = q.phase;
+      if (q.pos < -1) q.live = false; else live++;
+    }
+    spawnAcc[0] -= dt;
+    if (spawnAcc[0] <= 0 && live < matWant) {
+      spawnAcc[0] = (0.1f + rand01() * 0.9f) / (matMul > 0.5f ? matMul : 0.5f);          // irregular, like rain
+      if (Part* q = freePart()) {
+        q->live = true; q->kind = 0; q->pos = hiEnd() + 1; q->life = 1; q->decay = 0; q->hue = 0;
+        q->vel = -len * (0.18f + rand01() * 0.42f) * matMul;                             // top to bottom in about 2 to 5 seconds
+        q->phase = 0.55f + rand01() * 0.45f;                                             // some trails brighter than others
+      }
     }
   }
 
@@ -1285,6 +1338,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Toggle:     stepToggle(dt); return;
       case Mode::Pacman:     stepPacman(dt); return;
       case Mode::Beams:      stepBeams(dt); return;
+      case Mode::Matrix:     stepMatrix(dt); return;
       case Mode::Music:      stepMusic(dt); return;
       case Mode::MusicBars:  stepBars(dt); return;
       case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
@@ -1332,7 +1386,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
     switch (mode) {
-      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman:
+      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman: case Mode::Matrix:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
@@ -1609,6 +1663,29 @@ inline void renderPinball(const Toy& t, uint8_t* px) {
   }
 }
 
+inline void renderMatrix(const Toy& t, uint8_t* px) {
+  int n = t.len, m = n < Toy::MAX_HEAT ? n : Toy::MAX_HEAT;
+  memset(px, 0, (size_t)n * 3);
+  for (int i = 0; i < m; i++) {                    // the trails: pure green, with just a hint of the others when bright
+    float h = t.heat[i]; if (h <= 0) continue;
+    if (h > 1) h = 1;
+    float v = h * h;                               // fades to dark green smoothly
+    px[i * 3] = (uint8_t)(18 * v); px[i * 3 + 1] = (uint8_t)(12 + 228 * v); px[i * 3 + 2] = (uint8_t)(40 * v * h);
+  }
+  for (auto& q : t.parts) {                        // the heads: pale green-white, with a soft edge so they glide
+    if (!q.live) continue;
+    int i0 = (int)floorf(q.pos); float f = q.pos - i0;
+    for (int k = 0; k < 2; k++) {
+      int i = i0 + k; if (i < 0 || i >= n) continue;
+      float w = k ? f : 1 - f;
+      uint8_t* o = px + i * 3;
+      int r = (int)(170 * w), g = (int)(255 * w), b = (int)(190 * w);
+      if (r > o[0]) o[0] = (uint8_t)r;
+      if (g > o[1]) o[1] = (uint8_t)g;
+      if (b > o[2]) o[2] = (uint8_t)b;
+    }
+  }
+}
 inline void renderBars(const Toy& t, uint8_t* px) {
   int n = t.len;
   memset(px, 0, (size_t)n * 3);
@@ -1793,6 +1870,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Pinball:    renderPinball(t, px); return;
     case Mode::Music:      renderMusic(t, px); return;
     case Mode::MusicBars:  renderBars(t, px); return;
+    case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else

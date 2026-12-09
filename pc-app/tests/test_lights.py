@@ -54,7 +54,7 @@ def test_engine_draws_the_music():
     print("music bars on 120 LEDs: tallest bass bar", low, "tallest treble bar", high, "of 17")
     assert low >= 12 and high >= 6 and gaps == 0
     # the sliders are the pad's dials: "how many bars" at its lowest leaves two bars, i.e. two dim base LEDs when idle
-    assert lights.clean_dials({"20": [99, -99], "15": ["x"], "7": [1, 1]}) == {"19": [0, 0], "20": [8, -4], "15": [0, 0], "16": [0, 0]}
+    assert lights.clean_dials({"20": [99, -99], "15": ["x"], "7": [1, 1]}) == {"19": [0, 0], "20": [8, -4], "15": [0, 0], "16": [0, 0], "21": [0, 0]}
     t = lights.Toy(120, 20, seed=1); t.dial(1, -4); px = t.frame(0.02)
     assert sum(1 for i in range(120) if any(px[i * 3:i * 3 + 3])) == 2
     # the ones you play: nothing much until the dial turns, then the light moves (Follow: one click, one step)

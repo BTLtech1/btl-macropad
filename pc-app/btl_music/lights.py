@@ -17,12 +17,12 @@ RT_TIMEOUT_S = 2                    # the light goes back to normal this long af
 MODE_MUSIC = 19
 # the modes that play by themselves (numbers are the pad's toy::Mode)
 MUSIC_MODES = (19, 20)             # these follow the sound; the rest play by themselves
-MODES = {19: "Music (follows what's playing)", 20: "Music bars (level bars, bass to treble)", 15: "Beams", 16: "Fusion", 14: "Pac-Man", 10: "Swarm (fireflies)", 9: "Rain", 11: "Rain vs Fire",
+MODES = {19: "Music (follows what's playing)", 20: "Music bars (level bars, bass to treble)", 15: "Beams", 16: "Fusion", 21: "Matrix (green code rain)", 14: "Pac-Man", 10: "Swarm (fireflies)", 9: "Rain", 11: "Rain vs Fire",
          # the ones you play: the mouse wheel on the app's page is the pad's toy dial (see the page's "Play with your mouse")
          0: "Ball (flick it)", 1: "Follow", 2: "Paint", 4: "Fireworks (flick to launch)", 5: "Swing (pump it)", 6: "Spring (stretch and let go)",
          7: "Bounce (throw it up, slam it down)", 8: "Campfire (stoke it)", 12: "Draw & erase", 13: "Laser pointer (one red dot)",
          17: "Pinball (a paddle on each dial)", 18: "Pong (swing to hit it back)"}
-SELF_RUNNING = (15, 16, 14, 10, 9, 11)   # no input needed (the wheel still does something in most of them)
+SELF_RUNNING = (15, 16, 14, 10, 9, 11, 21)   # no input needed (the wheel still does something in most of them)
 def mode_groups():
     """For the page: [[group name, [[mode, name], ...]], ...]"""
     name = lambda ms: sorted(([m, MODES[m]] for m in ms), key=lambda x: x[1])
@@ -36,6 +36,7 @@ DIALS = {
     20: [(0, "How tall the bars reach", -10, 8, ("Short", "Tall"), None), (1, "How many bars", -4, 2, ("2", "8"), 6)],
     15: [(0, "Speed", -23, 9, ("A crawl", "Fast"), None), (1, "How many beams", -5, 14, ("1", "20"), 6)],
     16: [(1, "Speed", -11, 7, ("Slow", "Fast"), None)],
+    21: [(0, "Speed", -13, 9, ("Slow", "Fast"), None), (1, "More or fewer drops", -8, 12, ("Fewer", "More"), None)],
 }
 
 

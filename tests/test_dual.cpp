@@ -544,6 +544,33 @@ int main() {
     for (int f = 0; f < 50 * 6; f++) z.step(0.02f);
     CHECK(count(z) == 5 && z.pos < 1 && z.pos2 > 298); }
 
+  // Matrix: green rain. Heads fall from the far end to LED 0 leaving green trails; it's green and nothing else
+  { Toy t; t.begin(N); t.setSeed(4); t.setMode(Mode::Matrix); CHECK(t.matWant == 10 && t.moving());
+    int most = 0, notGreen = 0, lit = 0, headsSeen = 0; bool fell = true, reached = false; float lowest = N;
+    for (int f = 0; f < 50 * 30; f++) { t.step(0.02f); render(t, px.data(), 0.02f);
+      int l = 0; for (auto& q : t.parts) if (q.live) { l++; if (q.vel >= 0) fell = false; if (q.pos < lowest) lowest = q.pos; }
+      if (l > most) most = l;
+      for (int i = 0; i < N; i++) { int r = px[i*3], g = px[i*3+1], b = px[i*3+2]; if (r + g + b == 0) continue; lit++;
+        if (g < r || g < b) notGreen++;
+        if (r > 120 && g > 200) headsSeen++; } }
+    reached = lowest < 1;
+    printf("Matrix: up to %d drops, %d lit LED-frames, %d heads\n", most, lit, headsSeen);
+    CHECK(most >= 8 && most <= 10 && fell && reached && notGreen == 0 && lit > N * 50 * 30 / 8 && headsSeen > 1000);
+    CHECK(px[(N - 1) * 3 + 1] >= 0);
+    // a trail fades to nothing once the drops stop coming
+    t.input2(-99); CHECK(t.matWant == 1); t.matWant = 0; for (auto& q : t.parts) q.live = false;
+    for (int f = 0; f < 50 * 12; f++) t.step(0.02f);
+    render(t, px.data(), 0.02f); { int on = 0; for (int i = 0; i < N * 3; i++) on += px[i] > 0; CHECK(on == 0); }
+    // the dials: speed (drops already falling change too) and how many
+    Toy d; d.begin(N); d.setMode(Mode::Matrix); for (int f = 0; f < 100; f++) d.step(0.02f);
+    float v0 = 0; for (auto& q : d.parts) if (q.live) { v0 = q.vel; break; }
+    d.input(5); float v1 = 0; for (auto& q : d.parts) if (q.live) { v1 = q.vel; break; }
+    CHECK(v0 < 0 && v1 < v0 * 1.9f && d.matMul > 2.0f);
+    d.input(99); CHECK(fabsf(d.matMul - 4.0f) < 0.001f); d.input(-99); CHECK(fabsf(d.matMul - 0.15f) < 0.001f);
+    d.input2(99); CHECK(d.matWant == 24);
+    for (int len : {1, 2, 5, 1200}) { Toy s; s.begin(len); s.setMode(Mode::Matrix); std::vector<uint8_t> p(len * 3 + 3, 0); p[len*3] = 0xAB;
+      for (int f = 0; f < 300; f++) { s.step(0.02f); render(s, p.data(), 0.02f); } CHECK(p[len*3] == 0xAB && s.matWant >= 2); } }
+
   // Pong: swing to return, harder swing = faster ball, a resting paddle is an open goal
   { Toy t; t.begin(N); t.setSeed(3); t.setMode(Mode::Pong);
     CHECK(t.pos == 0 && t.pos2 == 299 && t.pongScore[0] == 0 && t.pongScore[1] == 0);
