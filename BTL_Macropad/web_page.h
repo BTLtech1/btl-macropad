@@ -3,7 +3,7 @@
 static const char WEB_PAGE[] = R"BTLPAGE(<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BTL Macropad</title>
+<title>BTL Macropad for WLED</title>
 <style>
 :root{--bg:#f4f4f2;--card:#fff;--ink:#1b1b1b;--mute:#666;--line:#d6d6d2;--acc:#0b6bcb;--ok:#1a7f37;--bad:#c62828;--hi:#ffe08a}
 @media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--ink:#ececec;--mute:#9a9a9a;--line:#333;--acc:#5aa9ff;--ok:#4cc26a;--bad:#ff6b6b;--hi:#6b5500}}
@@ -48,7 +48,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #updbanner[hidden]{display:none}#updbanner span{flex:1;min-width:200px}.pbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
 </style></head><body>
-<header><h1>BTL Macropad</h1><div class="sub" id="who">Loading…</div></header>
+<header><h1>BTL Macropad for WLED</h1><div class="sub" id="who">Loading…</div></header>
 <div id="updbanner" hidden><span id="updbtext"></span><button class="sm pri" onclick="updRun()">Update now</button><button class="sm" onclick="updLater()">Later</button></div>
 <main>
 <section><h2>Lights</h2>
