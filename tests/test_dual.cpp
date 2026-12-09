@@ -332,16 +332,39 @@ int main() {
     // squeeze: the paddles pack every ball into one block (here: pushed up against the far side) -> after a
     // moment it explodes to white with specks of colour, the paddles are blown back, it dissolves, then a new serve
     Toy z; z.begin(N); z.setMode(Mode::Pinball);
-    bool boom = false, charged = false;
-    for (int f = 0; f < 900 && !boom; f++) { if (f % 5 == 0) z.input(2); z.step(0.02f); charged = charged || (z.pinCharge > 0.3f && count(z) == 5); boom = count(z) == 0; }
-    CHECK(boom && charged && z.pos > 200 && z.anySpark() && z.flashGlow > 1 && z.target == 0 && z.target2 == 299);
+    bool locked = false, charged = false;
+    for (int f = 0; f < 900 && !locked; f++) { if (f % 5 == 0) z.input(2); z.step(0.02f); charged = charged || (z.pinCharge > 0.3f && z.pinLock == 0); locked = z.pinLock > 0; }
+    CHECK(locked && charged && count(z) == 5 && z.pos > 200 && z.flashGlow == 0);
+    // locked in: the dials do nothing now, and the block shakes where it is
+    float padWas = z.pos; z.input(-50); z.input2(50); z.step(0.02f); CHECK(z.pos == padWas && z.pinLock > 0 && z.moving());
+    { std::vector<uint8_t> p1(N * 3), p2(N * 3); bool shook = false;
+      render(z, p1.data(), 0.02f);
+      for (int f = 0; f < 10 && z.pinLock > 0; f++) { z.step(0.02f); render(z, p2.data(), 0.02f); shook = shook || p1 != p2; }
+      CHECK(shook);
+      int lit = 0; for (int i = 0; i < 150; i++) lit += p2[i*3] + p2[i*3+1] + p2[i*3+2] > 0; CHECK(lit == 0); }   // nothing yet outside the block
+    // then the balls go and white spreads out from the block to both ends
+    bool grew = false; int widthWas = 0; bool wider = true;
+    for (int f = 0; f < 100 && z.flashGlow == 0; f++) { z.step(0.02f);
+      if (z.pinGrow > 0) { grew = true; render(z, px.data(), 0.02f); int w = 0; for (int i = 0; i < N; i++) w += px[i*3] + px[i*3+1] + px[i*3+2] > 0;
+        wider = wider && w >= widthWas; widthWas = w; CHECK(count(z) == 0); } }
+    CHECK(grew && wider && widthWas > 60 && widthWas < N);
+    CHECK(z.flashGlow > 1 && z.anySpark() && z.target == 0 && z.target2 == 299 && z.pos == 0 && z.pos2 == 299);
     std::fill(px.begin(), px.end(), 0); render(z, px.data(), 0.02f);
     int white = 0, colour = 0;
     for (int i = 0; i < N; i++) { bool w = px[i*3] > 200 && px[i*3+1] > 200 && px[i*3+2] > 200; white += w; colour += !w && (px[i*3] > 200 || px[i*3+1] > 200 || px[i*3+2] > 200); }
-    CHECK(white > N * 0.7 && colour > N * 0.05);
+    CHECK(white > N * 0.7 && colour > N * 0.05);                 // now the whole bar
     int lit1 = 0; for (int f = 0; f < 40; f++) z.step(0.02f);
     render(z, px.data(), 0.02f); for (int i = 0; i < N; i++) lit1 += px[i*3] + px[i*3+1] + px[i*3+2] > 60;
     CHECK(lit1 > N * 0.1 && lit1 < N * 0.8);                     // partly dissolved: some LEDs out, some still lit
+    // a ball left touching a paddle buds off a new one after PIN_WALL_SEC; one that isn't touching never does
+    { Toy wl; wl.begin(N); wl.setMode(Mode::Pinball); for (auto& q : wl.parts) q.live = false;
+      float touch = wl.pos + wl.pinPad() + wl.pinR();
+      wl.fusionAdd(touch, 0, 0, 0); wl.fusionAdd(150, 0, 100, 0);
+      for (int f = 0; f < 140; f++) wl.step(0.02f); CHECK(count(wl) == 2 && wl.moving());
+      for (int f = 0; f < 20; f++) wl.step(0.02f); CHECK(count(wl) == 3);
+      for (int f = 0; f < 50 * 60; f++) wl.step(0.02f); CHECK(count(wl) <= Toy::PIN_MAX_BALLS);
+      Toy fr; fr.begin(N); fr.setMode(Mode::Pinball); for (auto& q : fr.parts) q.live = false;
+      fr.fusionAdd(100, 0, 0, 0); for (int f = 0; f < 50 * 20; f++) fr.step(0.02f); CHECK(count(fr) == 1 && !fr.moving()); }
     for (int f = 0; f < 50 * 6; f++) z.step(0.02f);
     CHECK(count(z) == 5 && z.pos < 1 && z.pos2 > 298); }
 
