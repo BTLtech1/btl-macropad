@@ -24,6 +24,7 @@ enum class Mode : uint8_t {
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
   Pacman,   // a game: the dial moves Pac-Man, eat the pellets, ghosts chase you, power pellets turn the tables
+  Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials fire more
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -141,6 +142,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
     if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
+    if (m == Mode::Beams) spawnAcc[0] = 0.3f;
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
@@ -156,6 +158,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     sinceInput = 0;
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
+      case Mode::Beams: fireBeam(false, len * (0.22f + 0.07f * ac)); return;   // from the near end; a harder turn = a faster beam
       case Mode::Pacman:                        // the dial moves Pac-Man (not while he's dying or the level is flashing)
         if (pmDead > 0 || pmWin > 0) return;
         target += clicks * stride();
@@ -244,6 +247,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target < 0) target = 0;
         if (target > hi) target = hi;
         return;
+      case Mode::Beams: fireBeam(true, len * (0.22f + 0.07f * ac)); return;    // from the far end
       case Mode::Pacman:                        // a second player drives the red ghost
         if (!two) { two = true; target2 = ghosts[0].pos; }
         target2 -= clicks * stride();
@@ -373,6 +377,37 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       else { heat[to] = 1.0f + (float)(((int)(hueDrift * 4.0f) + hueShift) & 0xFF); cellLife[to] = 255; }  // fresh ground: draw
     }
   }
+  // ---------- Beams ----------
+  // A beam is a Part: pos = its front edge, vel = LEDs per second (negative = coming from the far end),
+  // hue = its colour, phase = its length in LEDs. Colours are added where beams overlap, so they mix like
+  // light: red + green = yellow, blue + yellow = white.
+  void fireBeam(bool fromTop, float speed, int hue = -1) {
+    float top = len * 1.3f; if (speed > top) speed = top;
+    int live = 0; for (auto& q : parts) live += q.live;
+    if (live >= 20) return;
+    for (auto& q : parts) if (!q.live) {
+      q.live = true; q.pos = fromTop ? hiEnd() : 0; q.vel = fromTop ? -speed : speed;
+      q.hue = (uint8_t)(hue >= 0 ? hue : (int)(rand01() * 255));
+      q.phase = len * (0.04f + rand01() * 0.10f); if (q.phase < 4) q.phase = 4;   // short darts to long bars
+      q.kind = 0; q.life = 1; q.decay = 0;
+      return;
+    }
+  }
+  void stepBeams(float dt) {
+    float hi = hiEnd();
+    for (auto& q : parts) {
+      if (!q.live) continue;
+      q.pos += q.vel * dt;
+      if (q.vel > 0 ? q.pos - q.phase > hi : q.pos + q.phase < 0) q.live = false;   // its tail has left the strip
+    }
+    // by itself: beams from either end at random, at all sorts of speeds, so they keep running into each other
+    spawnAcc[0] -= dt;
+    if (spawnAcc[0] <= 0) {
+      spawnAcc[0] = 0.25f + rand01() * 0.6f;
+      fireBeam(rand01() < 0.5f, len * (0.12f + rand01() * 0.4f));
+    }
+  }
+
   // ---------- Pac-Man ----------
   int pmCells() const { return len < MAX_HEAT ? len : MAX_HEAT; }
   int pmPowerCell(int k) const { return (int)((len - 1) * (k ? 0.82f : 0.18f) + 0.5f); }
@@ -643,6 +678,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::RainVsFire: stepRainVsFire(dt); return;
       case Mode::Toggle:     stepToggle(dt); return;
       case Mode::Pacman:     stepPacman(dt); return;
+      case Mode::Beams:      stepBeams(dt); return;
       default: break;
     }
 
@@ -685,7 +721,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
     switch (mode) {
-      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire:
+      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
@@ -834,6 +870,29 @@ inline void renderRainVsFire(const Toy& t, uint8_t* px, float dt) {
 
 // Frame buffer: len*3 bytes, RGB.
 // Ball/Follow fade the old frame for a trail; Paint keeps everything it touched.
+inline void renderBeams(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  for (auto& q : t.parts) {
+    if (!q.live) continue;
+    float L = q.phase;
+    RGB col = hsv(q.hue, 255);
+    float front = q.pos, back = q.vel > 0 ? q.pos - L : q.pos + L;
+    float lo = front < back ? front : back, hiE = front < back ? back : front;
+    int a = (int)floorf(lo), b = (int)ceilf(hiE);
+    for (int i = a; i <= b; i++) {
+      if (i < 0 || i >= n) continue;
+      float edge = fminf(i - lo, hiE - i);          // soft ends, 3 LEDs wide
+      if (edge < 0) continue;
+      float v = edge >= 3 ? 1.0f : (edge + 0.5f) / 3.5f;
+      v *= v;
+      uint8_t* c = px + i * 3;                      // add this beam's light to what's there: overlaps mix
+      int r = c[0] + (int)(col.r * v), g = c[1] + (int)(col.g * v), b = c[2] + (int)(col.b * v);
+      c[0] = (uint8_t)(r > 255 ? 255 : r); c[1] = (uint8_t)(g > 255 ? 255 : g); c[2] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  }
+}
+
 inline void renderPacman(const Toy& t, uint8_t* px) {
   int n = t.len, cells = t.pmCells();
   memset(px, 0, (size_t)n * 3);
@@ -883,6 +942,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::RainVsFire: renderRainVsFire(t, px, dt); return;
     case Mode::Toggle:     renderToggle(t, px); return;
     case Mode::Pacman:     renderPacman(t, px); return;
+    case Mode::Beams:      renderBeams(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else
       memset(px, 0, (size_t)n * 3);
       { int i = (int)(t.pos + 0.5f); if (i >= 0 && i < n) { px[i * 3] = 255; px[i * 3 + 1] = 0; px[i * 3 + 2] = 0; } }

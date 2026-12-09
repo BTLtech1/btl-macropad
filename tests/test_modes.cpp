@@ -7,7 +7,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 15);
+  CHECK((int)Mode::Count == 16);
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -21,7 +21,8 @@ int main() {
       if (fails > 5) return 1;
     }
     CHECK(px[len * 3] == 0xAB && px[len * 3 + 1] == 0xCD && px[len * 3 + 2] == 0xEF);   // no writes past the end
-    for (auto& q : t.parts) if (q.live) CHECK(q.pos >= 0 && q.pos <= len - 1);
+    if ((Mode)m != Mode::Beams)                              // a beam's front edge runs off the end while its tail is still showing
+      for (auto& q : t.parts) if (q.live) CHECK(q.pos >= 0 && q.pos <= len - 1);
   }
   // Swing: pumping in rhythm grows the swing; it then dies down
   { Toy t; t.begin(300); t.setMode(Mode::Swing); float maxD = 0;

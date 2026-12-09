@@ -180,6 +180,30 @@ int main() {
     std::fill(px.begin(), px.end(), 0); Toy d; d.begin(N); d.setMode(Mode::Pacman); render(d, px.data(), 0.02f);
     int c = (int)(d.pos + 0.5f); CHECK(px[c*3] == 255 && px[c*3+1] == 210 && px[c*3+2] == 0); }
 
+  // Beams: a red beam from one end and a green one from the other mix to yellow where they cross
+  { Toy t; t.begin(N); t.setMode(Mode::Beams); t.spawnAcc[0] = 99;        // no automatic beams for this check
+    RGB red = hsv(0, 255), green = hsv(85, 255);
+    t.fireBeam(false, 60, 0); t.fireBeam(true, 60, 85);
+    bool sawRed = false, sawGreen = false, sawMix = false;
+    for (int f = 0; f < 500; f++) { t.step(0.02f); render(t, px.data(), 0.02f);
+      for (int i = 0; i < N; i++) { int r = px[i*3], g = px[i*3+1], bl = px[i*3+2];
+        if (r == red.r && g == red.g && bl == red.b) sawRed = true;
+        if (r == green.r && g == green.g && bl == green.b) sawGreen = true;
+        if (r >= red.r && g >= green.g && r > 200 && g > 200) sawMix = true; } }
+    CHECK(sawRed && sawGreen && sawMix);
+    int live = 0; for (auto& q : t.parts) live += q.live; CHECK(live == 0);   // both left the strip
+    // the dials fire beams from each end
+    t.input(3); t.input2(3); int up = 0, down = 0;
+    for (auto& q : t.parts) if (q.live) { if (q.vel > 0) up++; else down++; }
+    CHECK(up == 1 && down == 1);
+    // by itself it keeps sending lots of beams both ways, and never ends until stopped
+    Toy a; a.begin(N); a.setSeed(5); a.setMode(Mode::Beams); int most = 0; bool both = false;
+    for (int f = 0; f < 50 * 20; f++) { a.step(0.02f); int l = 0, u = 0; for (auto& q : a.parts) if (q.live) { l++; u += q.vel > 0; }
+      if (l > most) most = l;
+      if (u > 0 && u < l) both = true; }
+    printf("Beams: up to %d on the strip at once\n", most);
+    CHECK(most >= 4 && most <= 20 && both && a.moving()); }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }
