@@ -87,6 +87,11 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a href="https://btltech1.github.io/btl-macropad/wiring-esp32.png" target="_blank" rel="noopener">Full wiring diagram</a></div>
 </section>
 
+<section><h2>BTL Music</h2>
+<div class="sub">A small Windows app that listens to what your computer is playing and makes the lights follow it, through this pad's <b>Music</b> and <b>Music bars</b> toy modes or straight to the lights by itself. It can also play the other toy modes with your mouse wheel.</div>
+<div class="row" style="margin-top:8px"><a href="http://127.0.0.1:8777/" target="_blank" rel="noopener"><button class="sm">Open BTL Music</button></a><a href="https://btltech1.github.io/btl-macropad/#music" target="_blank" rel="noopener"><button class="sm">Download it</button></a></div>
+<div class="sub" style="margin-top:6px" id="musicin2"></div>
+<div class="sub">"Open" shows the app's page if it's running on the computer you're looking at this on. If nothing loads, it isn't running there: start BTL-Music.exe, or download it.</div></section>
 <section><h2>Play with your mouse</h2>
 <div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
 <div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b>
@@ -423,7 +428,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
-async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;{const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
+async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
   wifiLine();
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
