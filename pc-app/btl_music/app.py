@@ -176,7 +176,8 @@ class Core:
             self.sr = sr; self.an = Analyzer(sr, self.settings["sensitivity"])
 
     def feed(self, mono):
-        self.recent.append(np.asarray(mono, np.float32).copy()); self.recent_n += len(mono)
+        keep = np.asarray(mono, np.float32)[-CLIP_SECONDS * self.sr:].copy()     # (one huge block: only its last 20 s)
+        self.recent.append(keep); self.recent_n += len(keep)
         while self.recent and self.recent_n - len(self.recent[0]) >= CLIP_SECONDS * self.sr:
             self.recent_n -= len(self.recent.popleft())
         for fr in self.an.feed(mono):
