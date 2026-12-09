@@ -130,9 +130,11 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     assert len(w.frames) == n and not show.state()["playing"]
     # a light that isn't there says so, and doesn't hold anything up
     core.settings = app.clean_settings({"lights": [{"addr": "127.0.0.1:9"}, {"addr": w.addr}], "lights_on": True, "light_mode": 15}); core.apply_settings()
-    time.sleep(1.5)
-    by = {l["addr"]: l for l in show.state()["lights"]}
-    assert by["127.0.0.1:9"]["state"] == "failed" and "reach" in by["127.0.0.1:9"]["error"] or "answered" in by["127.0.0.1:9"]["error"]
+    for _ in range(80):                                                          # (Windows takes a couple of seconds to give up on a closed port)
+        time.sleep(0.1)
+        by = {l["addr"]: l for l in show.state()["lights"]}
+        if by["127.0.0.1:9"]["state"] == "failed" and by[w.addr]["state"] == "on": break
+    assert by["127.0.0.1:9"]["state"] == "failed" and "answered" in by["127.0.0.1:9"]["error"]
     assert by[w.addr]["state"] == "on" and show.state()["playing"]
     show.stop = True; sender.stop = True; w.run = False
 
