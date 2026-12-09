@@ -119,6 +119,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float pmTop = 0;                                            // the farthest he's got: the dots below it are eaten
   bool pmBlue = false, pmFinal = false;                       // ghosts are blue; the last power dot (at the far end) started it
   float beamMul = 1;         // Beams: speed, set by the dial
+  int beamWant = 6;          // Beams: how many to keep on the strip, set by the second dial
   float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
   uint32_t pinSeed = 1;      // Pinball: which LEDs sparkle in which colour as the explosion dissolves
   // Pong: pos / pos2 are the paddles (how far each has swung out from its end)
@@ -155,7 +156,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = beamMul = 1; pinCharge = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
+    anchor = center(); trailMul = gravMul = rate = beamMul = 1; beamWant = 6; pinCharge = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -182,7 +183,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Beams: {                       // the dial sets how fast the beams travel, the ones already out included
         float was = beamMul;
         beamMul *= powf(1.15f, (float)clicks);
-        if (beamMul < 0.2f) beamMul = 0.2f;
+        if (beamMul < 0.04f) beamMul = 0.04f;      // slowest: a beam takes minutes to cross
         if (beamMul > 4.0f) beamMul = 4.0f;
         for (auto& q : parts) if (q.live) q.vel *= beamMul / was;
         return;
@@ -286,10 +287,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target < 0) target = 0;
         if (target > hi) target = hi;
         return;
-      case Mode::Beams:                         // how many beams
-        rate *= powf(1.15f, (float)clicks);
-        if (rate < 0.25f) rate = 0.25f;
-        if (rate > 4.0f) rate = 4.0f;
+      case Mode::Beams:                         // how many beams are on the strip at once: one click, one beam
+        beamWant += clicks;
+        if (beamWant < 1) beamWant = 1;
+        if (beamWant > 20) beamWant = 20;
         return;
       case Mode::Fusion: fusionFire(true, len * (0.15f + 0.05f * ac)); return;
       case Mode::Pong:                          // a second player takes over the far paddle from the computer
@@ -451,10 +452,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       q.pos += q.vel * dt;
       if (q.vel > 0 ? q.pos - q.phase > hi : q.pos + q.phase < 0) q.live = false;   // its tail has left the strip
     }
-    // by itself: beams from either end at random, at all sorts of speeds, so they keep running into each other
+    // by itself: keeps beamWant beams on the strip, from either end at random and at all sorts of speeds,
+    // so they keep running into each other. Turned down, the extra ones just run off the end.
+    int live = 0; for (auto& q : parts) live += q.live;
     spawnAcc[0] -= dt;
-    if (spawnAcc[0] <= 0) {
-      spawnAcc[0] = (0.35f + rand01() * 0.8f) / rate;
+    if (spawnAcc[0] <= 0 && live < beamWant) {
+      spawnAcc[0] = 0.15f + rand01() * 0.5f;       // a moment apart, so they don't all start together
       fireBeam(rand01() < 0.5f, len * (0.05f + rand01() * 0.17f) * beamMul);
     }
   }

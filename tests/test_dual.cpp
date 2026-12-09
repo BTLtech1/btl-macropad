@@ -209,8 +209,8 @@ int main() {
     t.fireBeam(false, 60, 0); float v0 = 0; for (auto& q : t.parts) if (q.live) v0 = q.vel;
     t.input(-5); float v1 = 0; for (auto& q : t.parts) if (q.live) v1 = q.vel;
     CHECK(v0 == 60 && v1 < 31 && v1 > 29 && t.beamMul < 0.5f);
-    t.input(-99); CHECK(fabsf(t.beamMul - 0.2f) < 0.001f); t.input(99); CHECK(fabsf(t.beamMul - 4.0f) < 0.001f);
-    t.input2(-99); CHECK(fabsf(t.rate - 0.25f) < 0.001f); t.input2(99); CHECK(fabsf(t.rate - 4.0f) < 0.001f);
+    t.input(-99); CHECK(fabsf(t.beamMul - 0.04f) < 0.001f); t.input(99); CHECK(fabsf(t.beamMul - 4.0f) < 0.001f);
+    t.input2(-99); CHECK(t.beamWant == 1); t.input2(99); CHECK(t.beamWant == 20); t.input2(-8); CHECK(t.beamWant == 12);
     { Toy sl; sl.begin(N); sl.setMode(Mode::Beams); float fastest = 0;      // out of the box nothing crosses in under 4 s
       for (int f = 0; f < 50 * 20; f++) { sl.step(0.02f); for (auto& q : sl.parts) if (q.live && fabsf(q.vel) > fastest) fastest = fabsf(q.vel); }
       CHECK(fastest > 0 && fastest <= N * 0.23f); }
@@ -220,7 +220,14 @@ int main() {
       if (l > most) most = l;
       if (u > 0 && u < l) both = true; }
     printf("Beams: up to %d on the strip at once\n", most);
-    CHECK(most >= 3 && most <= 20 && both && a.moving()); }
+    CHECK(most == 6 && both && a.moving());
+    // the second dial sets how many are on the strip: up to 12 it fills to 12, down to 2 it thins out to 2
+    for (int i = 0; i < 6; i++) a.input2(1);
+    for (int f = 0; f < 50 * 10; f++) a.step(0.02f);
+    { int l = 0; for (auto& q : a.parts) l += q.live; CHECK(l == 12); }
+    a.input2(-10);
+    for (int f = 0; f < 50 * 60; f++) a.step(0.02f);
+    { int l = 0; for (auto& q : a.parts) l += q.live; CHECK(l == 2); } }
 
   // Fusion: different colours bounce and trade colour; similar colours merge; a big ball bursts
   { auto count = [](Toy& t) { int n = 0; for (auto& q : t.parts) n += q.live; return n; };
