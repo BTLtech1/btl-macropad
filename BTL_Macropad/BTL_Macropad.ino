@@ -41,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.9.0"
+#define FW_VERSION "1.10.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -301,6 +301,7 @@ void saveToyMode() { Preferences p; p.begin("btl", false); p.putUChar("mode", (u
 void factoryReset() {
   Serial.println("Factory reset");
   LittleFS.remove("/config.json");
+  LittleFS.remove("/looks.json");
   Preferences p; p.begin("btl", false); p.clear(); p.end();
   for (int i = 0; i < 6; i++) { led(true); delay(150); led(false); delay(150); }
   ESP.restart();
@@ -518,6 +519,64 @@ void runToy() {
   framesSent++; lastFrameMs = millis();
   if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy();
 }
+// ---- Notepad: looks worth remembering, kept in /looks.json (survives unplugging) ----
+// Each entry is what the main light was showing (effect, palette, speed, intensity, colours, brightness)
+// or, if the toy was playing, which toy mode. Newest last; the oldest drops off after MAX_LOOKS.
+const int MAX_LOOKS = 30;
+bool loadLooks(JsonDocument& d) {
+  File f = LittleFS.open("/looks.json", "r");
+  if (f) { DeserializationError e = deserializeJson(d, f); f.close(); if (!e && d.is<JsonArray>()) return true; }
+  d.to<JsonArray>();
+  return false;
+}
+bool saveLooks(JsonDocument& d) {
+  File f = LittleFS.open("/looks.json", "w");
+  if (!f) return false;
+  bool ok = serializeJson(d, f) > 0; f.close();
+  return ok;
+}
+bool noteLook() {
+  JsonDocument looks; loadLooks(looks);
+  JsonArray arr = looks.as<JsonArray>();
+  JsonDocument one;
+  if (toyActive) one["toy"] = (int)game.mode;
+  else {
+    if (!conf.lightCount) return false;
+    String body;
+    if (!getJson(conf.lights[0], "/json/state", body, 1500)) return false;
+    JsonDocument want; want["bri"] = true;
+    JsonObject ws = want["seg"][0].to<JsonObject>();
+    ws["fx"] = true; ws["pal"] = true; ws["sx"] = true; ws["ix"] = true; ws["col"] = true;
+    JsonDocument s;
+    if (deserializeJson(s, body, DeserializationOption::Filter(want))) return false;
+    JsonVariantConst seg = s["seg"][0];
+    if (seg.isNull()) return false;
+    one["bri"] = s["bri"] | 128;
+    one["fx"] = seg["fx"] | 0; one["pal"] = seg["pal"] | 0;
+    one["sx"] = seg["sx"] | 128; one["ix"] = seg["ix"] | 128;
+    one["col"] = seg["col"];
+  }
+  while ((int)arr.size() >= MAX_LOOKS) arr.remove(0);
+  arr.add(one);
+  return saveLooks(looks);
+}
+// Show a remembered look again on the main light (or start that toy mode)
+void setToyMode(toy::Mode m, bool blink);
+bool showLook(int i) {
+  JsonDocument looks; loadLooks(looks);
+  JsonVariantConst e = looks[i];
+  if (e.isNull()) return false;
+  if (!e["toy"].isNull()) { setToyMode((toy::Mode)(e["toy"] | 0), false); return true; }
+  stopToy(false);
+  JsonDocument out;
+  out["on"] = true; out["bri"] = e["bri"] | 128;
+  JsonObject seg = out["seg"][0].to<JsonObject>();
+  seg["fx"] = e["fx"] | 0; seg["pal"] = e["pal"] | 0; seg["sx"] = e["sx"] | 128; seg["ix"] = e["ix"] | 128;
+  seg["col"] = e["col"];
+  String body; serializeJson(out, body);
+  return postMine(body.c_str());
+}
+
 // The modes the toy dial's push steps through, in the order chosen on the settings page
 int orderCount() {
   if (conf.toyOrderCount) return conf.toyOrderCount;
@@ -552,6 +611,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
   switch (a.a) {
     case Act::None: return true;
     case Act::Pause: setPaused(!paused, true); return true;
+    case Act::Note: { bool ok = noteLook(); flash(ok ? 3 : 1); return ok; }   // 3 blinks = noted
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(nextInOrder(game.mode), true); return true;
     case Act::ToyStop: stopToy(); flash(1); return true;
@@ -987,6 +1047,29 @@ void setupWeb() {
     if (dialPlaysToy(i) && game.hasAlt()) { game.alt2 = !game.alt2; flash(game.alt2 ? 2 : 1); }   // eraser <-> trail
     else runAction(conf.dial[i].push, &cycleState[i][0]);
     sendOk(true, nullptr);
+  });
+
+  // Notepad: list the remembered looks, show one again, delete one, or note the current one
+  server.on("/api/looks", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d; loadLooks(d);
+    sendJson(d);
+  });
+  server.on("/api/looks", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    if (!d["show"].isNull()) { bool ok = showLook(d["show"] | -1); sendOk(ok, ok ? nullptr : "The light didn't answer"); return; }
+    if (!d["del"].isNull()) {
+      JsonDocument looks; loadLooks(looks);
+      int i = d["del"] | -1;
+      if (i < 0 || i >= (int)looks.as<JsonArray>().size()) { sendOk(false, "No such note"); return; }
+      looks.as<JsonArray>().remove(i);
+      { bool ok = saveLooks(looks); sendOk(ok, ok ? nullptr : "Couldn't save"); }
+      return;
+    }
+    if (d["add"] | false) { bool ok = noteLook(); sendOk(ok, ok ? nullptr : "The light didn't answer"); return; }
+    sendOk(false, "Bad request");
   });
 
   server.on("/api/status", HTTP_GET, []() {

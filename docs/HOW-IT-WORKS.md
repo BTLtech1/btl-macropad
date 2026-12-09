@@ -134,6 +134,7 @@ While the toy plays, the dial that isn't the toy dial calls `game.input2()`. Wha
 | `POST /api/turn` · `POST /api/push` | Turn or push a dial from the page ("Play with your mouse") |
 | `GET /api/pins` | Live pin levels and change counts (Wiring checker, "Your pad" diagram) |
 | `GET /api/debug` | Dial and toy diagnostics |
+| `GET /api/looks` · `POST /api/looks` | Notepad: list remembered looks; show, delete or add one (stored in `/looks.json`) |
 | `POST /api/discover` | Look for WLED lights again |
 | `GET /api/wled?p=…` | Effect, palette and preset names from the main light, for the drop-downs |
 | `POST /api/wifi` · `POST /api/reset` | Change Wi-Fi, factory reset |

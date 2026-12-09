@@ -43,6 +43,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .mbox:focus{outline:none}.mbox.on{border:2px solid var(--acc);color:var(--ink);background:var(--card)}.mbox b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
 .mrows{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:12px 0 8px}.mrow{font-size:20px;font-weight:600;padding:8px 14px;border:1px solid var(--line);border-radius:8px;color:var(--ink);transition:background .15s,border-color .15s}
 .mrow kbd{font:inherit;font-size:15px;padding:1px 8px;border:1px solid currentColor;border-radius:5px;margin-right:2px}.mrow.act{background:var(--acc);border-color:var(--acc);color:#fff}.mrow span{font-weight:400}
+.look{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.look span.t{flex:1;min-width:0;overflow-wrap:anywhere}.look b{color:var(--mute);font-weight:400;width:22px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line);vertical-align:-2px;margin-right:2px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button.cur{background:var(--acc);border-color:var(--acc);color:#fff}.chips button.skip{opacity:.6}
 .ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -73,6 +75,12 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="chips" id="mmodes" style="margin-top:10px"></div>
 <div class="row mbtns" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the 2nd dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
 <div class="sub" style="margin-top:6px">Arrow keys work too (Shift + arrows = 2nd dial). Esc or a click outside the box lets go.</div>
+</section>
+
+<section><h2>Notepad</h2>
+<div class="sub">Seen a look you like? Give a key the <b>Notepad: remember this look</b> action (its hold is a good place). Pressing it writes down what the main light is showing: effect, palette, colours, speed and brightness, or the toy mode if the toy is playing. The blue LED blinks 3 times. Notes stay through unplugging and updates; the newest is on top.</div>
+<div id="looks" style="margin-top:8px"></div>
+<div class="row" style="margin-top:8px"><button class="sm" onclick="lookAdd()">Note what's showing now</button></div>
 </section>
 
 <section><h2>Dials</h2><div class="grid" id="dials"></div></section>
@@ -122,7 +130,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div id="bar"><div class="in"><span id="msg"></span><button class="pri" onclick="save()">Save</button></div></div>
 <script>
 const $=s=>document.querySelector(s);
-const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
+const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
 const TOYS=["Ball (flick it)","Follow","Paint",null,"Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up, slam it down)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase","Laser pointer (one red dot)"];
 let C=null,M=null,FX=[],PAL=[],PRE={},FOUND=[],NAMES={},LEDS={},dirty=false;
@@ -201,7 +209,7 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   const pc=$("#padCols");pc.innerHTML="";for(let n=1;n<=8;n++)pc.append(opt(n,String(n),C.padCols||3));pc.onchange=e=>{C.padCols=+e.target.value;touch()};
   $("#dial1Right").checked=!!C.dial1Right;$("#dial1Right").onchange=e=>{C.dial1Right=e.target.checked;touch()};renderPad();
   const ps=$("#presetSave");ps.value=String(C.presetSave===undefined?1:C.presetSave);ps.onchange=e=>{C.presetSave=+e.target.value;touch()};
-  renderOrder();renderModes();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
+  loadLooks();renderOrder();renderModes();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
@@ -223,7 +231,7 @@ function renderOrder(){const box=$("#toyOrder");if(!box)return;box.innerHTML="";
 function actText(a){if(!a||!a.t||a.t=="none")return"—";const n=a.n;
   switch(a.t){case"preset":return PRE[n]||("Preset "+n);case"save":return"Save to preset "+n;case"bri":return"Brightness "+Math.round((n||0)/2.55)+"%";
     case"color":return"Color #"+(a.s||"");case"fx":return FX[n]||("Effect "+n);case"pal":return PAL[n]||("Palette "+n);case"toy":return"Toy: "+(TOYS[n]||"Ball");
-    case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";
+    case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";case"note":return"Note this look";
     case"toylight":return"Toy: next light";case"url":return"Web address";case"json":return"Custom command";case"all":return"All lights on/off"}
   const f=ACTS.find(x=>x[0]==a.t);return f?f[1]:a.t}
 let padEls={},padPrev={},padTimer=null,padSeen=false;
@@ -291,6 +299,20 @@ async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message
   b.addEventListener("pointermove",e=>{if(!mDrag)return;const dx=e.clientX-mDrag.x;mDrag.x=e.clientX;if(Math.abs(dx)>0)mDrag.moved=true;mAdd(toyDial(),dx*4)});
   b.addEventListener("pointerup",e=>{if(!mDrag)return;const tap=!mDrag.moved&&!mDrag.first&&Date.now()-mDrag.t<300;mDrag=null;if(tap)webPush(toyDial())});
 })();
+// Notepad: looks the pad was told to remember
+const hex=c=>"#"+[0,1,2].map(i=>((c&&c[i])||0).toString(16).padStart(2,"0")).join("");
+async function loadLooks(){const box=$("#looks");try{const L=await api("/api/looks");box.innerHTML="";
+  if(!L.length){box.append(el("div",{class:"sub"},"Nothing noted yet."));return}
+  for(let i=L.length-1;i>=0;i--){const e=L[i];const t=el("span",{class:"t"});
+    if(e.toy!==undefined)t.textContent="Light toy: "+shortMode(e.toy);
+    else{(e.col||[]).slice(0,3).forEach(c=>{if(c&&(c[0]||c[1]||c[2]))t.append(el("i",{class:"sw",style:"background:"+hex(c),title:hex(c)}))});
+      t.append(" "+(FX[e.fx]||("Effect "+e.fx))+" · "+(PAL[e.pal]||("Palette "+e.pal))+" · speed "+e.sx+" · intensity "+e.ix+" · brightness "+Math.round(e.bri/2.55)+"%")}
+    box.append(el("div",{class:"look"},el("b",{},String(i+1)),t,
+      el("button",{class:"sm",on:{click:async()=>{try{const r=await post("/api/looks",{show:i});msg(r.ok?"Showing it":r.err,r.ok?"ok":"err")}catch(x){msg(x.message,"err")}}}},"Show it"),
+      el("button",{class:"sm bad",title:"Delete this note",on:{click:async()=>{if(!confirm("Delete this note?"))return;try{await post("/api/looks",{del:i});loadLooks()}catch(x){msg(x.message,"err")}}}},"✕")))}
+  }catch(e){box.textContent="Couldn't load the notes"}}
+async function lookAdd(){try{const r=await post("/api/looks",{add:true});if(r.ok){msg("Noted","ok");loadLooks()}else msg(r.err,"err")}catch(e){msg(e.message,"err")}}
+setInterval(()=>{if(!document.hidden)loadLooks()},15000);
 async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;
   if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
 async function saveWifi(){const s=$("#wssid").value.trim();if(!s){msg("Enter a Wi-Fi name","err");return}
