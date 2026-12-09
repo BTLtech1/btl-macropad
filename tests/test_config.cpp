@@ -14,7 +14,7 @@ int main() {
   CHECK(d.keyCount == 9 && d.key[0].pin == 23 && d.key[5].pin == 17 && d.key[8].pin == 13);
   CHECK(d.dial[0].role == Role::Brightness && d.dial[1].role == Role::Toy);
   CHECK(d.dial[0].push.a == Act::AllToggle && d.dial[1].push.a == Act::ToyNext && d.dial[1].hold.a == Act::ToyStop);
-  CHECK(d.key[2].press.a == Act::Preset && d.key[2].press.n == 3 && d.key[2].hold.a == Act::SavePreset);
+  CHECK(d.key[2].press.a == Act::Preset && d.key[2].press.n == 3 && d.key[2].hold.a == Act::None);   // key holds start empty
   char err[96];
   CHECK(validate(d, board("esp32"), err, sizeof err));
   Config c3; defaults(c3, "c3");

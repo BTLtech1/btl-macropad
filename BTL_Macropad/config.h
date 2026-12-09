@@ -317,7 +317,7 @@ inline void defaults(Config& c, const char* boardId) {
     c.key[i].pin = c3 ? c3Keys[i] : esp32Keys[i];
     snprintf(c.key[i].name, sizeof(c.key[i].name), "Key %d", i + 1);
     c.key[i].press = makeAction(Act::Preset, i + 1);
-    c.key[i].hold  = makeAction(Act::SavePreset, i + 1);
+    c.key[i].hold  = Action();                 // no hold action out of the box (add "Save current look to preset" yourself if wanted)
   }
 }
 

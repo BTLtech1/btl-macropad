@@ -16,7 +16,7 @@
   Default layout (ESP32 DevKit), matching the BTL wiring diagram:
     Dial 1  brightness       push = all WLED lights on/off, hold = pause/resume all motion
     Dial 2  light toy        push = next toy mode, hold = stop toy
-    Keys 1-9                 press = preset 1-9; with Dial 1 pushed in, hold = save current look to that preset
+    Keys 1-9                 press = preset 1-9; no hold action (set one on the settings page)
 */
 
 #include <WiFi.h>
@@ -41,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.13.4"
+#define FW_VERSION "1.13.5"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
