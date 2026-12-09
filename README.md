@@ -56,6 +56,7 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Pac-Man | A game: the dial moves Pac-Man. Eat every pellet, dodge the ghosts, grab a power pellet to turn them blue and eat them. Each level adds a ghost. The second dial lets a second player drive the red ghost |
 | Beams | Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends and mix where they overlap, like coloured lights. The dials fire extra beams from each end |
 | Fusion | Plays by itself: balls bounce off each other like pinballs and trade a little colour with every bump. Two balls close enough in colour merge into a bigger one; a ball that grows too big bursts into small ones in fresh colours. The dials fire new balls |
+| Pinball | Each dial is a paddle at one end. Knock the balls about; a really hard hit makes a ball fly through the others, mixing colours. Squeeze the paddles together and the balls explode in white light and coloured shards |
 
 **Both dials play.** While the toy plays, the other dial (brightness) becomes a second controller: a second player from the far end in Follow; an eraser head in Draw & erase (click it to switch to trail length); how long the paint lasts in Paint; a second swarm; a second firework launcher at the far end; dousing the campfire; where the Spring is tied; tail length in Ball and Swing; gravity in Bounce; how much rain or fire. When the toy stops it controls brightness again, and while playing you can double-click it to switch (setting: "While the toy plays, the other dial plays too").
 

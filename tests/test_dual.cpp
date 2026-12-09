@@ -240,6 +240,43 @@ int main() {
     CHECK(!gap);
     int lit = 0; for (int i = 0; i < N; i++) lit += px[i*3] != 0; CHECK(lit == 1 && px[to*3] == 255); }
 
+  // Pinball: paddles on both dials, hard hits make a ball hot, squeezing explodes
+  { auto count = [](Toy& t) { int n = 0; for (auto& q : t.parts) n += q.live; return n; };
+    Toy t; t.begin(N); t.setMode(Mode::Pinball);
+    CHECK(count(t) == 5 && t.pos == 0 && t.pos2 == 299);
+    // left alone, the balls roll to a stop and the toy can end
+    for (int f = 0; f < 50 * 40; f++) t.step(0.02f);
+    CHECK(count(t) == 5 && !t.moving());
+    for (auto& q : t.parts) if (q.live) CHECK(q.pos > t.pos && q.pos < t.pos2);
+    // a gentle push moves a ball without making it hot; the paddles follow the dials
+    t.input(3); for (int f = 0; f < 60; f++) t.step(0.02f);
+    CHECK(fabsf(t.pos - 12) < 0.2f);
+    bool hot = false; for (auto& q : t.parts) if (q.live && q.life > 0) hot = true;
+    CHECK(!hot);
+    // a hard shove makes a ball hot
+    Toy h; h.begin(N); h.setMode(Mode::Pinball); for (auto& q : h.parts) q.live = false;
+    h.fusionAdd(25, 0, 0, 0);                                    // a ball resting near the paddle
+    h.input(24); bool gotHot = false;
+    for (int f = 0; f < 50 && !gotHot; f++) { h.step(0.02f); for (auto& q : h.parts) if (q.live && q.life > 0) gotHot = true; }
+    CHECK(gotHot);
+    // a hot ball flies straight through a resting one; a normal ball knocks it on instead
+    for (int hotCase = 0; hotCase < 2; hotCase++) {
+      Toy c; c.begin(N); c.setMode(Mode::Pinball); for (auto& q : c.parts) q.live = false;
+      Toy::Part* mover = c.fusionAdd(100, 150, 0, hotCase ? 2.5f : 0); Toy::Part* rest = c.fusionAdd(130, 0, 120, 0);
+      for (int f = 0; f < 25; f++) c.step(0.02f);
+      if (hotCase) CHECK(mover->pos > rest->pos + 5 && rest->vel == 0 && fabsf(rest->pos - 130) < 0.01f);
+      else CHECK(mover->pos < rest->pos && rest->vel > 50 && mover->vel == 0);
+    }
+    // squeeze: both paddles to the middle -> explosion (no balls, sparks, white flash), paddles blown back, then a new serve
+    Toy z; z.begin(N); z.setMode(Mode::Pinball);
+    bool boom = false;
+    for (int f = 0; f < 400 && !boom; f++) { if (f % 5 == 0) { z.input(2); z.input2(2); } z.step(0.02f); boom = count(z) == 0; }
+    CHECK(boom && z.anySpark() && z.flashGlow > 1 && z.target == 0 && z.target2 == 299);
+    std::fill(px.begin(), px.end(), 0); render(z, px.data(), 0.02f);
+    int white = 0; for (int i = 0; i < N; i++) white += px[i*3] > 200 && px[i*3+1] > 200 && px[i*3+2] > 200; CHECK(white > N * 0.8);
+    for (int f = 0; f < 50 * 6; f++) z.step(0.02f);
+    CHECK(count(z) == 5 && z.pos < 1 && z.pos2 > 298); }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }

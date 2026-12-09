@@ -26,6 +26,7 @@ enum class Mode : uint8_t {
   Pacman,   // a game: the dial moves Pac-Man, eat the pellets, ghosts chase you, power pellets turn the tables
   Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials fire more
   Fusion,   // plays by itself: balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts
+  Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -144,6 +145,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
     if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
+    if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 6; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
@@ -162,6 +164,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     switch (mode) {
       case Mode::Beams: fireBeam(false, len * (0.22f + 0.07f * ac)); return;   // from the near end; a harder turn = a faster beam
       case Mode::Fusion: fusionFire(false, len * (0.15f + 0.05f * ac)); return;  // a new ball from the near end
+      case Mode::Pinball:                       // the near paddle
+        target += clicks * stride();
+        if (target > target2 - 2) target = target2 - 2;
+        if (target < 0) target = 0;
+        return;
       case Mode::Pacman:                        // the dial moves Pac-Man (not while he's dying or the level is flashing)
         if (pmDead > 0 || pmWin > 0) return;
         target += clicks * stride();
@@ -253,6 +260,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       case Mode::Beams: fireBeam(true, len * (0.22f + 0.07f * ac)); return;    // from the far end
       case Mode::Fusion: fusionFire(true, len * (0.15f + 0.05f * ac)); return;
+      case Mode::Pinball:                       // the far paddle: turning "up" pushes it in toward the middle
+        target2 -= clicks * stride();
+        if (target2 < target + 2) target2 = target + 2;
+        if (target2 > hi) target2 = hi;
+        return;
       case Mode::Pacman:                        // a second player drives the red ghost
         if (!two) { two = true; target2 = ghosts[0].pos; }
         target2 -= clicks * stride();
@@ -498,6 +510,74 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       Part* q = fusionAdd(at + out * 2, v0 * 0.3f + out * len * 0.35f, base + k * 256.0f / n, 1);
       if (q) { q->kind = 25; q->decay = 2; }           // they fly through each other for half a second
     }
+  }
+
+  // ---------- Pinball ----------
+  // pos / pos2 are the two paddles (near and far end). A ball is a Part: phase = its colour,
+  // life = seconds it stays "hot" (hit hard: passes through other balls, mixing colours), decay = bump flash.
+  // Squeeze the paddles until the balls have no room left and everything explodes.
+  float pinR() const { float r = len * 0.012f; return r < 1.5f ? 1.5f : r; }      // ball radius
+  float pinPad() const { float w = len * 0.008f; return w < 1 ? 1 : w; }          // paddle half-width
+  float pinHot() const { return len * 1.2f; }                                     // leaving a paddle this fast = hot
+  void pinballServe() {
+    int n0 = len < 40 ? 3 : 5;
+    float lo = pos + pinPad() + pinR(), room = (pos2 - pinPad() - pinR()) - lo;
+    for (int i = 0; i < n0; i++) {
+      Part* q = fusionAdd(lo + room * (i + 0.5f) / n0, (rand01() - 0.5f) * len * 0.15f, i * 256.0f / n0 + rand01() * 25, 0);
+      (void)q;
+    }
+  }
+  void stepPinball(float dt) {
+    float hi = hiEnd(), r = pinR(), pw = pinPad();
+    flashGlow *= powf(0.08f, dt);
+    // paddles follow the dials
+    float k = dt * 10.0f; if (k > 1) k = 1;
+    float oldA = pos, oldB = pos2;
+    pos += (target - pos) * k; pos2 += (target2 - pos2) * k;
+    float vA = (pos - oldA) / dt, vB = (pos2 - oldB) / dt;
+    float left = pos + pw + r, right = pos2 - pw - r;       // where a ball's centre can be
+    int count = 0;
+    for (auto& q : parts) {
+      if (!q.live) continue;
+      count++;
+      if (q.life > 0) q.life -= dt;
+      q.decay *= powf(0.03f, dt);
+      q.vel *= powf(0.80f, dt);                              // rolls to a stop if you leave it alone
+      if (fabsf(q.vel) < 0.6f) q.vel = 0;
+      float top = len * 1.5f; if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
+      q.pos += q.vel * dt;
+      // a paddle is a moving wall: the ball leaves with the paddle's push added
+      if (q.pos < left)  { q.pos = left;  if (q.vel < vA) { q.vel = vA + (vA - q.vel) * 0.9f; q.decay = 1; if (q.vel > pinHot()) q.life = 2.5f; } }
+      if (q.pos > right) { q.pos = right; if (q.vel > vB) { q.vel = vB + (vB - q.vel) * 0.9f; q.decay = 1; if (-q.vel > pinHot()) q.life = 2.5f; } }
+    }
+    // balls bounce off each other, unless one of them is hot
+    for (int i = 0; i < MAX_PARTS; i++) {
+      Part& a = parts[i];
+      if (!a.live) continue;
+      for (int j = i + 1; j < MAX_PARTS; j++) {
+        Part& b = parts[j];
+        if (!b.live || a.life > 0 || b.life > 0) continue;
+        float gap = b.pos - a.pos;
+        if (fabsf(gap) >= 2 * r) continue;
+        float s = gap >= 0 ? 1.0f : -1.0f;
+        if ((a.vel - b.vel) * s > 0) { float t = a.vel; a.vel = b.vel; b.vel = t; a.decay = b.decay = 0.7f; }   // equal balls swap speeds
+        float over = (2 * r - fabsf(gap)) * 0.5f * s;
+        a.pos -= over; b.pos += over;
+      }
+    }
+    // squeezed: no room left between the paddles for all the balls
+    if (count > 0 && right - left < (count - 1) * 2 * r * 0.9f) {
+      for (auto& q : parts) {
+        if (!q.live) continue;
+        for (int k2 = 0; k2 < 6; k2++)
+          addSpark(q.pos, (rand01() - 0.5f) * len * 1.6f, 0.5f + rand01() * 0.5f, (uint8_t)(q.phase + (rand01() - 0.5f) * 40));
+        q.live = false;
+      }
+      flashGlow = 2.0f;
+      target = 0; target2 = hi;                              // blown back to the ends
+      spawnAcc[0] = 1.6f;                                    // new balls after the flash
+    }
+    if (count == 0) { spawnAcc[0] -= dt; if (spawnAcc[0] <= 0 && pos < len * 0.1f && pos2 > hi - len * 0.1f) pinballServe(); }
   }
 
   // ---------- Pac-Man ----------
@@ -771,6 +851,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Toggle:     stepToggle(dt); return;
       case Mode::Pacman:     stepPacman(dt); return;
       case Mode::Beams:      stepBeams(dt); return;
+      case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
     }
@@ -820,6 +901,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
       case Mode::Bounce:   return pos > 0.5f || vel != 0;
       case Mode::Campfire: return fuel > 0.02f || anySpark();
+      case Mode::Pinball: {
+        if (flashGlow > 0.05f || anySpark() || fabsf(target - pos) > 0.05f || fabsf(target2 - pos2) > 0.05f) return true;
+        int c = 0; for (auto& q : parts) if (q.live) { c++; if (q.vel != 0) return true; }
+        return c == 0;                                       // waiting for the next serve
+      }
       case Mode::Pacman:   return sinceInput < 12.0f || pmDead > 0 || pmWin > 0;   // the ghosts play on a while after you stop
       default: break;
     }
@@ -1008,6 +1094,37 @@ inline void renderFusion(const Toy& t, uint8_t* px) {
   }
 }
 
+inline void drawSparks(const Toy& t, uint8_t* px);
+inline void renderPinball(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  float g = t.flashGlow > 1 ? 1 : t.flashGlow;       // the explosion: the whole strip goes white, then fades
+  uint8_t w = (uint8_t)(255 * g * g);
+  for (int i = 0; i < n; i++) { px[i * 3] = w; px[i * 3 + 1] = w; px[i * 3 + 2] = w; }
+  float r = t.pinR();
+  for (auto& q : t.parts) {
+    if (!q.live) continue;
+    RGB col = hsv((uint8_t)q.phase, 255);
+    float hot = q.life > 0 ? 1.0f : 0.0f, white = q.decay > 1 ? 1 : q.decay;
+    float rr = r * (1.0f + 0.6f * hot);               // a hot ball is bigger, so the colour mixing shows as it passes through
+    int a = (int)floorf(q.pos - rr), b = (int)ceilf(q.pos + rr);
+    for (int i = a; i <= b; i++) {
+      if (i < 0 || i >= n) continue;
+      float e = 1.0f - fabsf(i - q.pos) / (rr + 0.5f);
+      if (e <= 0) continue;
+      float v = e > 0.5f ? 1.0f : e * 2; v *= v;
+      uint8_t* c = px + i * 3;
+      int R = c[0] + (int)((col.r + (255 - col.r) * white) * v), G = c[1] + (int)((col.g + (255 - col.g) * white) * v), B = c[2] + (int)((col.b + (255 - col.b) * white) * v);
+      c[0] = (uint8_t)(R > 255 ? 255 : R); c[1] = (uint8_t)(G > 255 ? 255 : G); c[2] = (uint8_t)(B > 255 ? 255 : B);
+    }
+  }
+  drawSparks(t, px);
+  for (int pdl = 0; pdl < 2; pdl++) {                 // the paddles: white bars
+    float at = pdl ? t.pos2 : t.pos; int pw = (int)(t.pinPad() + 0.5f);
+    for (int i = (int)(at + 0.5f) - pw; i <= (int)(at + 0.5f) + pw; i++)
+      if (i >= 0 && i < n) { px[i * 3] = 200; px[i * 3 + 1] = 200; px[i * 3 + 2] = 200; }
+  }
+}
+
 inline void renderPacman(const Toy& t, uint8_t* px) {
   int n = t.len, cells = t.pmCells();
   memset(px, 0, (size_t)n * 3);
@@ -1058,6 +1175,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Toggle:     renderToggle(t, px); return;
     case Mode::Pacman:     renderPacman(t, px); return;
     case Mode::Beams:      renderBeams(t, px); return;
+    case Mode::Pinball:    renderPinball(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else
       memset(px, 0, (size_t)n * 3);
