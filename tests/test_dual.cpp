@@ -204,6 +204,32 @@ int main() {
     printf("Beams: up to %d on the strip at once\n", most);
     CHECK(most >= 4 && most <= 20 && both && a.moving()); }
 
+  // Fusion: different colours bounce and trade colour; similar colours merge; a big ball bursts
+  { auto count = [](Toy& t) { int n = 0; for (auto& q : t.parts) n += q.live; return n; };
+    Toy t; t.begin(N); t.setMode(Mode::Fusion); for (auto& q : t.parts) q.live = false;
+    t.spawnAcc[0] = 999;                                         // no automatic new balls for these checks
+    Toy::Part* a = t.fusionAdd(100, 60, 0, 1); Toy::Part* b = t.fusionAdd(140, -60, 120, 1);    // red meets blue-green head-on
+    for (int f = 0; f < 30; f++) t.step(0.02f);
+    CHECK(count(t) == 2 && a->vel < 0 && b->vel > 0);          // bounced
+    CHECK(fabsf(a->phase - 36.0f) < 1 && fabsf(b->phase - 84.0f) < 1);   // each took 30% of the difference
+    for (auto& q : t.parts) q.live = false;
+    a = t.fusionAdd(100, 60, 10, 1); b = t.fusionAdd(140, -40, 30, 2);   // close in colour: merge
+    for (int f = 0; f < 30; f++) t.step(0.02f);
+    CHECK(count(t) == 1 && fabsf(a->life - 3) < 0.01f && fabsf(a->phase - 23.3f) < 1);
+    for (auto& q : t.parts) q.live = false;
+    a = t.fusionAdd(100, 60, 10, 3); b = t.fusionAdd(140, -40, 20, 2);   // merge to size 5: bursts into 5 small ones
+    for (int f = 0; f < 15; f++) t.step(0.02f);
+    int small = 0; for (auto& q : t.parts) if (q.live) small += q.life == 1;
+    CHECK(count(t) == 5 && small == 5);
+    // by itself, over 3 minutes: always some balls, never too many, all on the strip, and things do merge and burst
+    Toy z; z.begin(N); z.setSeed(9); z.setMode(Mode::Fusion); int lo = 99, hi2 = 0; bool grew = false, burst = false; int prev = count(z);
+    for (int f = 0; f < 50 * 180; f++) { z.step(0.02f); int c = count(z); if (c < lo) lo = c; if (c > hi2) hi2 = c;
+      if (c >= prev + 3) burst = true;
+      prev = c;
+      for (auto& q : z.parts) if (q.live) { if (q.life >= 2) grew = true; if (!(q.pos >= 0 && q.pos <= N - 1) || !std::isfinite(q.vel)) { CHECK(!"ball off the strip"); f = 1e9; break; } } }
+    printf("Fusion: between %d and %d balls over 3 minutes, merged %d, burst %d\n", lo, hi2, grew, burst);
+    CHECK(lo >= 1 && hi2 <= Toy::FUSION_MAX + 5 && grew && burst && z.moving()); }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }

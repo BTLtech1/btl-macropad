@@ -7,7 +7,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 16);
+  CHECK((int)Mode::Count == 17);
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);

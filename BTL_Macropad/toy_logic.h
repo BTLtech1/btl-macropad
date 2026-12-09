@@ -25,6 +25,7 @@ enum class Mode : uint8_t {
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
   Pacman,   // a game: the dial moves Pac-Man, eat the pellets, ghosts chase you, power pellets turn the tables
   Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials fire more
+  Fusion,   // plays by itself: balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -143,6 +144,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
     if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
+    if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 6; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
@@ -159,6 +161,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Beams: fireBeam(false, len * (0.22f + 0.07f * ac)); return;   // from the near end; a harder turn = a faster beam
+      case Mode::Fusion: fusionFire(false, len * (0.15f + 0.05f * ac)); return;  // a new ball from the near end
       case Mode::Pacman:                        // the dial moves Pac-Man (not while he's dying or the level is flashing)
         if (pmDead > 0 || pmWin > 0) return;
         target += clicks * stride();
@@ -248,6 +251,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target > hi) target = hi;
         return;
       case Mode::Beams: fireBeam(true, len * (0.22f + 0.07f * ac)); return;    // from the far end
+      case Mode::Fusion: fusionFire(true, len * (0.15f + 0.05f * ac)); return;
       case Mode::Pacman:                        // a second player drives the red ghost
         if (!two) { two = true; target2 = ghosts[0].pos; }
         target2 -= clicks * stride();
@@ -405,6 +409,93 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (spawnAcc[0] <= 0) {
       spawnAcc[0] = 0.25f + rand01() * 0.6f;
       fireBeam(rand01() < 0.5f, len * (0.12f + rand01() * 0.4f));
+    }
+  }
+
+  // ---------- Fusion ----------
+  // A ball is a Part: life = its size (1 = small), phase = its colour (0-256 round the colour wheel),
+  // decay = how brightly it's flashing from a bump, kind = frames left during which it passes through others.
+  // The rule: when two balls meet they bounce like pinballs and each takes on some of the other's colour.
+  // Once two balls are close enough in colour when they meet, they merge into one bigger ball instead.
+  // A ball that reaches size 5 is unstable and bursts back into small balls of fresh colours.
+  static const int FUSION_MAX = 12;
+  float fusionRadius(float size) const { float b = len * 0.012f; if (b < 1.5f) b = 1.5f; return b * sqrtf(size); }
+  int fusionCount() const { int n = 0; for (auto& q : parts) n += q.live; return n; }
+  Part* fusionAdd(float at, float v, float hue, float size) {
+    for (auto& q : parts) if (!q.live) {
+      q.live = true; q.pos = at; q.vel = v; q.life = size; q.decay = 0; q.kind = 0;
+      q.phase = fmodf(hue + 512.0f, 256.0f); q.hue = 0;
+      return &q;
+    }
+    return nullptr;
+  }
+  void fusionFire(bool fromTop, float speed) {
+    if (fusionCount() >= FUSION_MAX) {                 // full: give the nearest ball to that end a shove instead
+      Part* best = nullptr;
+      for (auto& q : parts) if (q.live && (!best || (fromTop ? q.pos > best->pos : q.pos < best->pos))) best = &q;
+      if (best) { best->vel += fromTop ? -speed : speed; best->decay = 1; }
+      return;
+    }
+    fusionAdd(fromTop ? hiEnd() - 1 : 1, fromTop ? -speed : speed, rand01() * 256, 1);
+  }
+  void stepFusion(float dt) {
+    float hi = hiEnd(), vmin = len * 0.07f, vmax = len * 0.5f;
+    for (auto& q : parts) {
+      if (!q.live) continue;
+      if (q.kind) q.kind--;
+      q.decay *= powf(0.03f, dt);
+      float sp = fabsf(q.vel);                         // keep everything moving, but not crazily fast
+      if (sp < vmin) q.vel = (q.vel < 0 ? -1 : 1) * (sp + (vmin - sp) * dt * 2 + 0.01f);
+      if (sp > vmax) q.vel *= vmax / sp;
+      q.pos += q.vel * dt;
+      float r = fusionRadius(q.life);
+      if (q.pos < r && q.vel < 0) { q.pos = r; q.vel = -q.vel; }           // off the ends
+      if (q.pos > hi - r && q.vel > 0) { q.pos = hi - r; q.vel = -q.vel; }
+      if (q.pos < 0) q.pos = 0;
+      if (q.pos > hi) q.pos = hi;
+    }
+    for (int i = 0; i < MAX_PARTS; i++) {
+      Part& a = parts[i];
+      if (!a.live || a.kind) continue;
+      for (int j = i + 1; j < MAX_PARTS; j++) {
+        Part& b = parts[j];
+        if (!b.live || b.kind || !a.live) continue;
+        float gap = b.pos - a.pos, reach = fusionRadius(a.life) + fusionRadius(b.life);
+        if (fabsf(gap) >= reach) continue;
+        float closing = (a.vel - b.vel) * (gap >= 0 ? 1 : -1);             // > 0 when they're moving toward each other
+        if (closing <= 0) continue;
+        float d = fmodf(b.phase - a.phase + 384.0f, 256.0f) - 128.0f;      // colour difference, -128..128 round the wheel
+        float m = a.life + b.life;
+        if (fabsf(d) < 34.0f) {                                             // close in colour: merge
+          a.pos = (a.pos * a.life + b.pos * b.life) / m;
+          a.vel = (a.vel * a.life + b.vel * b.life) / m;
+          a.phase = fmodf(a.phase + d * b.life / m + 256.0f, 256.0f);
+          a.life = m; a.decay = 1.5f; b.live = false;
+          if (a.life >= 5.0f) fusionBurst(a);
+        } else {                                                            // different: bounce, and trade some colour
+          float va = ((a.life - b.life) * a.vel + 2 * b.life * b.vel) / m;
+          float vb = ((b.life - a.life) * b.vel + 2 * a.life * a.vel) / m;
+          a.vel = va; b.vel = vb;
+          a.phase = fmodf(a.phase + d * 0.3f + 256.0f, 256.0f);
+          b.phase = fmodf(b.phase - d * 0.3f + 256.0f, 256.0f);
+          a.decay = b.decay = 1;
+          float over = (reach - fabsf(gap)) * 0.5f * (gap >= 0 ? 1 : -1);  // nudge apart so they don't stick
+          a.pos -= over; b.pos += over;
+        }
+      }
+    }
+    // never let it run dry
+    spawnAcc[0] -= dt;
+    if (fusionCount() < (len < 40 ? 2 : 4) && spawnAcc[0] <= 0) { spawnAcc[0] = 1.5f; fusionFire(rand01() < 0.5f, len * (0.15f + rand01() * 0.2f)); }
+  }
+  void fusionBurst(Part& big) {                        // too big: back into small balls, colours spread round the wheel
+    int n = (int)(big.life + 0.5f);
+    float at = big.pos, v0 = big.vel, base = rand01() * 256;
+    big.live = false;
+    for (int k = 0; k < n; k++) {
+      float out = (k - (n - 1) * 0.5f) / (n * 0.5f);   // -1..1 across the fragments
+      Part* q = fusionAdd(at + out * 2, v0 * 0.3f + out * len * 0.35f, base + k * 256.0f / n, 1);
+      if (q) { q->kind = 25; q->decay = 2; }           // they fly through each other for half a second
     }
   }
 
@@ -679,6 +770,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Toggle:     stepToggle(dt); return;
       case Mode::Pacman:     stepPacman(dt); return;
       case Mode::Beams:      stepBeams(dt); return;
+      case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
     }
 
@@ -721,7 +813,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
     switch (mode) {
-      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams:
+      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
@@ -893,6 +985,28 @@ inline void renderBeams(const Toy& t, uint8_t* px) {
   }
 }
 
+inline void renderFusion(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  for (auto& q : t.parts) {
+    if (!q.live) continue;
+    float r = t.fusionRadius(q.life);
+    RGB col = hsv((uint8_t)q.phase, 255);
+    float white = q.decay > 1 ? 1 : q.decay;        // a bump flashes it toward white
+    int a = (int)floorf(q.pos - r), b = (int)ceilf(q.pos + r);
+    for (int i = a; i <= b; i++) {
+      if (i < 0 || i >= n) continue;
+      float e = 1.0f - fabsf(i - q.pos) / (r + 0.5f);
+      if (e <= 0) continue;
+      float v = e > 0.5f ? 1.0f : e * 2;            // solid middle, soft edge
+      v *= v;
+      uint8_t* c = px + i * 3;
+      int rr = c[0] + (int)((col.r + (255 - col.r) * white) * v), gg = c[1] + (int)((col.g + (255 - col.g) * white) * v), bb = c[2] + (int)((col.b + (255 - col.b) * white) * v);
+      c[0] = (uint8_t)(rr > 255 ? 255 : rr); c[1] = (uint8_t)(gg > 255 ? 255 : gg); c[2] = (uint8_t)(bb > 255 ? 255 : bb);
+    }
+  }
+}
+
 inline void renderPacman(const Toy& t, uint8_t* px) {
   int n = t.len, cells = t.pmCells();
   memset(px, 0, (size_t)n * 3);
@@ -943,6 +1057,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Toggle:     renderToggle(t, px); return;
     case Mode::Pacman:     renderPacman(t, px); return;
     case Mode::Beams:      renderBeams(t, px); return;
+    case Mode::Fusion:     renderFusion(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else
       memset(px, 0, (size_t)n * 3);
       { int i = (int)(t.pos + 0.5f); if (i >= 0 && i < n) { px[i * 3] = 255; px[i * 3 + 1] = 0; px[i * 3 + 2] = 0; } }
