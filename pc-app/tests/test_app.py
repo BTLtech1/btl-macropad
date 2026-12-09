@@ -58,6 +58,17 @@ def test_demo_track_reaches_the_network_and_the_page():
         assert core.settings["delay_ms"] == 250
     finally:
         app.save_settings = orig
+    # "save the last 20 seconds": a WAV of what it heard, readable back, no longer than 20 s
+    import tempfile, wave
+    import numpy as np
+    d = tempfile.mkdtemp(); path = core.save_clip(d)
+    with wave.open(path) as w:
+        assert w.getnchannels() == 1 and w.getframerate() == core.sr and w.getsampwidth() == 2
+        n = w.getnframes(); x = np.frombuffer(w.readframes(n), "<i2")
+    assert 4 * core.sr <= n <= 5.5 * core.sr and np.abs(x).max() > 3000           # the 5 s of demo track, with sound in it
+    core.feed(np.zeros(core.sr * 30, np.float32))
+    assert core.recent_n <= (app.CLIP_SECONDS + 1) * core.sr                       # it only ever keeps about 20 s
+    assert app.Core(sender, dict(app.DEFAULTS)).save_clip(d) is None               # nothing heard yet: nothing saved
     core.quit = True; sender.stop = True; srv.shutdown(); rx.close()
 
 

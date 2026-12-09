@@ -5,7 +5,7 @@ Threads:  main = audio capture (Windows wants the sound devices used from the th
           sender = sends the queued packets when they fall due (the Bluetooth delay lives here)
           web = the control page on http://127.0.0.1:8777
 """
-import json, os, socket, sys, threading, time, webbrowser
+import json, os, socket, sys, threading, time, wave, webbrowser
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
@@ -16,6 +16,7 @@ from .link import Packer, PORT, EVENTS
 from .page import PAGE
 
 UI_PORT = 8777
+CLIP_SECONDS = 20
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "BTL Music"
 
@@ -162,6 +163,8 @@ class Core:
         self.levels = {"volume": 0.0, "bass": 0.0, "mid": 0.0, "high": 0.0, "swell": 0.0, "hue": 0}
         self.silent = True
         self.quit = False
+        self.recent = deque()                      # the last CLIP_SECONDS of sound, for "save a clip for tuning"
+        self.recent_n = 0
         self.apply_settings()
 
     def apply_settings(self):
@@ -173,6 +176,9 @@ class Core:
             self.sr = sr; self.an = Analyzer(sr, self.settings["sensitivity"])
 
     def feed(self, mono):
+        self.recent.append(np.asarray(mono, np.float32).copy()); self.recent_n += len(mono)
+        while self.recent and self.recent_n - len(self.recent[0]) >= CLIP_SECONDS * self.sr:
+            self.recent_n -= len(self.recent.popleft())
         for fr in self.an.feed(mono):
             self.packer.add(fr)
             for k in EVENTS:
@@ -183,6 +189,19 @@ class Core:
             if self.hops % 2 == 0:                 # every other hop: about 47 packets a second
                 p = self.packer.pack()
                 if p: self.sender.push(p)
+
+    def save_clip(self, folder=None):
+        """Writes the last 20 seconds it heard to a WAV file (for tuning the detector on real music). Returns the path."""
+        if not self.recent: return None
+        x = np.concatenate(list(self.recent))
+        if folder is None:
+            home = os.path.expanduser("~")
+            folder = next((p for p in (os.path.join(home, "Desktop"), os.path.join(home, "Documents")) if os.path.isdir(p)), home)
+        path = os.path.join(folder, time.strftime("BTL-Music-clip-%Y%m%d-%H%M%S.wav"))
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(self.sr)
+            w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+        return path
 
     def state(self):
         return {"version": __version__, "status": self.status, "error": self.error or self.sender.error, "device": self.device,
@@ -253,6 +272,10 @@ def make_handler(core):
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
                 return self._send(200, json.dumps(core.state()))
+            if self.path == "/clip":
+                try: path = core.save_clip()
+                except Exception as e: return self._send(200, json.dumps({"error": f"{type(e).__name__}: {e}"}))
+                return self._send(200, json.dumps({"path": path} if path else {"error": "Nothing heard yet."}))
             if self.path == "/quit":
                 self._send(200, "{}"); core.quit = True
                 threading.Timer(0.3, lambda: os._exit(0)).start(); return

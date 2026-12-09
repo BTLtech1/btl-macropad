@@ -39,7 +39,8 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 </div>
 <div class="bars"><span>Volume</span><div class="bar"><b id="b_volume"></b></div><span>Bass</span><div class="bar"><b id="b_bass"></b></div>
 <span>Middle</span><div class="bar"><b id="b_mid"></b></div><span>Treble</span><div class="bar"><b id="b_high"></b></div></div>
-<div class="sub" style="margin-top:10px">Each lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div></div>
+<div class="sub" style="margin-top:10px">Each lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
+<div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">Getting it wrong? Press this right after, and send the file it saves so the app can be tuned on your music.</span></div></div>
 
 <div class="card"><h2>Settings</h2>
 <label for="sens">How much it picks up</label><input type="range" id="sens" min="0.3" max="3" step="0.05">
@@ -72,5 +73,6 @@ setInterval(tick,100);tick();
 let pend=null;function send(){touched=Date.now();$("#delayv").textContent=(+$("#delay").value)+" ms";clearTimeout(pend);pend=setTimeout(()=>post("/set",{sensitivity:+$("#sens").value,delay_ms:+$("#delay").value}),150)}
 $("#sens").addEventListener("input",send);$("#delay").addEventListener("input",send);
 $("#auto").addEventListener("change",e=>{touched=Date.now();post("/set",{autostart:e.target.checked})});
+$("#clip").addEventListener("click",async()=>{const r=await post("/clip");$("#clipmsg").textContent=!r?"Couldn't save.":r.error?r.error:"Saved: "+r.path});
 $("#quit").addEventListener("click",async()=>{await post("/quit");$("#status").textContent="BTL Music has quit. You can close this tab.";$("#status").className="bad"});
 </script></body></html>"""
