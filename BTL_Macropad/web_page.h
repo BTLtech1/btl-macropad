@@ -85,7 +85,9 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="row" style="margin-top:8px"><button class="sm" onclick="lookAdd()">Note what's showing now</button></div>
 </section>
 
-<section><h2>Dials</h2><div class="grid" id="dials"></div></section>
+<section><h2>Dials</h2><div class="grid" id="dials"></div>
+<div class="row" style="margin-top:10px"><button class="sm" onclick="dialSwap()">Swap the two dials</button></div>
+<div class="sub" style="margin-top:6px">Dials the wrong way round (wired from the back)? This swaps which knob is Dial 1 and which is Dial 2, without rewiring: each dial's job and push actions move to the other knob. Then <b>Save</b>.</div></section>
 
 <section><h2>Keys</h2><div class="sub">Press and hold actions for each key. If a key has no hold action, holding it does the press action.</div>
 <label>"Save to preset" by holding a key</label><select id="presetSave"><option value="1">Only while Dial 1 is pushed in (safe)</option><option value="0">Never from the pad</option><option value="2">Always (holding a key alone saves)</option></select>
@@ -258,6 +260,11 @@ function renderPad(){const box=$("#pad");if(!box||!C)return;box.innerHTML="";pad
 function padFlip(mirror){const n=C.padCols||3,rows=[];for(let i=0;i<C.keys.length;i+=n)rows.push(C.keys.slice(i,i+n).map(k=>k.pin));
   if(mirror)rows.forEach(r=>r.reverse());else rows.reverse();
   rows.flat().forEach((p,i)=>C.keys[i].pin=p);renderKeys();touch();msg("Keys renumbered. Press a key to check, then Save.","")}
+// Swap which physical knob is Dial 1 / Dial 2: trade their pins (and each knob's turn direction, which belongs to its wiring)
+function dialSwap(){const a=C.dials[0],b=C.dials[1];if(!a||!b)return;
+  for(const k of["a","b","sw","rev"]){const t=a[k];a[k]=b[k];b[k]=t}
+  C.dial1Right=!C.dial1Right;$("#dial1Right").checked=C.dial1Right;
+  renderDials();touch();msg("Dials swapped. Turn one to check, then Save.","")}
 function pinShort(n){n=+n;if(n<0)return"—";if(M&&M.board=="esp32"){if(n==16)return"RX2";if(n==17)return"TX2";return"D"+n}return"G"+n}
 async function pollPad(){if(document.hidden||!padSeen)return;try{const r=await api("/api/pins");for(const p of r.pins){const els=padEls[p.g]||[];
   const hit=padPrev[p.g]!==undefined&&p.c!=padPrev[p.g];padPrev[p.g]=p.c;
