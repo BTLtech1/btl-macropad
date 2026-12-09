@@ -53,10 +53,10 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Rain vs Fire | Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends |
 | Draw & erase | Turn to draw a rainbow trail; go back over it and it erases from the tip |
 | Laser pointer | One red LED, no trail: flick to make it dart, creep it with the second dial (cats chase it) |
-| Pac-Man | A game: the dial moves Pac-Man. Eat every pellet, dodge the ghosts, grab a power pellet to turn them blue and eat them. Each level adds a ghost. The second dial lets a second player drive the red ghost |
-| Beams | Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends and mix where they overlap, like coloured lights. The dials fire extra beams from each end |
+| Pac-Man | A game modelled on the WLED effect, but you drive: dial Pac-Man up the strip eating dots with the ghosts in a row behind him. Too slow and they catch you. A power dot turns them blue and they run back; chase them down. Each level adds a ghost. The second dial hurries the ghosts |
+| Beams | Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends and mix where they overlap, like coloured lights. The toy dial sets their speed, the second dial how many |
 | Fusion | Plays by itself: balls bounce off each other like pinballs and trade a little colour with every bump. Two balls close enough in colour merge into a bigger one; a ball that grows too big bursts into small ones in fresh colours. The dials fire new balls |
-| Pinball | Each dial is a paddle at one end. Knock the balls about; a really hard hit makes a ball fly through the others, mixing colours. Squeeze the paddles together and the balls explode in white light and coloured shards |
+| Pinball | Each dial is a paddle (white, red edges) at one end. Knock the balls about; a really hard hit makes a ball fly through the others, mixing colours. Pack all the balls into one block and it explodes into white light and specks of colour that dissolve |
 
 **Both dials play.** While the toy plays, the other dial (brightness) becomes a second controller: a second player from the far end in Follow; an eraser head in Draw & erase (click it to switch to trail length); how long the paint lasts in Paint; a second swarm; a second firework launcher at the far end; dousing the campfire; where the Spring is tied; tail length in Ball and Swing; gravity in Bounce; how much rain or fire. When the toy stops it controls brightness again, and while playing you can double-click it to switch (setting: "While the toy plays, the other dial plays too").
 

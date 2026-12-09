@@ -23,7 +23,7 @@ enum class Mode : uint8_t {
   RainVsFire,// blue rain from one end, red fire from the other; the dial moves where they clash
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
-  Pacman,   // a game: the dial moves Pac-Man, eat the pellets, ghosts chase you, power pellets turn the tables
+  Pacman,   // a game: dial Pac-Man up the strip ahead of the row of ghosts; a power dot turns them blue and he chases them back
   Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials fire more
   Fusion,   // plays by itself: balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
@@ -108,12 +108,19 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float fadeSec = 0;         // Paint, Draw & erase: how long the trail lasts (0 = forever)
   float fadeAcc = 0;
   uint8_t cellLife[MAX_HEAT] = {};   // Draw & erase: how much of each lit LED's time is left
-  // Pac-Man: heat[] holds the pellets (1 = pellet, 2 = power pellet)
-  static const int MAX_GHOSTS = 4;
-  Ghost ghosts[MAX_GHOSTS] = {};
+  // Pac-Man: he runs up the strip from LED 0 eating dots, the ghosts follow in a row behind him.
+  // A power dot turns them blue and sends them running back to LED 0 with him chasing.
+  static const int MAX_GHOSTS = 4, MAX_PMDOTS = 4;
+  Ghost ghosts[MAX_GHOSTS] = {};                              // state: 0 chasing, 1 blue (running away), 2 off the strip
   int pmLevel = 1;
   float pmDead = 0, pmWin = 0, pmClock = 0, pmDeadAt = 0;   // death / level-cleared animations (seconds left)
-  float pmPower[2] = {0, 0};                                  // seconds until each power pellet grows back
+  int pmDot[MAX_PMDOTS] = {-1, -1, -1, -1};                   // LED of each power dot still on the strip (-1 = eaten / unused)
+  float pmTop = 0;                                            // the farthest he's got: the dots below it are eaten
+  bool pmBlue = false, pmFinal = false;                       // ghosts are blue; the last power dot (at the far end) started it
+  float beamMul = 1;         // Beams: speed, set by the dial
+  float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
+  uint32_t pinSeed = 1;      // Pinball: which LEDs sparkle in which colour as the explosion dissolves
+  float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle; }   // modes where a click switches the second dial's job
   float center() const { return (len - 1) * 0.5f; }
@@ -139,7 +146,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = 1; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
+    anchor = center(); trailMul = gravMul = rate = beamMul = 1; pinCharge = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -162,7 +169,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     sinceInput = 0;
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
-      case Mode::Beams: fireBeam(false, len * (0.22f + 0.07f * ac)); return;   // from the near end; a harder turn = a faster beam
+      case Mode::Beams: {                       // the dial sets how fast the beams travel, the ones already out included
+        float was = beamMul;
+        beamMul *= powf(1.15f, (float)clicks);
+        if (beamMul < 0.2f) beamMul = 0.2f;
+        if (beamMul > 4.0f) beamMul = 4.0f;
+        for (auto& q : parts) if (q.live) q.vel *= beamMul / was;
+        return;
+      }
       case Mode::Fusion: fusionFire(false, len * (0.15f + 0.05f * ac)); return;  // a new ball from the near end
       case Mode::Pinball:                       // the near paddle
         target += clicks * stride();
@@ -258,18 +272,19 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target < 0) target = 0;
         if (target > hi) target = hi;
         return;
-      case Mode::Beams: fireBeam(true, len * (0.22f + 0.07f * ac)); return;    // from the far end
+      case Mode::Beams:                         // how many beams
+        rate *= powf(1.15f, (float)clicks);
+        if (rate < 0.25f) rate = 0.25f;
+        if (rate > 4.0f) rate = 4.0f;
+        return;
       case Mode::Fusion: fusionFire(true, len * (0.15f + 0.05f * ac)); return;
       case Mode::Pinball:                       // the far paddle: turning "up" pushes it in toward the middle
         target2 -= clicks * stride();
         if (target2 < target + 2) target2 = target + 2;
         if (target2 > hi) target2 = hi;
         return;
-      case Mode::Pacman:                        // a second player drives the red ghost
-        if (!two) { two = true; target2 = ghosts[0].pos; }
-        target2 -= clicks * stride();
-        if (target2 < 0) target2 = 0;
-        if (target2 > hi) target2 = hi;
+      case Mode::Pacman:                        // a second player hurries the ghosts along
+        if (clicks > 0 && !pmBlue) pmPush += clicks * stride() * 0.5f;
         return;
       case Mode::Follow: case Mode::Swarm: case Mode::Toggle: {   // Draw & erase: an eraser head
         if (!two) {                              // the second player appears at the far end
@@ -420,8 +435,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     // by itself: beams from either end at random, at all sorts of speeds, so they keep running into each other
     spawnAcc[0] -= dt;
     if (spawnAcc[0] <= 0) {
-      spawnAcc[0] = 0.25f + rand01() * 0.6f;
-      fireBeam(rand01() < 0.5f, len * (0.12f + rand01() * 0.4f));
+      spawnAcc[0] = (0.35f + rand01() * 0.8f) / rate;
+      fireBeam(rand01() < 0.5f, len * (0.05f + rand01() * 0.17f) * beamMul);
     }
   }
 
@@ -529,7 +544,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   }
   void stepPinball(float dt) {
     float hi = hiEnd(), r = pinR(), pw = pinPad();
-    flashGlow *= powf(0.08f, dt);
+    flashGlow *= powf(0.12f, dt);
     // paddles follow the dials
     float k = dt * 10.0f; if (k > 1) k = 1;
     float oldA = pos, oldB = pos2;
@@ -547,8 +562,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       float top = len * 1.5f; if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
       q.pos += q.vel * dt;
       // a paddle is a moving wall: the ball leaves with the paddle's push added
-      if (q.pos < left)  { q.pos = left;  if (q.vel < vA) { q.vel = vA + (vA - q.vel) * 0.9f; q.decay = 1; if (q.vel > pinHot()) q.life = 2.5f; } }
-      if (q.pos > right) { q.pos = right; if (q.vel > vB) { q.vel = vB + (vB - q.vel) * 0.9f; q.decay = 1; if (-q.vel > pinHot()) q.life = 2.5f; } }
+      if (q.pos < left)  { q.pos = left;  if (q.vel < vA) { q.vel = vA + (vA - q.vel) * 0.9f; if (q.vel > pinHot()) q.life = 2.5f; } }
+      if (q.pos > right) { q.pos = right; if (q.vel > vB) { q.vel = vB + (vB - q.vel) * 0.9f; if (-q.vel > pinHot()) q.life = 2.5f; } }
     }
     // balls bounce off each other, unless one of them is hot
     for (int i = 0; i < MAX_PARTS; i++) {
@@ -560,67 +575,66 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         float gap = b.pos - a.pos;
         if (fabsf(gap) >= 2 * r) continue;
         float s = gap >= 0 ? 1.0f : -1.0f;
-        if ((a.vel - b.vel) * s > 0) { float t = a.vel; a.vel = b.vel; b.vel = t; a.decay = b.decay = 0.7f; }   // equal balls swap speeds
+        if ((a.vel - b.vel) * s > 0) { float t = a.vel; a.vel = b.vel; b.vel = t; }   // equal balls swap speeds
         float over = (2 * r - fabsf(gap)) * 0.5f * s;
         a.pos -= over; b.pos += over;
       }
     }
-    // squeezed: no room left between the paddles for all the balls
-    if (count > 0 && right - left < (count - 1) * 2 * r * 0.9f) {
+    // Squeezed solid: the paddles have pushed every ball into one block, anywhere on the strip. Hold it
+    // there a moment (the block glows whiter) and it explodes. That's the only white in this mode.
+    bool packed = count > 0 && right - left < (count - 1) * 2 * r * 0.9f;
+    if (packed) pinCharge += dt / 0.45f; else pinCharge -= dt * 3;
+    if (pinCharge < 0) pinCharge = 0;
+    if (pinCharge >= 1) {
       for (auto& q : parts) {
         if (!q.live) continue;
         for (int k2 = 0; k2 < 6; k2++)
           addSpark(q.pos, (rand01() - 0.5f) * len * 1.6f, 0.5f + rand01() * 0.5f, (uint8_t)(q.phase + (rand01() - 0.5f) * 40));
         q.live = false;
       }
+      pinCharge = 0;
+      pinSeed = (uint32_t)(rand01() * 65535.0f) * 2654435761u + 1;
       flashGlow = 2.0f;
       target = 0; target2 = hi;                              // blown back to the ends
-      spawnAcc[0] = 1.6f;                                    // new balls after the flash
+      spawnAcc[0] = 2.2f;                                    // new balls once it has dissolved
     }
     if (count == 0) { spawnAcc[0] -= dt; if (spawnAcc[0] <= 0 && pos < len * 0.1f && pos2 > hi - len * 0.1f) pinballServe(); }
   }
 
   // ---------- Pac-Man ----------
-  int pmCells() const { return len < MAX_HEAT ? len : MAX_HEAT; }
-  int pmPowerCell(int k) const { return (int)((len - 1) * (k ? 0.82f : 0.18f) + 0.5f); }
   float pmGhostSpeed() const {                    // LEDs per second; a little faster every level
-    float v = len * 0.085f * (1.0f + 0.12f * (pmLevel - 1));
-    float top = len * 0.22f;
-    return v > top ? top : v;
+    float v = len * 0.045f * (1.0f + 0.15f * (pmLevel - 1));
+    return v > 2.5f ? v : 2.5f;
   }
-  void pmPlaceGhosts() {                          // ghosts wait outside and come in from the ends, one after another
-    int count = pmLevel < MAX_GHOSTS ? pmLevel : MAX_GHOSTS;
-    if (len < 12) count = 0;                      // no room for a game on a tiny strip
+  int pmGhostCount() const { int c = 1 + pmLevel; return c < MAX_GHOSTS ? c : MAX_GHOSTS; }
+  void pmLineUp() {                               // the ghosts queue up below LED 0, two LEDs apart, and march in
+    float lead = len * 0.10f; if (lead < 4) lead = 4;
+    int count = pmGhostCount();
     for (int i = 0; i < MAX_GHOSTS; i++) {
       Ghost& g = ghosts[i];
-      g.used = i < count; g.top = (i % 2) == 0;   // red and cyan from the far end, pink and orange from the near end
-      g.pos = g.top ? (float)(len - 1) : 0; g.state = 2; g.timer = 2.0f + i * 3.0f;
+      g.used = i < count; g.top = false; g.state = 0; g.timer = 0; g.pos = -lead - 2.0f * i;
     }
-    if (two) target2 = ghosts[0].pos;
+    pmBlue = pmFinal = false; pmPush = 0;
   }
-  void pmNewLevel() {                             // fresh pellets, Pac-Man in the middle
-    int n = pmCells();
-    memset(heat, 0, sizeof(heat));
-    int gap = len / 40; if (gap < 3) gap = 3;
-    for (int i = gap / 2; i < n; i += gap) heat[i] = 1;
-    if (len >= 12) for (int k = 0; k < 2; k++) { int c = pmPowerCell(k); if (c >= 0 && c < n) heat[c] = 2; }
-    pmPower[0] = pmPower[1] = 0;
-    place(center());
-    int c = (int)(pos + 0.5f); if (c >= 0 && c < n && heat[c] == 1) heat[c] = 0;
-    pmPlaceGhosts();
+  void pmNewLevel() {                             // every dot back, Pac-Man at LED 0
+    for (int& d : pmDot) d = -1;
+    if (len >= 2) pmDot[0] = len - 1;             // one power dot is always the very last LED
+    int inner = len / 80; if (inner > MAX_PMDOTS - 1) inner = MAX_PMDOTS - 1;
+    for (int i = 0; i < inner; i++) pmDot[i + 1] = (int)((len - 1) * (float)(i + 1) / (inner + 1));
+    pmTop = 0;
+    place(0);
+    pmLineUp();
   }
   void stepPacman(float dt) {
     pmClock += dt;
-    int n = pmCells();
-    float hi = hiEnd();
-    if (pmWin > 0) {                              // level cleared: flash, then the next level
+    if (pmWin > 0) {                              // every ghost chased off after the last power dot: flash, next level
       pmWin -= dt;
       if (pmWin <= 0) { pmWin = 0; pmLevel++; pmNewLevel(); }
       return;
     }
-    if (pmDead > 0) {                             // caught: Pac-Man shrinks away, then starts again in the middle
+    if (pmDead > 0) {                             // caught: he fades away, then the level starts over
       pmDead -= dt;
-      if (pmDead <= 0) { pmDead = 0; place(center()); pmPlaceGhosts(); }
+      if (pmDead <= 0) { pmDead = 0; pmNewLevel(); }
       return;
     }
     flashGlow *= powf(0.02f, dt);
@@ -630,57 +644,38 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     pos += (target - pos) * k;
     if (fabsf(target - pos) < 0.02f) pos = target;
     vel = (pos - old) / dt;
-    // eat everything he passed over
+    if (pos > pmTop) pmTop = pos;
+    // a power dot he reached: the ghosts turn blue and run
     int a = (int)(old + 0.5f), b = (int)(pos + 0.5f);
     if (a > b) { int t = a; a = b; b = t; }
-    for (int i = a; i <= b; i++) {
-      if (i < 0 || i >= n || heat[i] == 0) continue;
-      if (heat[i] == 2) {                         // power pellet: every ghost on the strip turns blue and runs
-        for (auto& g : ghosts) if (g.used && g.state != 2) { g.state = 1; g.timer = 6.0f; }
-        for (int q = 0; q < 2; q++) if (pmPowerCell(q) == i) pmPower[q] = 9.0f;
-      }
-      heat[i] = 0;
+    for (int q = 0; q < MAX_PMDOTS; q++) {
+      if (pmDot[q] < a || pmDot[q] > b) continue;
+      if (q == 0) pmFinal = true;
+      pmDot[q] = -1; pmBlue = true; pmPush = 0;
+      for (auto& g : ghosts) if (g.used && g.state == 0) g.state = 1;
     }
-    // power pellets grow back, so there's always a way out
-    for (int q = 0; q < 2; q++) if (pmPower[q] > 0) {
-      pmPower[q] -= dt;
-      int c = pmPowerCell(q);
-      if (pmPower[q] <= 0 && c >= 0 && c < n) { pmPower[q] = 0; heat[c] = 2; }
-    }
-    // ghosts
+    // ghosts: all at one speed, so they keep their row
     float speed = pmGhostSpeed();
-    for (int gi = 0; gi < MAX_GHOSTS; gi++) {
-      Ghost& g = ghosts[gi];
-      if (!g.used) continue;
-      if (g.state == 2) {                         // out: comes back in from its end when the timer runs down
-        g.timer -= dt;
-        float door = g.top ? hi : 0;              // it won't come in right on top of Pac-Man: it waits until he's moved off
-        if (g.timer <= 0 && fabsf(pos - door) > len * 0.2f) { g.state = 0; g.pos = door; if (gi == 0 && two) target2 = g.pos; }
-        continue;
+    float lunge = 0;
+    if (pmPush > 0) { lunge = speed * 2.0f * dt; if (lunge > pmPush) lunge = pmPush; pmPush -= lunge; }
+    bool blueLeft = false;
+    for (auto& g : ghosts) {
+      if (!g.used || g.state == 2) continue;
+      float gWas = g.pos;
+      if (g.state == 1) {                         // blue: back toward LED 0 and off the end
+        g.pos -= speed * 1.25f * dt;
+        if (pos <= g.pos + 1.0f || old <= gWas + 1.0f) { g.state = 2; flashGlow = 1; continue; }   // he caught it
+        if (g.pos < -1.0f) { g.state = 2; continue; }                                               // it got away
+        blueLeft = true;
+      } else {                                    // chasing: up the strip after him
+        g.pos += speed * dt + lunge;
+        if (g.pos >= pos - 1.0f && g.pos >= 0) { pmDead = 1.4f; pmDeadAt = pos; target = pos; vel = 0; return; }
       }
-      float before = g.pos - old;                 // which side of Pac-Man it was on
-      if (g.state == 1) {                         // frightened: half speed, away from Pac-Man
-        g.timer -= dt;
-        g.pos += (g.pos >= pos ? 1 : -1) * speed * 0.5f * dt;
-        if (g.timer <= 0) g.state = 0;
-      } else if (gi == 0 && two) {                // the second player's ghost
-        float kk = dt * 10.0f; if (kk > 1) kk = 1;
-        g.pos += (target2 - g.pos) * kk;
-      } else {
-        g.pos += (pos >= g.pos ? 1 : -1) * speed * (1.0f - 0.07f * gi) * dt;   // each a touch slower, so they spread out
-      }
-      if (g.pos < 0) g.pos = 0;
-      if (g.pos > hi) g.pos = hi;
-      float after = g.pos - pos;
-      bool touch = fabsf(after) < 1.0f || (before < 0) != (after < 0);        // met, or passed through each other
-      if (!touch) continue;
-      if (g.state == 1) { g.state = 2; g.timer = 4.0f; flashGlow = 1; }      // eaten: back in after 4 s
-      else { pmDead = 1.4f; pmDeadAt = pos; target = pos; vel = 0; return; }
     }
-    // all pellets eaten?
-    bool any = false;
-    for (int i = 0; i < n && !any; i++) any = heat[i] == 1;
-    if (!any && len >= 4) pmWin = 1.6f;
+    if (pmBlue && !blueLeft) {                    // the strip is clear
+      if (pmFinal) { pmBlue = false; pmWin = 1.6f; }
+      else pmLineUp();                            // they come back in from LED 0 in their colours
+    }
   }
 
   void stepToggle(float dt) {
@@ -1097,14 +1092,25 @@ inline void renderFusion(const Toy& t, uint8_t* px) {
 inline void drawSparks(const Toy& t, uint8_t* px);
 inline void renderPinball(const Toy& t, uint8_t* px) {
   int n = t.len;
-  float g = t.flashGlow > 1 ? 1 : t.flashGlow;       // the explosion: the whole strip goes white, then fades
-  uint8_t w = (uint8_t)(255 * g * g);
-  for (int i = 0; i < n; i++) { px[i * 3] = w; px[i * 3 + 1] = w; px[i * 3 + 2] = w; }
+  // The explosion: the whole strip white with specks of colour, then it dissolves LED by LED
+  float g = t.flashGlow;
+  for (int i = 0; i < n; i++) {
+    uint8_t* c = px + i * 3;
+    c[0] = c[1] = c[2] = 0;
+    if (g < 0.02f) continue;
+    uint32_t h = ((uint32_t)i + 1) * 2654435761u ^ t.pinSeed; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    float lvl = (g * 1.25f - (h & 255) / 255.0f) * 3.0f;      // each LED goes out at its own moment
+    if (lvl <= 0) continue;
+    if (lvl > 1) lvl = 1;
+    RGB col = (h >> 8) % 6 == 0 ? hsv((uint8_t)(h >> 16), 255) : RGB{255, 255, 255};   // one in six is a colour
+    c[0] = (uint8_t)(col.r * lvl); c[1] = (uint8_t)(col.g * lvl); c[2] = (uint8_t)(col.b * lvl);
+  }
   float r = t.pinR();
+  float white = t.pinCharge > 1 ? 1 : t.pinCharge;   // squeezed solid: the block heats up to white just before it blows
   for (auto& q : t.parts) {
     if (!q.live) continue;
     RGB col = hsv((uint8_t)q.phase, 255);
-    float hot = q.life > 0 ? 1.0f : 0.0f, white = q.decay > 1 ? 1 : q.decay;
+    float hot = q.life > 0 ? 1.0f : 0.0f;
     float rr = r * (1.0f + 0.6f * hot);               // a hot ball is bigger, so the colour mixing shows as it passes through
     int a = (int)floorf(q.pos - rr), b = (int)ceilf(q.pos + rr);
     for (int i = a; i <= b; i++) {
@@ -1118,15 +1124,18 @@ inline void renderPinball(const Toy& t, uint8_t* px) {
     }
   }
   drawSparks(t, px);
-  for (int pdl = 0; pdl < 2; pdl++) {                 // the paddles: white bars
-    float at = pdl ? t.pos2 : t.pos; int pw = (int)(t.pinPad() + 0.5f);
-    for (int i = (int)(at + 0.5f) - pw; i <= (int)(at + 0.5f) + pw; i++)
-      if (i >= 0 && i < n) { px[i * 3] = 200; px[i * 3 + 1] = 200; px[i * 3 + 2] = 200; }
+  for (int pdl = 0; pdl < 2; pdl++) {                 // the paddles: white bars with a red LED at each edge
+    float at = pdl ? t.pos2 : t.pos; int pw = (int)(t.pinPad() + 0.5f), mid = (int)(at + 0.5f);
+    for (int i = mid - pw; i <= mid + pw; i++) {
+      if (i < 0 || i >= n) continue;
+      bool edge = i == mid - pw || i == mid + pw;
+      px[i * 3] = edge ? 255 : 220; px[i * 3 + 1] = edge ? 0 : 220; px[i * 3 + 2] = edge ? 0 : 220;
+    }
   }
 }
 
 inline void renderPacman(const Toy& t, uint8_t* px) {
-  int n = t.len, cells = t.pmCells();
+  int n = t.len;
   memset(px, 0, (size_t)n * 3);
   auto set = [&](int i, RGB c) { if (i >= 0 && i < n) { px[i * 3] = c.r; px[i * 3 + 1] = c.g; px[i * 3 + 2] = c.b; } };
   if (t.pmWin > 0) {                               // level cleared: the whole strip flashes blue and white
@@ -1134,19 +1143,20 @@ inline void renderPacman(const Toy& t, uint8_t* px) {
     for (int i = 0; i < n; i++) set(i, on ? RGB{30, 30, 160} : RGB{90, 90, 90});
     return;
   }
-  bool blink = ((int)(t.pmClock * 5)) % 2 == 0;
-  for (int i = 0; i < cells; i++) {
-    if (t.heat[i] == 1) set(i, {34, 26, 16});                                       // pellet
-    else if (t.heat[i] == 2 && blink) { set(i, {255, 190, 150}); set(i + 1, {120, 90, 70}); set(i - 1, {120, 90, 70}); }   // power pellet
-  }
-  static const RGB GHOST[4] = {{255, 0, 0}, {255, 90, 160}, {0, 220, 220}, {255, 120, 0}};   // red, pink, cyan, orange
+  int top = (int)(t.pmTop + 0.5f);
+  for (int i = n - 1 - ((n - 1) % 2); i > top; i -= 2) set(i, {56, 56, 56});       // white dots on every other LED he hasn't reached
+  bool blink = ((int)(t.pmClock * 4)) % 2 == 0;
+  for (int d : t.pmDot) if (d >= 0) set(d, blink ? RGB{255, 180, 0} : RGB{0, 0, 0});   // power dots blink orange
+  static const RGB GHOST[4] = {{255, 0, 0}, {176, 0, 176}, {0, 220, 220}, {255, 120, 0}};   // red, purple, cyan, orange
+  float lowest = 1e9f;                             // blue ghosts flash white once they're nearly back at LED 0
+  for (const auto& g : t.ghosts) if (g.used && g.state == 1 && g.pos < lowest) lowest = g.pos;
+  bool nearlyOut = lowest < n * 0.25f && ((int)(t.pmClock * 8)) % 2;
   for (int gi = 0; gi < Toy::MAX_GHOSTS; gi++) {
     const auto& g = t.ghosts[gi];
     if (!g.used || g.state == 2) continue;
     RGB c = GHOST[gi];
-    if (g.state == 1) c = (g.timer < 2.0f && ((int)(t.pmClock * 8)) % 2) ? RGB{200, 200, 200} : RGB{20, 20, 255};   // blue; flashes white when nearly over
-    int i = (int)(g.pos + 0.5f);
-    set(i, c); set(g.top ? i + 1 : i - 1, {(uint8_t)(c.r / 3), (uint8_t)(c.g / 3), (uint8_t)(c.b / 3)});
+    if (g.state == 1) c = nearlyOut ? RGB{200, 200, 200} : RGB{0, 0, 255};
+    set((int)floorf(g.pos + 0.5f), c);
   }
   if (t.pmDead > 0) {                              // Pac-Man fades and a red ring spreads from where he was caught
     int c = (int)(t.pmDeadAt + 0.5f);
@@ -1157,10 +1167,8 @@ inline void renderPacman(const Toy& t, uint8_t* px) {
     set(c - r, {v, 0, 0}); set(c + r, {v, 0, 0});
     return;
   }
-  int i = (int)(t.pos + 0.5f);                     // Pac-Man: yellow, mouth chomping while he moves
-  bool wide = fabsf(t.vel) < 1.0f || ((int)(t.pmClock * 8)) % 2 == 0;
-  set(i, {255, 210, 0});
-  if (wide) set(t.vel < 0 ? i + 1 : i - 1, {150, 120, 0});
+  int i = (int)(t.pos + 0.5f);                     // Pac-Man: one yellow LED
+  set(i, {255, 255, 0});
   if (t.flashGlow > 0.5f) set(i, {255, 255, 255});
 }
 

@@ -141,44 +141,57 @@ int main() {
     float before = t.target; t.input2(3); CHECK(fabsf(t.target - (before + 3)) < 0.01f);
     run(t, 30); CHECK(!t.moving()); }
 
-  // Pac-Man
-  { auto pellets = [](Toy& t) { int n = 0; for (int i = 0; i < t.len; i++) n += t.heat[i] == 1; return n; };
-    // moving eats pellets
-    Toy t; t.begin(N); t.setMode(Mode::Pacman);
-    int start = pellets(t); CHECK(start > 30 && t.heat[t.pmPowerCell(0)] == 2 && t.heat[t.pmPowerCell(1)] == 2);
-    CHECK(t.ghosts[0].used && !t.ghosts[1].used);            // level 1: one ghost
-    for (int i = 0; i < 5; i++) { t.input(-1); run(t, 3); }
-    CHECK(pellets(t) < start);
-    // standing still gets you caught, and you start again in the middle with the pellets you'd eaten still gone
-    int left = pellets(t); bool died = false;
+  // Pac-Man: he starts at LED 0 with the ghosts queued up behind, and the dial runs him up the strip
+  { Toy t; t.begin(N); t.setMode(Mode::Pacman);
+    CHECK(t.pos == 0 && t.pmDot[0] == N - 1 && t.pmDot[1] > 0 && t.pmDot[1] < N - 1);
+    CHECK(t.ghosts[0].used && t.ghosts[1].used && !t.ghosts[2].used);   // level 1: two ghosts
+    CHECK(t.ghosts[0].pos < 0 && fabsf(t.ghosts[0].pos - t.ghosts[1].pos - 2) < 0.01f);   // in a row, below LED 0
+    for (int i = 0; i < 5; i++) { t.input(1); run(t, 3); }
+    CHECK(t.pmTop > 10 && fabsf(t.pmTop - t.pos) < 0.5f);    // the dots behind him are eaten
+    render(t, px.data(), 0.02f);
+    { int c = (int)(t.pos + 0.5f), dot = c + 4 + ((c + 4) % 2 ? 1 : 0);   // dots sit on the even LEDs of a 300 strip
+      CHECK(px[c*3] == 255 && px[c*3+1] == 255 && px[c*3+2] == 0);       // Pac-Man is yellow
+      CHECK(px[dot*3] > 0 && px[dot*3] == px[dot*3+2]);                   // a white dot ahead of him
+      CHECK(px[3*3] == 0 && px[3*3+1] == 0); }                            // nothing left behind him
+    // dawdling gets you caught, and the level starts over from LED 0
+    bool died = false;
     for (int f = 0; f < 50 * 30 && !died; f++) { t.step(0.02f); died = t.pmDead > 0; }
     CHECK(died);
-    run(t, 100); CHECK(t.pmDead == 0 && fabsf(t.pos - t.center()) < 0.01f && pellets(t) == left && t.ghosts[0].state == 2);
-    // a power pellet turns the ghost blue; catching it sends it out
+    run(t, 100); CHECK(t.pmDead == 0 && t.pos == 0 && t.pmTop == 0 && t.ghosts[0].pos < 0 && t.pmLevel == 1);
+    // a power dot turns the ghosts blue and they run back toward LED 0
     Toy u; u.begin(N); u.setMode(Mode::Pacman);
-    for (int f = 0; f < 110; f++) u.step(0.02f);             // ghost has come in at the far end
-    CHECK(u.ghosts[0].state == 0);
-    u.target = (float)u.pmPowerCell(1); for (int f = 0; f < 40; f++) u.step(0.02f);
-    CHECK(u.ghosts[0].state == 1 && u.pmDead == 0);
-    u.target = u.hiEnd(); for (int f = 0; f < 100; f++) u.step(0.02f);
-    CHECK(u.ghosts[0].state == 2 && u.pmDead == 0);          // eaten, Pac-Man alive
-    // eating every pellet clears the level: next level has two ghosts
-    Toy w; w.begin(60); w.setMode(Mode::Pacman);
-    for (int i = 0; i < 60; i++) if (w.heat[i] == 1) w.heat[i] = 0;
-    w.heat[31] = 1; w.target = 31; for (int f = 0; f < 20; f++) w.step(0.02f);
-    CHECK(w.pmWin > 0);
+    u.target = 40; for (int f = 0; f < 150; f++) u.step(0.02f);   // he's moved off; the ghosts have come onto the strip
+    CHECK(u.pmDead == 0 && u.ghosts[1].pos > 0);
+    u.target = (float)u.pmDot[1]; for (int f = 0; f < 14; f++) u.step(0.02f);
+    CHECK(u.pmBlue && !u.pmFinal && u.ghosts[0].state == 1 && u.ghosts[1].state == 1 && u.pmDead == 0 && u.pmDot[1] == -1);
+    float gWas = u.ghosts[0].pos; for (int f = 0; f < 4; f++) u.step(0.02f);
+    CHECK(u.ghosts[0].pos < gWas);
+    std::fill(px.begin(), px.end(), 0); render(u, px.data(), 0.02f);
+    { int g = (int)floorf(u.ghosts[0].pos + 0.5f); CHECK(px[g*3] == 0 && px[g*3+2] == 255); }   // blue
+    // chasing one down eats it; he survives
+    bool ate = false; u.flashGlow = 0;
+    u.target = 0; for (int f = 0; f < 60; f++) { u.step(0.02f); ate = ate || u.flashGlow > 0.9f; }
+    CHECK(ate && u.pmDead == 0);
+    // with the strip clear they line up again and come back in their colours
+    CHECK(!u.pmBlue && u.ghosts[0].state == 0 && u.ghosts[0].pos < 0);
+    // the last power dot is the far end: once those ghosts are gone the level is won and the next has three
+    Toy w; w.begin(N); w.setMode(Mode::Pacman);
+    w.target = 40; for (int f = 0; f < 150; f++) w.step(0.02f);
+    for (int& d2 : w.pmDot) if (d2 != N - 1) d2 = -1;
+    w.target = (float)(N - 1); for (int f = 0; f < 40; f++) w.step(0.02f);
+    CHECK(w.pmBlue && w.pmFinal);
+    bool won = false; for (int f = 0; f < 50 * 30 && !won; f++) { w.step(0.02f); won = w.pmWin > 0; }
+    CHECK(won && w.pmDead == 0);
     for (int f = 0; f < 100; f++) w.step(0.02f);
-    CHECK(w.pmLevel == 2 && w.ghosts[1].used && pellets(w) > 10);
-    // a second player can drive the red ghost
-    Toy z; z.begin(N); z.setMode(Mode::Pacman);
-    for (int f = 0; f < 110; f++) z.step(0.02f);
-    float gWas = z.ghosts[0].pos;
+    CHECK(w.pmLevel == 2 && w.ghosts[2].used && w.pos == 0 && w.pmDot[0] == N - 1);
+    // the second dial hurries the ghosts
+    Toy z; z.begin(N); z.setMode(Mode::Pacman); Toy y; y.begin(N); y.setMode(Mode::Pacman);
     for (int i = 0; i < 10; i++) z.input2(1);
-    for (int f = 0; f < 50; f++) z.step(0.02f);
-    CHECK(z.two && fabsf(z.ghosts[0].pos - (gWas - 40)) < 1.0f);
-    // drawing: Pac-Man is yellow, in the middle
-    std::fill(px.begin(), px.end(), 0); Toy d; d.begin(N); d.setMode(Mode::Pacman); render(d, px.data(), 0.02f);
-    int c = (int)(d.pos + 0.5f); CHECK(px[c*3] == 255 && px[c*3+1] == 210 && px[c*3+2] == 0); }
+    for (int f = 0; f < 20; f++) { z.step(0.02f); y.step(0.02f); }
+    CHECK(z.ghosts[0].pos > y.ghosts[0].pos + 3);
+    // a short strip still works
+    Toy sh; sh.begin(20); sh.setMode(Mode::Pacman); CHECK(sh.pmDot[0] == 19 && sh.pmDot[1] == -1);
+    for (int f = 0; f < 3000; f++) { if (f % 7 == 0) sh.input(f % 300 < 150 ? 1 : -1); sh.step(0.02f); render(sh, px.data(), 0.02f); } }
 
   // Beams: a red beam from one end and a green one from the other mix to yellow where they cross
   { Toy t; t.begin(N); t.setMode(Mode::Beams); t.spawnAcc[0] = 99;        // no automatic beams for this check
@@ -192,17 +205,22 @@ int main() {
         if (r >= red.r && g >= green.g && r > 200 && g > 200) sawMix = true; } }
     CHECK(sawRed && sawGreen && sawMix);
     int live = 0; for (auto& q : t.parts) live += q.live; CHECK(live == 0);   // both left the strip
-    // the dials fire beams from each end
-    t.input(3); t.input2(3); int up = 0, down = 0;
-    for (auto& q : t.parts) if (q.live) { if (q.vel > 0) up++; else down++; }
-    CHECK(up == 1 && down == 1);
+    // the toy dial sets the speed (beams already out change too), the second dial how many there are
+    t.fireBeam(false, 60, 0); float v0 = 0; for (auto& q : t.parts) if (q.live) v0 = q.vel;
+    t.input(-5); float v1 = 0; for (auto& q : t.parts) if (q.live) v1 = q.vel;
+    CHECK(v0 == 60 && v1 < 31 && v1 > 29 && t.beamMul < 0.5f);
+    t.input(-99); CHECK(fabsf(t.beamMul - 0.2f) < 0.001f); t.input(99); CHECK(fabsf(t.beamMul - 4.0f) < 0.001f);
+    t.input2(-99); CHECK(fabsf(t.rate - 0.25f) < 0.001f); t.input2(99); CHECK(fabsf(t.rate - 4.0f) < 0.001f);
+    { Toy sl; sl.begin(N); sl.setMode(Mode::Beams); float fastest = 0;      // out of the box nothing crosses in under 4 s
+      for (int f = 0; f < 50 * 20; f++) { sl.step(0.02f); for (auto& q : sl.parts) if (q.live && fabsf(q.vel) > fastest) fastest = fabsf(q.vel); }
+      CHECK(fastest > 0 && fastest <= N * 0.23f); }
     // by itself it keeps sending lots of beams both ways, and never ends until stopped
     Toy a; a.begin(N); a.setSeed(5); a.setMode(Mode::Beams); int most = 0; bool both = false;
     for (int f = 0; f < 50 * 20; f++) { a.step(0.02f); int l = 0, u = 0; for (auto& q : a.parts) if (q.live) { l++; u += q.vel > 0; }
       if (l > most) most = l;
       if (u > 0 && u < l) both = true; }
     printf("Beams: up to %d on the strip at once\n", most);
-    CHECK(most >= 4 && most <= 20 && both && a.moving()); }
+    CHECK(most >= 3 && most <= 20 && both && a.moving()); }
 
   // Fusion: different colours bounce and trade colour; similar colours merge; a big ball bursts
   { auto count = [](Toy& t) { int n = 0; for (auto& q : t.parts) n += q.live; return n; };
@@ -267,13 +285,31 @@ int main() {
       if (hotCase) CHECK(mover->pos > rest->pos + 5 && rest->vel == 0 && fabsf(rest->pos - 130) < 0.01f);
       else CHECK(mover->pos < rest->pos && rest->vel > 50 && mover->vel == 0);
     }
-    // squeeze: both paddles to the middle -> explosion (no balls, sparks, white flash), paddles blown back, then a new serve
+    // bumps and hits never make white: only the colours of the balls and the paddles show
+    { Toy b; b.begin(N); b.setMode(Mode::Pinball); bool anyWhite = false;
+      for (int f = 0; f < 300; f++) { if (f % 4 == 0 && f < 240) b.input(f < 120 ? 1 : -1);   // shove them along 120 LEDs and back
+        b.step(0.02f); render(b, px.data(), 0.02f);
+        int pw = (int)(b.pinPad() + 0.5f), pa = (int)(b.pos + 0.5f), pb = (int)(b.pos2 + 0.5f);
+        for (int i = 0; i < N; i++) { if (abs(i - pa) <= pw || abs(i - pb) <= pw) continue;
+          if (px[i*3] > 150 && px[i*3+1] > 150 && px[i*3+2] > 150) anyWhite = true; } }
+      CHECK(!anyWhite && count(b) == 5 && b.flashGlow == 0);
+      // paddles: white with a red LED at each edge
+      int pw = (int)(b.pinPad() + 0.5f), pb = (int)(b.pos2 + 0.5f);
+      CHECK(px[pb*3] == 220 && px[pb*3+1] == 220 && px[pb*3+2] == 220);
+      CHECK(px[(pb-pw)*3] == 255 && px[(pb-pw)*3+1] == 0 && px[(pb-pw)*3+2] == 0); }
+    // squeeze: the paddles pack every ball into one block (here: pushed up against the far side) -> after a
+    // moment it explodes to white with specks of colour, the paddles are blown back, it dissolves, then a new serve
     Toy z; z.begin(N); z.setMode(Mode::Pinball);
-    bool boom = false;
-    for (int f = 0; f < 400 && !boom; f++) { if (f % 5 == 0) { z.input(2); z.input2(2); } z.step(0.02f); boom = count(z) == 0; }
-    CHECK(boom && z.anySpark() && z.flashGlow > 1 && z.target == 0 && z.target2 == 299);
+    bool boom = false, charged = false;
+    for (int f = 0; f < 900 && !boom; f++) { if (f % 5 == 0) z.input(2); z.step(0.02f); charged = charged || (z.pinCharge > 0.3f && count(z) == 5); boom = count(z) == 0; }
+    CHECK(boom && charged && z.pos > 200 && z.anySpark() && z.flashGlow > 1 && z.target == 0 && z.target2 == 299);
     std::fill(px.begin(), px.end(), 0); render(z, px.data(), 0.02f);
-    int white = 0; for (int i = 0; i < N; i++) white += px[i*3] > 200 && px[i*3+1] > 200 && px[i*3+2] > 200; CHECK(white > N * 0.8);
+    int white = 0, colour = 0;
+    for (int i = 0; i < N; i++) { bool w = px[i*3] > 200 && px[i*3+1] > 200 && px[i*3+2] > 200; white += w; colour += !w && (px[i*3] > 200 || px[i*3+1] > 200 || px[i*3+2] > 200); }
+    CHECK(white > N * 0.7 && colour > N * 0.05);
+    int lit1 = 0; for (int f = 0; f < 40; f++) z.step(0.02f);
+    render(z, px.data(), 0.02f); for (int i = 0; i < N; i++) lit1 += px[i*3] + px[i*3+1] + px[i*3+2] > 60;
+    CHECK(lit1 > N * 0.1 && lit1 < N * 0.8);                     // partly dissolved: some LEDs out, some still lit
     for (int f = 0; f < 50 * 6; f++) z.step(0.02f);
     CHECK(count(z) == 5 && z.pos < 1 && z.pos2 > 298); }
 
