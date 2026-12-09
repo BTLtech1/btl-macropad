@@ -57,8 +57,10 @@ int main() {
     CHECK(big > ordinary && bright0 > bright1);                                               // the bar's first beat stands out
     for (auto& q : t.parts) q.live = false;
     t.musicHit(1.0f, 0, 0, 0, 0); CHECK(parts(t, 5) == 1 && parts(t, 1) == 0);               // a bass hit: one thump, no pulses
-    feed(1); render(t, px.data(), 0.02f); CHECK(lit(135, 165) > 6 && lit(0, 120) == 0 && lit(180, N) == 0 && px[150*3] > 200);
-    feed(15); CHECK(parts(t, 5) == 0);                                                       // gone in a quarter of a second
+    feed(6); render(t, px.data(), 0.02f);                                                    // once it has faded in:
+    CHECK(lit(135, 165) > 6 && lit(0, 120) == 0 && lit(180, N) == 0);                        // a swell in the middle only,
+    { int top = 0; for (int i = 0; i < N * 3; i++) if (px[i] > top) top = px[i]; CHECK(top > 30 && top < 120); }   // soft, nowhere near full brightness
+    feed(20); CHECK(parts(t, 5) == 0);                                                       // gone in under half a second
     // faster music: faster pulses
     t.musicTempo(true, 160); t.musicBeat(1); float fast = 0; for (auto& q : t.parts) if (q.live && q.kind == 1 && q.vel > 0) fast = q.vel;
     CHECK(fabsf(fast - 150.0f / 0.375f) < 1.0f);
@@ -91,29 +93,66 @@ int main() {
   // each kind of event gets its own light
   { Toy t; t.begin(N); t.setMode(Mode::Music); t.input2(-99);                                // no glow: only the hits show
     t.musicLevels(0.5f, 0.5f, 0, 100);
+    auto wait = [&](int frames) { for (int f = 0; f < frames; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } };
+    auto brightest = [&]() { int top = 0; for (int i = 0; i < N * 3; i++) if (px[i] > top) top = px[i]; return top; };
+    auto anyWhite = [&]() { for (int i = 0; i < N; i++) if (px[i*3] > 150 && px[i*3+1] > 150 && px[i*3+2] > 150) return true; return false; };
     t.musicHit(1.0f, 0, 0, 0, 0); CHECK(parts(t, 1) == 2);                                  // kick: two pulses from the middle
-    t.step(0.02f); render(t, px.data(), 0.02f);
-    CHECK(lit(120, 180) > 6 && lit(0, 100) == 0 && lit(200, N) == 0);
-    for (int f = 0; f < 10; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); }
-    render(t, px.data(), 0.02f); CHECK(lit(0, 100) > 0 && lit(200, N) > 0 && lit(145, 155) == 0);   // they've run outward
-    for (int f = 0; f < 60; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); }
-    CHECK(parts(t, 1) == 0);                                                                 // and gone
-    t.musicHit(0, 1.0f, 0, 0, 0); CHECK(parts(t, 2) >= 5);                                  // clap: white blocks
-    t.step(0.02f); render(t, px.data(), 0.02f);
-    { int white = 0; for (int i = 0; i < N; i++) white += px[i*3] > 150 && px[i*3] == px[i*3+1] && px[i*3] == px[i*3+2]; CHECK(white >= 10); }
-    for (int f = 0; f < 20; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 2) == 0);   // over in a blink
-    t.musicHit(0, 0, 1.0f, 0, 0); CHECK(parts(t, 3) >= 4);                                  // hat: single LEDs
-    t.step(0.02f); render(t, px.data(), 0.02f); CHECK(lit(0, N) >= 2 && lit(0, N) <= 10);
-    for (int f = 0; f < 12; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 3) == 0);
+    wait(2); render(t, px.data(), 0.02f);
+    CHECK(lit(120, 180) > 2 && lit(0, 100) == 0 && lit(200, N) == 0);
+    wait(10); render(t, px.data(), 0.02f); CHECK(lit(0, 100) > 0 && lit(200, N) > 0 && lit(145, 155) == 0);   // they've run outward
+    CHECK(!anyWhite() && brightest() < 120);
+    wait(60); CHECK(parts(t, 1) == 0);                                                       // and gone
+    // clap: a few soft blooms, in colour, that fade in and out: never a white flash
+    t.musicHit(0, 1.0f, 0, 0, 0); CHECK(parts(t, 2) >= 2 && parts(t, 2) <= 5);
+    wait(1); render(t, px.data(), 0.02f); int early = brightest();
+    wait(6); render(t, px.data(), 0.02f); int peak = brightest();
+    CHECK(early > 0 && early < peak * 0.5 && peak > 40 && peak < 120 && !anyWhite());       // it fades in; its peak is well under half brightness
+    { bool pastel = false; for (int i = 0; i < N; i++) if (px[i*3] + px[i*3+1] + px[i*3+2] > 60 && !(px[i*3] == px[i*3+1] && px[i*3] == px[i*3+2])) pastel = true; CHECK(pastel); }   // coloured, not grey
+    wait(30); CHECK(parts(t, 2) == 0);                                                       // gone within about half a second
+    // hats: one to three faint single LEDs
+    t.musicHit(0, 0, 1.0f, 0, 0); CHECK(parts(t, 3) >= 1 && parts(t, 3) <= 3);
+    wait(5); render(t, px.data(), 0.02f); CHECK(lit(0, N) >= 1 && lit(0, N) <= 3 && brightest() <= 64);
+    wait(15); CHECK(parts(t, 3) == 0);
     t.musicHit(0, 0, 0, 1.0f, 0); CHECK(parts(t, 4) == 1);                                  // note: one slow bloom
-    for (int f = 0; f < 25; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 4) == 1);   // still fading after half a second
-    for (int f = 0; f < 40; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 4) == 0);
-    // a weak hit is drawn smaller than a strong one; the toy dial scales them all
-    t.musicHit(0, 0.05f, 0, 0, 0); int weak = parts(t, 2); for (auto& q : t.parts) q.live = false;
-    t.musicHit(0, 1.0f, 0, 0, 0); int strong = parts(t, 2); for (auto& q : t.parts) q.live = false;
-    CHECK(weak < strong);
-    t.input(99); CHECK(fabsf(t.musPunch - 2.5f) < 0.001f); t.musicHit(0, 1.0f, 0, 0, 0); CHECK(parts(t, 2) > strong);
-    t.input(-99); CHECK(fabsf(t.musPunch - 0.3f) < 0.001f); }
+    wait(25); CHECK(parts(t, 4) == 1);                                                       // still fading after half a second
+    wait(40); CHECK(parts(t, 4) == 0);
+    // a weak hit is drawn smaller than a strong one; the toy dial scales them all, within limits
+    t.musicHit(0, 0.05f, 0, 0, 0); int weak = parts(t, 2); for (auto& q : t.parts) q.live = false; wait(20);
+    t.musicHit(0, 1.0f, 0, 0, 0); int strong = parts(t, 2); for (auto& q : t.parts) q.live = false; wait(20);
+    CHECK(weak >= 2 && weak < strong);
+    t.input(99); CHECK(fabsf(t.musPunch - 2.5f) < 0.001f && fabsf(t.musBright() - 0.70f) < 0.001f);
+    t.musicHit(0, 1.0f, 0, 0, 0); CHECK(parts(t, 2) > strong && parts(t, 2) <= 5);
+    wait(7); render(t, px.data(), 0.02f); CHECK(!anyWhite() && brightest() <= 180);          // dial all the way up: brighter, still not white, still capped
+    t.input(-99); CHECK(fabsf(t.musPunch - 0.3f) < 0.001f && fabsf(t.musBright() - 0.26f) < 0.001f); }
+
+  // however fast the music is, each kind of event is drawn at most about three times a second
+  { Toy t; t.begin(N); t.setMode(Mode::Music);
+    int claps = 0, thumps = 0, hats = 0, was2 = 0, was5 = 0, was3 = 0;
+    for (int f = 0; f < 100; f++) {                                                          // two seconds, a hit of every kind on EVERY frame (50 a second)
+      t.musicLevels(0.8f, 0.8f, 0, (uint8_t)f); t.musicTempo(true, 150);
+      for (auto& q : t.parts) q.live = false;
+      t.musicHit(1.0f, 1.0f, 1.0f, 0, 0);
+      if (parts(t, 2)) claps++; if (parts(t, 5)) thumps++; if (parts(t, 3)) hats++;
+      (void)was2; (void)was5; (void)was3;
+      t.step(0.02f); }
+    printf("50 hits a second for 2 s: drawn %d claps, %d bass thumps, %d hi-hats\n", claps, thumps, hats);
+    CHECK(claps >= 5 && claps <= 6 && thumps >= 5 && thumps <= 6 && hats >= 7 && hats <= 8); }
+
+  // a worst case, frame by frame: every kind of event as fast as the app can send them, beats at the top tempo, dial
+  // all the way up. No LED ever shows white, and no LED jumps by more than a third of full brightness in one frame.
+  { Toy t; t.begin(N); t.setMode(Mode::Music); t.input(99);
+    std::vector<uint8_t> prev(N * 3, 0); int biggest = 0; bool white = false, black = false;
+    for (int f = 0; f < 50 * 20; f++) {
+      t.musicLevels(0.9f, 0.9f, 0.5f, (uint8_t)(f / 3)); t.musicTempo(true, 160);
+      if (f % 19 == 0) t.musicBeat((f / 19) % 4);
+      t.musicHit(1.0f, 1.0f, 1.0f, f % 9 == 0 ? 1.0f : 0, f % 400 == 0 ? 1.0f : 0);
+      t.step(0.02f); render(t, px.data(), 0.02f);
+      for (int i = 0; i < N; i++) { if (px[i*3] > 150 && px[i*3+1] > 150 && px[i*3+2] > 150) white = true;
+        if (f > 5 && px[i*3] + px[i*3+1] + px[i*3+2] == 0) black = true;
+        for (int c = 0; c < 3; c++) { int d = abs((int)px[i*3+c] - (int)prev[i*3+c]); if (f > 5 && d > biggest) biggest = d; } }
+      prev.assign(px.begin(), px.begin() + N * 3); }
+    printf("worst case, dial at maximum: biggest one-frame jump on any LED %d of 255\n", biggest);
+    CHECK(!white && !black && biggest < 85); }
 
   // a chord change sweeps the new colour along the strip
   { Toy t; t.begin(N); t.setMode(Mode::Music);

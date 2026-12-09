@@ -269,9 +269,23 @@ int main() {
       for (int i = 0; i < N; i++) { int r = px[i*3], g = px[i*3+1], bl = px[i*3+2];
         if (r == red.r && g == red.g && bl == red.b) sawRed = true;
         if (r == green.r && g == green.g && bl == green.b) sawGreen = true;
-        if (r >= red.r && g >= green.g && r > 200 && g > 200) sawMix = true; } }
+        if (r > 200 && g > 200 && bl < 20) sawMix = true; } }
     CHECK(sawRed && sawGreen && sawMix);
     int live = 0; for (auto& q : t.parts) live += q.live; CHECK(live == 0);   // both left the strip
+    // they slow down while passing through each other, and are back at full speed once clear
+    { Toy c; c.begin(N); c.setMode(Mode::Beams); c.spawnAcc[0] = 99; c.fireBeam(false, 60, 0); c.fireBeam(true, 60, 85);
+      float most = 0; bool met = false;
+      for (int f = 0; f < 600; f++) { c.step(0.02f); int l = 0; for (auto& q : c.parts) if (q.live) { l++; if (q.decay > most) most = q.decay; if (q.decay > 0.3f) met = true; }
+        if (met && l == 2) { bool clear = true; for (auto& q : c.parts) if (q.live && q.decay > 0.02f) clear = false; if (clear) { met = false; most = -most; break; } } }
+      CHECK(most < -0.5f && most >= -0.61f); }
+    // however many pile up, in any colours, nothing ever goes white or grey: one channel is always (near) off
+    { Toy w; w.begin(N); w.setSeed(11); w.setMode(Mode::Beams); for (int i = 0; i < 14; i++) w.input2(1);
+      int pale = 0, lit = 0, mixed = 0;
+      for (int f = 0; f < 50 * 60; f++) { w.step(0.02f); render(w, px.data(), 0.02f);
+        for (int i = 0; i < N; i++) { int r = px[i*3], g = px[i*3+1], bl = px[i*3+2]; int lo = std::min(r, std::min(g, bl)), hi = std::max(r, std::max(g, bl));
+          if (hi > 60) { lit++; if (lo * 3 > hi) pale++; } } }
+      printf("Beams: %d lit, %d pale\n", lit, pale);
+      CHECK(lit > 10000 && pale == 0); }
     // the toy dial sets the speed (beams already out change too), the second dial how many there are
     t.fireBeam(false, 60, 0); float v0 = 0; for (auto& q : t.parts) if (q.live) v0 = q.vel;
     t.input(-5); float v1 = 0; for (auto& q : t.parts) if (q.live) v1 = q.vel;
@@ -309,10 +323,43 @@ int main() {
     for (int f = 0; f < 30; f++) t.step(0.02f);
     CHECK(count(t) == 1 && fabsf(a->life - 3) < 0.01f && fabsf(a->phase - 23.3f) < 1);
     for (auto& q : t.parts) q.live = false;
-    a = t.fusionAdd(100, 60, 10, 3); b = t.fusionAdd(140, -40, 20, 2);   // merge to size 5: bursts into 5 small ones
-    for (int f = 0; f < 15; f++) t.step(0.02f);
-    int small = 0; for (auto& q : t.parts) if (q.live) small += q.life == 1;
-    CHECK(count(t) == 5 && small == 5);
+    // A merge that reaches size 5 makes the ball unstable. It doesn't always shatter at once: about a third do, the
+    // rest take one or two more hits first, bouncing like a pinball and absorbing nothing more.
+    { int atOnce = 0, later = 0, never = 0, hitsHist[4] = {0, 0, 0, 0};
+      for (int trial = 0; trial < 60; trial++) {
+        Toy u; u.begin(N); u.setSeed(1000 + trial * 7); u.setMode(Mode::Fusion); for (auto& q : u.parts) q.live = false; u.spawnAcc[0] = 999;
+        Toy::Part* big = u.fusionAdd(100, 60, 10, 3); u.fusionAdd(140, -40, 20, 2);
+        for (int f = 0; f < 15; f++) u.step(0.02f);
+        if (count(u) == 5) { atOnce++; int small = 0; for (auto& q : u.parts) if (q.live) small += q.life == 1; CHECK(small == 5); continue; }
+        CHECK(count(u) == 1 && big->live && fabsf(big->life - 5) < 0.01f && Toy::fusUnstable(*big));   // it held: one big unstable ball
+        int left = Toy::fusHitsLeft(*big); CHECK(left == 1 || left == 2);
+        // throw very different-coloured balls at it, one at a time, and count the hits it takes
+        // (a fragment of a shattered ball can reuse its slot in memory, so "did it shatter" is judged by the ball count)
+        int hits = 0; bool shattered = false;
+        for (int k = 0; k < 4 && !shattered; k++) {
+          Toy::Part* shot = u.fusionAdd(big->pos + 40, big->vel - 200, big->phase + 128, 1);
+          bool bounced = false;
+          for (int f = 0; f < 40 && !bounced; f++) { u.step(0.02f); if (shot->vel > 0) bounced = true; }
+          CHECK(bounced);
+          hits++;
+          if (count(u) >= 5) shattered = true;
+          else { CHECK(count(u) == 2 && big->life == 5 && Toy::fusUnstable(*big) && shot->life == 1); shot->live = false; }   // it bounced the shot off: no absorbing
+        }
+        if (shattered) { later++; CHECK(hits == left); hitsHist[hits]++; } else never++;
+      }
+      printf("Fusion, 60 balls grown to size 5: %d shattered at once, %d after 1-2 more hits (%d after one, %d after two), %d never\n", atOnce, later, hitsHist[1], hitsHist[2], never);
+      CHECK(atOnce >= 10 && atOnce <= 32 && later >= 25 && never == 0 && hitsHist[1] >= 8 && hitsHist[2] >= 8); }
+    // a close-in-colour ball that would normally merge just bounces off an unstable one
+    { Toy u; u.begin(N); u.setMode(Mode::Fusion); for (auto& q : u.parts) q.live = false; u.spawnAcc[0] = 999;
+      Toy::Part* big = u.fusionAdd(100, 0.1f, 10, 5); big->hue = (uint8_t)(Toy::FUS_UNSTABLE | (2 << 1));
+      Toy::Part* same = u.fusionAdd(150, -150, 12, 1);
+      for (int f = 0; f < 30; f++) u.step(0.02f);
+      CHECK(count(u) == 2 && big->life == 5 && same->vel > 0 && Toy::fusHitsLeft(*big) == 1);
+      // drawn, it flickers: its brightness isn't the same from frame to frame
+      int lo = 999, hi2 = 0; for (int f = 0; f < 20; f++) { u.spawnAcc[0] -= 0.02f; render(u, px.data(), 0.02f); int c = (int)(big->pos + 0.5f); int v = px[c*3] + px[c*3+1] + px[c*3+2]; if (v < lo) lo = v; if (v > hi2) hi2 = v; }
+      CHECK(hi2 > lo + 40);
+      // the ball you steer can be the unstable one too, and stays yours
+      big->hue |= 1; CHECK(Toy::fusMine(*big) && Toy::fusUnstable(*big) && u.fusionMine() == big); }
     // bumps and merges throw sparks, so you can see the rule at work
     for (auto& q : t.parts) q.live = false; for (auto& sp : t.sparks) sp.live = false;
     t.fusionAdd(100, 60, 0, 1); t.fusionAdd(140, -60, 120, 1);
