@@ -14,6 +14,7 @@ from . import __version__
 from .dsp import Analyzer, HOP
 from .link import Packer, PORT, EVENTS
 from .page import PAGE
+from . import lights as lightlib
 
 UI_PORT = 8777
 CLIP_SECONDS = 20
@@ -27,7 +28,7 @@ def settings_path():
     return os.path.join(base, APP_NAME, "settings.json")
 
 
-DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0}
+DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "lights": [], "lights_on": False, "light_mode": lightlib.MODE_MUSIC}
 
 
 def load_settings(path=None):
@@ -44,6 +45,15 @@ def clean_settings(s):
     try: out["sensitivity"] = min(3.0, max(0.3, float(s.get("sensitivity", 1.0))))
     except Exception: pass
     try: out["delay_ms"] = int(min(1000, max(0, float(s.get("delay_ms", 0)))))
+    except Exception: pass
+    seen = []
+    for d in (s.get("lights") if isinstance(s.get("lights"), list) else [])[:lightlib.MAX_LIGHTS]:
+        a = lightlib.clean_addr(d.get("addr")) if isinstance(d, dict) else None
+        if a and a not in [x["addr"] for x in seen]:
+            seen.append({"addr": a, "name": str(d.get("name") or a)[:40], "use": bool(d.get("use", True))})
+    out["lights"] = seen
+    out["lights_on"] = bool(s.get("lights_on", False))
+    try: out["light_mode"] = int(s["light_mode"]) if int(s["light_mode"]) in lightlib.MODES else lightlib.MODE_MUSIC
     except Exception: pass
     return out
 
@@ -112,6 +122,7 @@ class Sender(threading.Thread):
         self.last_scan = 0.0
         self.stop = False
         self.error = ""
+        self.also = None                       # called with each packet as it goes out (the lights played from here)
 
     def push(self, data):
         self.q.append((time.monotonic() + self.delay, data))
@@ -139,6 +150,9 @@ class Sender(threading.Thread):
             if not self.q or self.q[0][0] > now:
                 time.sleep(0.004); continue
             _, data = self.q.popleft()
+            if self.also:
+                try: self.also(data)
+                except Exception: pass
             ok = False
             for a, s in list(self.socks.items()):
                 for t in (self.targets or ["255.255.255.255"]):
@@ -149,8 +163,10 @@ class Sender(threading.Thread):
 
 # ---------- the core: sound in, packets out ----------
 class Core:
-    def __init__(self, sender, settings):
+    def __init__(self, sender, settings, show=None):
         self.sender = sender
+        self.show = show                           # plays on WLED lights directly (lights.Show), if there is one
+        if show: sender.also = show.feed
         self.settings = settings
         self.sr = 48000
         self.an = Analyzer(self.sr, settings["sensitivity"])
@@ -167,11 +183,28 @@ class Core:
         self.quit = False
         self.recent = deque()                      # the last CLIP_SECONDS of sound, for "save a clip for tuning"
         self.recent_n = 0
+        self.found = -1                            # how many lights the last search found (-1 = not searched yet)
         self.apply_settings()
 
     def apply_settings(self):
         self.an.sens = self.settings["sensitivity"]
         self.sender.delay = self.settings["delay_ms"] / 1000.0
+        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"])
+
+    def find_lights(self):
+        """Looks for WLED lights on this computer's network and adds the new ones (ticked)."""
+        if not self.show or self.show.scanning: return
+        self.show.scanning = True
+        try:
+            found = lightlib.scan(local_addresses())
+            have = {d["addr"] for d in self.settings["lights"]}
+            new = [{"addr": f["addr"], "name": f["name"], "use": True} for f in found if f["addr"] not in have]
+            if new:
+                merged = dict(self.settings); merged["lights"] = self.settings["lights"] + new
+                self.settings = clean_settings(merged); self.apply_settings(); save_settings(self.settings)
+            self.found = len(found)
+        finally:
+            self.show.scanning = False
 
     def set_rate(self, sr):
         if sr != self.sr:
@@ -212,7 +245,8 @@ class Core:
         return {"version": __version__, "status": self.status, "error": self.error or self.sender.error, "device": self.device,
                 "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent, "bpm": round(self.bpm, 1),
                 "networks": local_addresses() if self.sender.targets is None else self.sender.targets,
-                "settings": self.settings, "autostart": autostart_get()}
+                "settings": self.settings, "autostart": autostart_get(),
+                "show": dict(self.show.state(), found=self.found, modes=lightlib.MODES) if self.show else None}
 
 
 # ---------- where the sound comes from ----------
@@ -277,6 +311,19 @@ def make_handler(core):
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
                 return self._send(200, json.dumps(core.state()))
+            if self.path == "/find":
+                core.found = -1
+                threading.Thread(target=core.find_lights, daemon=True).start()
+                return self._send(200, "{}")
+            if self.path == "/light":                  # add one by its address
+                a = lightlib.clean_addr(body.get("addr"))
+                if not a: return self._send(200, json.dumps({"error": "That isn't an address on your network. It looks like 192.168.1.50."}))
+                p = lightlib.probe(a, 1.5)
+                if not p: return self._send(200, json.dumps({"error": "No WLED light answered at " + a + "."}))
+                merged = dict(core.settings)
+                merged["lights"] = [d for d in core.settings["lights"] if d["addr"] != a] + [{"addr": a, "name": p["name"], "use": True}]
+                core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
+                return self._send(200, json.dumps({"ok": True}))
             if self.path == "/clip":
                 try: path = core.save_clip()
                 except Exception as e: return self._send(200, json.dumps({"error": f"{type(e).__name__}: {e}"}))
@@ -303,7 +350,8 @@ def main(argv=None):
         webbrowser.open(url); return 0
     targets = [a.split("=", 1)[1] for a in argv if a.startswith("--target=")] or None
     sender = Sender(targets); sender.start()
-    core = Core(sender, load_settings())
+    show = lightlib.Show(); show.start()
+    core = Core(sender, load_settings(), show)
     srv = ThreadingHTTPServer(("127.0.0.1", UI_PORT), make_handler(core))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if not background: webbrowser.open(url)

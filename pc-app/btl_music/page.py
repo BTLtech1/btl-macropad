@@ -24,7 +24,7 @@ button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--li
 button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin-top:8px;white-space:pre-wrap}
 .chk{display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px}
 </style></head><body><main>
-<h1>BTL Music</h1><div class="sub">Listens to what this computer is playing and tells your BTL Macropad what's in it.</div>
+<h1>BTL Music</h1><div class="sub">Listens to what this computer is playing and makes your lights follow it, on their own or through a BTL Macropad.</div>
 
 <div class="card"><h2>Listening</h2>
 <div id="status">Starting…</div><div class="sub" id="device"></div><div id="err"></div></div>
@@ -43,6 +43,16 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="sub" style="margin-top:10px">The Beat lamp follows the song's pulse once it has heard a few seconds of it, and stays dark for music without a steady beat. Slow songs are followed at their own tempo once it has heard them for a few seconds (it may show double at first). Very fast music, above about 160 BPM, is followed at half speed, so 200 shows as 100. Each other lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
 <div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">Getting it wrong? Press this right after, and send the file it saves so the app can be tuned on your music.</span></div></div>
 
+<div class="card"><h2>Play on your lights</h2>
+<div class="sub">No pad needed: this sends the light show straight to your WLED lights over Wi-Fi.</div>
+<label class="chk"><input type="checkbox" id="lon"> <b>Play on the lights ticked below</b></label>
+<div id="lstat" class="sub" style="margin-top:6px"></div>
+<div id="lights" style="margin-top:8px"></div>
+<div class="row" style="margin-top:10px;justify-content:flex-start"><button id="find">Find my lights</button><span class="sub" id="findmsg"></span></div>
+<div class="row" style="margin-top:8px;justify-content:flex-start"><input id="addr" placeholder="or type a light's address, like 192.168.1.50" style="flex:1;min-width:200px;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><button id="add">Add</button></div>
+<label for="lmode">What to play</label><select id="lmode" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></select>
+<div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. If a pad is running its own toy on the same light, use one or the other.</div></div>
+
 <div class="card"><h2>Settings</h2>
 <label for="sens">How much it picks up</label><input type="range" id="sens" min="0.3" max="3" step="0.05">
 <div class="ends"><span>Only the obvious hits</span><span>Every little sound</span></div>
@@ -51,7 +61,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <label class="chk"><input type="checkbox" id="auto"> Start with Windows (stays in the background; open BTL Music again to see this page)</label></div>
 
 <div class="card"><div class="row"><div class="sub" id="foot"></div><button id="quit">Quit BTL Music</button></div>
-<div class="sub" style="margin-top:8px">On the pad: start the light toy and pick the <b>Music</b> mode. The pad's own page says whether it can hear this app.</div></div>
+<div class="sub" style="margin-top:8px">Have a BTL Macropad? Start its light toy and pick the <b>Music</b> mode. The pad's own page says whether it can hear this app.</div></div>
 </main><script>
 const $=s=>document.querySelector(s),KINDS=["beat","kick","clap","hat","note","change"];
 let last=null,touched=0,gone=0;
@@ -68,9 +78,31 @@ function show(s){
   for(const k of["volume","bass","mid","high"])$("#b_"+k).style.width=Math.round(Math.min(1,s.levels[k])*100)+"%";
   if(Date.now()-touched>1500){$("#sens").value=s.settings.sensitivity;$("#delay").value=s.settings.delay_ms;$("#auto").checked=s.autostart}
   $("#delayv").textContent=(+$("#delay").value)+" ms";
+  showLights(s);
   $("#foot").textContent="Version "+s.version+" · "+s.sent+" messages sent · sending on "+(s.networks.length?s.networks.join(", "):"no network");
   last=s}
-async function tick(){try{const s=await (await fetch("/state")).json();gone=0;show(s)}catch(e){if(++gone>3){$("#status").textContent="BTL Music isn't running. Start it again.";$("#status").className="bad"}}}
+let lkey="";
+function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent="";return}
+  if(Date.now()-touched>1500)$("#lon").checked=w.on;
+  const m=$("#lmode");if(!m.options.length){for(const[k,v]of Object.entries(w.modes).sort((a,b)=>(a[0]==19?-1:b[0]==19?1:a[1].localeCompare(b[1]))))m.append(new Option(v,k))}
+  if(Date.now()-touched>1500)m.value=w.mode;
+  const use=w.lights.filter(l=>l.use);
+  $("#lstat").textContent=!w.engine?w.engine_error:!w.on?"":!use.length?"No lights ticked yet. Press Find my lights.":w.playing?"Playing on "+use.filter(l=>l.state=="on").length+" light"+(use.filter(l=>l.state=="on").length==1?"":"s")+".":w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
+  $("#lstat").style.color=!w.engine?"var(--bad)":w.playing?"var(--ok)":"";
+  const key=JSON.stringify(w.lights);if(key==lkey)return;lkey=key;box.textContent="";
+  for(const l of w.lights){const row=document.createElement("label");row.className="chk";row.style.marginTop="6px";
+    const c=document.createElement("input");c.type="checkbox";c.checked=l.use;c.addEventListener("change",()=>setLights(x=>x.addr==l.addr?{...x,use:c.checked}:x));
+    const t=document.createElement("span");t.textContent=l.name+(l.leds?" · "+l.leds+" LEDs":"")+" · "+l.addr+(l.state=="failed"?" · "+l.error:"");if(l.state=="failed")t.style.color="var(--bad)";
+    const x=document.createElement("button");x.textContent="Remove";x.style.marginLeft="auto";x.style.padding="2px 8px";x.addEventListener("click",e=>{e.preventDefault();setLights(y=>y.addr==l.addr?null:y)});
+    row.append(c,t,x);box.append(row)}}
+function setLights(f){if(!last)return;touched=Date.now();lkey="";post("/set",{lights:last.settings.lights.map(f).filter(Boolean)})}
+$("#lon").addEventListener("change",e=>{touched=Date.now();post("/set",{lights_on:e.target.checked})});
+$("#lmode").addEventListener("change",e=>{touched=Date.now();post("/set",{light_mode:+e.target.value})});
+let finding=false;
+$("#find").addEventListener("click",async()=>{finding=true;$("#findmsg").textContent="Looking… (a few seconds)";await post("/find")});
+$("#add").addEventListener("click",async()=>{const r=await post("/light",{addr:$("#addr").value});$("#findmsg").textContent=!r?"Couldn't add it.":r.error||"Added.";if(r&&r.ok)$("#addr").value=""});
+function findDone(s){if(finding&&s.show&&!s.show.scanning&&s.show.found>=0){finding=false;$("#findmsg").textContent=s.show.found?"Found "+s.show.found+" light"+(s.show.found==1?"":"s")+".":"Didn't find any. Are they on, and on the same Wi-Fi as this computer? You can type an address instead."}}
+async function tick(){try{const s=await (await fetch("/state")).json();gone=0;show(s);findDone(s)}catch(e){if(++gone>3){$("#status").textContent="BTL Music isn't running. Start it again.";$("#status").className="bad"}}}
 setInterval(tick,100);tick();
 let pend=null;function send(){touched=Date.now();$("#delayv").textContent=(+$("#delay").value)+" ms";clearTimeout(pend);pend=setTimeout(()=>post("/set",{sensitivity:+$("#sens").value,delay_ms:+$("#delay").value}),150)}
 $("#sens").addEventListener("input",send);$("#delay").addEventListener("input",send);

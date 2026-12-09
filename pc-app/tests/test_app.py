@@ -10,8 +10,13 @@ def test_settings_are_cleaned_and_saved(tmp=None):
     d = tempfile.mkdtemp(); p = os.path.join(d, "x", "settings.json")
     assert app.load_settings(p) == app.DEFAULTS                                    # no file yet
     app.save_settings({"sensitivity": 2.0, "delay_ms": 120}, p)
-    assert app.load_settings(p) == {"sensitivity": 2.0, "delay_ms": 120}
-    assert app.clean_settings({"sensitivity": 99, "delay_ms": -5}) == {"sensitivity": 3.0, "delay_ms": 0}
+    assert app.load_settings(p) == dict(app.DEFAULTS, sensitivity=2.0, delay_ms=120)
+    assert app.clean_settings({"sensitivity": 99, "delay_ms": -5}) == dict(app.DEFAULTS, sensitivity=3.0, delay_ms=0)
+    # lights: only addresses on a home network, no repeats, a sane mode
+    c = app.clean_settings({"lights": [{"addr": "192.168.1.50", "name": "Desk"}, {"addr": "192.168.1.50"}, {"addr": "8.8.8.8"}, {"addr": "evil.example"}, "junk",
+                                       {"addr": "http://10.0.0.7/", "use": False}], "lights_on": 1, "light_mode": 999})
+    assert c["lights"] == [{"addr": "192.168.1.50", "name": "Desk", "use": True}, {"addr": "10.0.0.7", "name": "10.0.0.7", "use": False}]
+    assert c["lights_on"] is True and c["light_mode"] == 19 and app.clean_settings({"light_mode": 15})["light_mode"] == 15
     assert app.clean_settings({"sensitivity": "junk", "delay_ms": None, "extra": 1}) == app.DEFAULTS
     with open(p, "w") as f: f.write("{not json")
     assert app.load_settings(p) == app.DEFAULTS                                    # a damaged file doesn't stop it starting
@@ -51,7 +56,7 @@ def test_demo_track_reaches_the_network_and_the_page():
     orig = app.save_settings; saved = []; app.save_settings = lambda s, path=None: saved.append(dict(s))
     try:
         st = json.loads(post("/set", {"sensitivity": 2.2, "delay_ms": 250, "bogus": 1}).read())
-        assert st["settings"] == {"sensitivity": 2.2, "delay_ms": 250} and saved[-1] == st["settings"]
+        assert st["settings"] == dict(app.DEFAULTS, sensitivity=2.2, delay_ms=250) and saved[-1] == st["settings"]
         assert core.an.sens == 2.2 and abs(sender.delay - 0.25) < 1e-9
         try: post("/set", {"delay_ms": 0}, host="evil.example"); assert False, "a page on another site could change settings"
         except urllib.error.HTTPError as e: assert e.code == 403

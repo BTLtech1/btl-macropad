@@ -1,0 +1,269 @@
+"""Plays straight onto WLED lights, with no pad involved.
+
+The pictures come from the pad's own toy engine (BTL_Macropad/toy_logic.h, built into btl_toy.dll by
+native/build.py), fed with the very same messages the pad would get. Each frame goes to the light over WLED's
+realtime UDP port (DNRGB, protocol 4), the way the pad sends it.
+
+While nothing is playing, the Music mode lets go of the lights, so they go back to whatever they were doing;
+they're taken over again when the sound comes back.
+"""
+import ctypes, ipaddress, json, os, socket, threading, time, urllib.request
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+
+WLED_UDP = 21324
+DNRGB_MAX = 489
+RT_TIMEOUT_S = 2                    # the light goes back to normal this long after the last frame
+MODE_MUSIC = 19
+# the modes that play by themselves (numbers are the pad's toy::Mode)
+MODES = {19: "Music (follows what's playing)", 15: "Beams", 16: "Fusion", 14: "Pac-Man", 10: "Swarm (fireflies)", 9: "Rain", 11: "Rain vs Fire"}
+QUIET_AFTER = 6.0                   # seconds of silence before Music lets go of the lights
+MAX_LIGHTS = 8
+
+_http = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # lights are on the local network: never via a proxy
+
+
+# ---------- the engine ----------
+def engine_path():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "btl_toy.dll" if os.name == "nt" else "btl_toy.so")
+
+
+_lib = None
+engine_error = ""
+
+
+def engine():
+    """The toy library, or None (engine_error says why)."""
+    global _lib, engine_error
+    if _lib is not None: return _lib
+    try:
+        lib = ctypes.CDLL(engine_path())
+        lib.btl_new.restype = ctypes.c_void_p; lib.btl_new.argtypes = [ctypes.c_int, ctypes.c_uint]
+        lib.btl_free.argtypes = [ctypes.c_void_p]
+        lib.btl_mode.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.btl_dial.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+        lib.btl_music.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]; lib.btl_music.restype = ctypes.c_int
+        lib.btl_frame.argtypes = [ctypes.c_void_p, ctypes.c_float, ctypes.c_char_p]
+        if lib.btl_api() != 1: raise OSError("wrong engine version")
+        _lib = lib; engine_error = ""
+    except Exception as e:
+        engine_error = f"The light engine didn't load ({type(e).__name__}: {e})"
+        return None
+    return _lib
+
+
+class Toy:
+    """One strip's worth of the pad's toy."""
+
+    def __init__(self, leds, mode=MODE_MUSIC, seed=None):
+        self.lib = engine()
+        if self.lib is None: raise OSError(engine_error)
+        self.leds = max(1, min(int(leds), self.lib.btl_max_leds()))
+        self.h = self.lib.btl_new(self.leds, (seed if seed is not None else int(time.time() * 1000)) & 0x7FFFFFFF or 1)
+        self.buf = ctypes.create_string_buffer(self.leds * 3)
+        self.lib.btl_mode(self.h, mode)
+
+    def music(self, packet): return self.lib.btl_music(self.h, packet, len(packet))
+    def dial(self, which, clicks): self.lib.btl_dial(self.h, which, clicks)
+
+    def frame(self, dt):
+        self.lib.btl_frame(self.h, float(dt), self.buf)
+        return self.buf.raw
+
+    def close(self):
+        if self.h: self.lib.btl_free(self.h); self.h = None
+
+    def __del__(self):
+        try: self.close()
+        except Exception: pass
+
+
+def dnrgb(px, timeout=RT_TIMEOUT_S):
+    """The WLED realtime packets for one frame (3 bytes per LED): [4][timeout s][start hi][start lo][r g b]..."""
+    n = len(px) // 3
+    return [bytes((4, timeout, s >> 8, s & 255)) + px[s * 3:(s + DNRGB_MAX) * 3] for s in range(0, n, DNRGB_MAX)]
+
+
+# ---------- talking to a light ----------
+def clean_addr(a):
+    """'192.168.1.50' (or with ':port'), on a home network only. Returns it tidied, or None."""
+    try:
+        a = str(a).strip().replace("http://", "").strip("/")
+        host, _, port = a.partition(":")
+        ip = ipaddress.IPv4Address(host)
+        if not ip.is_private or ip.is_unspecified or ip.is_multicast: return None
+        if port and not (port.isdigit() and 0 < int(port) < 65536): return None
+        return str(ip) + (":" + str(int(port)) if port else "")
+    except Exception:
+        return None
+
+
+def http_json(addr, path, body=None, timeout=1.5):
+    req = urllib.request.Request(f"http://{addr}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with _http.open(req, timeout=timeout) as r: return json.loads(r.read(200000) or b"{}")
+
+
+def probe(addr, timeout=0.7):
+    """Is there a WLED light at this address? {'addr','name','leds'} or None."""
+    try:
+        j = http_json(addr, "/json/info", timeout=timeout)
+        leds = int(j["leds"]["count"])
+        if "ver" not in j or leds < 1: return None
+        return {"addr": addr, "name": str(j.get("name") or "WLED")[:40], "leds": leds}
+    except Exception:
+        return None
+
+
+def scan(local_addrs):
+    """Asks every address on this computer's own network(s) whether it's a WLED light. A few seconds."""
+    hosts = []
+    for a in local_addrs[:4]:
+        try:
+            ip = ipaddress.IPv4Address(a)
+            if not ip.is_private or ip.is_loopback: continue
+            base = int(ip) & 0xFFFFFF00
+            hosts += [str(ipaddress.IPv4Address(base + i)) for i in range(1, 255) if base + i != int(ip)]
+        except Exception:
+            pass
+    hosts = list(dict.fromkeys(hosts))
+    if not hosts: return []
+    with ThreadPoolExecutor(64) as ex:
+        return [r for r in ex.map(probe, hosts) if r]
+
+
+# ---------- the show ----------
+class Light:
+    def __init__(self, addr, name="", use=True):
+        self.addr, self.name, self.use = addr, name or addr, use
+        self.leds = 0
+        self.state = "idle"            # idle -> starting -> on, or failed
+        self.error = ""
+        self.toy = None
+        self.turned_on = False         # it was off and we switched it on: off again when we let go
+        self.tried = 0.0
+
+    def ip(self): return self.addr.split(":")[0]
+    def info(self): return {"addr": self.addr, "name": self.name, "leds": self.leds, "use": self.use, "state": self.state, "error": self.error}
+
+
+class Show(threading.Thread):
+    def __init__(self, udp_port=WLED_UDP):
+        super().__init__(daemon=True)
+        self.udp_port = udp_port
+        self.lights = []               # Light
+        self.on = False
+        self.mode = MODE_MUSIC
+        self.packets = deque()
+        self.last_sound = 0.0
+        self.playing = False           # frames are going out right now
+        self.frames = 0
+        self.stop = False
+        self.scanning = False
+        self.lock = threading.Lock()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    # --- settings ---
+    def configure(self, lights, on, mode):
+        """lights: [{'addr','name','use'}] as saved. Keeps the lights already running."""
+        with self.lock:
+            old = {L.addr: L for L in self.lights}
+            new = []
+            for d in lights:
+                L = old.pop(d["addr"], None) or Light(d["addr"], d.get("name", ""), d.get("use", True))
+                L.use = bool(d.get("use", True))
+                if d.get("name"): L.name = d["name"]
+                new.append(L)
+            gone = list(old.values()) + [L for L in new if not L.use]
+            self.lights = new
+            if mode != self.mode:
+                self.mode = mode
+                for L in new:
+                    if L.toy: L.toy.lib.btl_mode(L.toy.h, mode)
+            self.on = bool(on)
+        for L in gone: self._release(L)
+
+    def saved(self):
+        return [{"addr": L.addr, "name": L.name, "use": L.use} for L in self.lights]
+
+    def feed(self, packet):
+        """A message that has just gone out to the pad (so it's already been through the Bluetooth delay)."""
+        if len(packet) > 12 and packet[12] >= 3: self.last_sound = time.monotonic()
+        if self.on:
+            self.packets.append(packet)
+            while len(self.packets) > 200: self.packets.popleft()
+
+    # --- taking a light over, and giving it back ---
+    def _engage(self, L):
+        try:
+            p = probe(L.addr, 1.5)
+            if not p: raise ValueError("no WLED light answered (is it on, and on this network?)")
+            L.leds = p["leds"]
+            if L.name == L.addr: L.name = p["name"]
+            st = http_json(L.addr, "/json/state")
+            fix = {}
+            if not st.get("on", True): fix["on"] = True; L.turned_on = True
+            if st.get("lor", 0) != 0: fix["lor"] = 0
+            if fix: http_json(L.addr, "/json/state", fix)
+            if L.toy: L.toy.close()
+            L.toy = Toy(L.leds, self.mode)
+            L.error = ""; L.state = "on"
+        except Exception as e:
+            L.error = str(e) if isinstance(e, ValueError) else (engine_error or "couldn't reach it (is it on, and on this network?)")
+            L.state = "failed"
+
+    def _release(self, L):
+        was, L.state = L.state, "idle"
+        toy, L.toy = L.toy, None
+        if toy: toy.close()
+        if was == "on" and L.turned_on:
+            L.turned_on = False
+            threading.Thread(target=lambda: self._quiet_post(L.addr, {"on": False}), daemon=True).start()
+
+    @staticmethod
+    def _quiet_post(addr, body):
+        try: http_json(addr, "/json/state", body)
+        except Exception: pass
+
+    def wanted(self, now):
+        if not self.on or engine() is None: return False
+        return self.mode != MODE_MUSIC or now - self.last_sound < QUIET_AFTER
+
+    def run(self):
+        last = time.monotonic()
+        while not self.stop:
+            now = time.monotonic()
+            dt, last = now - last, now
+            want = self.wanted(now)
+            with self.lock: lights = list(self.lights)
+            if not want:
+                self.packets.clear()
+                for L in lights:
+                    if L.state != "idle": self._release(L)
+                self.playing = False
+                time.sleep(0.05); continue
+            pk = []
+            while self.packets: pk.append(self.packets.popleft())
+            sent = False
+            for L in lights:
+                if not L.use: continue
+                if L.state == "idle" or (L.state == "failed" and now - L.tried > 10):
+                    L.state = "starting"; L.tried = now
+                    threading.Thread(target=self._engage, args=(L,), daemon=True).start()
+                toy = L.toy
+                if L.state != "on" or not toy: continue
+                try:
+                    for p in pk: toy.music(p)
+                    for d in dnrgb(toy.frame(dt)): self.sock.sendto(d, (L.ip(), self.udp_port))
+                    sent = True
+                except Exception as e:
+                    L.error = f"{type(e).__name__}: {e}"; L.state = "failed"; L.tried = now
+            self.playing = sent
+            if sent: self.frames += 1
+            spare = 0.02 - (time.monotonic() - now)
+            time.sleep(spare if spare > 0.001 else 0.001)
+        for L in self.lights: self._release(L)
+
+    def state(self):
+        return {"on": self.on, "mode": self.mode, "playing": self.playing, "frames": self.frames, "scanning": self.scanning,
+                "engine": engine() is not None, "engine_error": engine_error, "lights": [L.info() for L in self.lights],
+                "waiting": self.on and self.mode == MODE_MUSIC and not self.wanted(time.monotonic())}

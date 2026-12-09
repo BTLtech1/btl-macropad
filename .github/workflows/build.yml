@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # BTL Music (pc-app/): the Windows app that listens to the computer's sound for the pad's Music mode.
+  # BTL Music (pc-app/): the Windows app that listens to the computer's sound and plays it on the lights
+  # (directly, with the pad's own toy code built into a small library, or through the pad's Music mode).
   # Built here because it needs Windows to package; the install page offers it as a download.
   music-app:
     runs-on: windows-latest
@@ -27,6 +28,11 @@ jobs:
           python-version: '3.12'
       - name: Install what it needs
         run: pip install numpy==1.26.4 soundcard pyinstaller
+      - name: Build the light engine (the pad's toy code as btl_toy.dll)
+        working-directory: pc-app
+        run: |
+          g++ --version
+          python native/build.py
       - name: Tests (detector on made-up tracks, message format, the app end to end in demo mode)
         working-directory: pc-app
         run: |
@@ -34,9 +40,10 @@ jobs:
           python tests/test_beat.py
           python tests/test_link.py
           python tests/test_app.py
+          python tests/test_lights.py
       - name: Package BTL-Music.exe
         working-directory: pc-app
-        run: pyinstaller --onefile --noconsole --name BTL-Music --collect-all soundcard run.py
+        run: pyinstaller --onefile --noconsole --name BTL-Music --collect-all soundcard --add-binary "btl_music/btl_toy.dll;btl_music" run.py
       - name: The packaged app starts and plays the demo track
         working-directory: pc-app
         shell: pwsh
@@ -45,7 +52,7 @@ jobs:
           $ok = $false
           foreach ($i in 1..40) {
             Start-Sleep -Milliseconds 500
-            try { $s = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2; if ($s.sent -gt 50 -and $s.counts.kick -gt 2) { $ok = $true; break } } catch {}
+            try { $s = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2; if ($s.sent -gt 50 -and $s.counts.kick -gt 2 -and $s.show.engine) { $ok = $true; break } } catch {}
           }
           if ($s) { $s | ConvertTo-Json -Depth 4 }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

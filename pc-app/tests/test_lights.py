@@ -1,0 +1,143 @@
+"""Playing straight onto WLED lights: the engine (the pad's own toy code), the packets, and a pretend light
+on this machine that the app finds, takes over while music plays, and lets go of when it stops."""
+import json, os, socket, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from btl_music import app, lights, synth
+from btl_music.link import Packer
+from btl_music.dsp import Analyzer
+
+if not os.path.exists(lights.engine_path()):
+    subprocess.check_call([sys.executable, os.path.join(os.path.dirname(__file__), "..", "native", "build.py")])
+
+
+def packets(seconds=6):
+    """The messages the app would send for the made-up drum track."""
+    x, _ = synth.drum_track(seconds=seconds)
+    an, pk, out, n = Analyzer(synth.SR, 1.0), Packer(), [], 0
+    for i in range(0, len(x) - 1024, 1024):
+        for fr in an.feed(x[i:i + 1024].astype("float32")):
+            pk.add(fr); n += 1
+            if n % 2 == 0: out.append(pk.pack())
+    return [p for p in out if p]
+
+
+def test_engine_draws_the_music():
+    assert lights.engine() is not None, lights.engine_error
+    t = lights.Toy(120, seed=7)
+    px = t.frame(0.02); assert len(px) == 360
+    pk = packets()
+    peak, worst, prev, white = 0, 0, None, 0
+    for p in pk:
+        assert t.music(p) == 1
+        px = t.frame(1 / 47.0)
+        peak = max(peak, max(px))
+        if prev: worst = max(worst, max(abs(a - b) for a, b in zip(px, prev)))
+        white += sum(1 for i in range(0, 360, 3) if min(px[i:i + 3]) > 150)
+        prev = px
+    print("music on 120 LEDs: peak", peak, "biggest single-frame change", worst, "white LEDs", white)
+    assert peak > 60 and worst < 90 and white == 0            # it lights up, calmly, and never white
+    assert t.music(b"junk") == 0
+    # the modes that play by themselves do so with no input at all
+    for mode in lights.MODES:
+        if mode == lights.MODE_MUSIC: continue
+        t = lights.Toy(60, mode, seed=3); lit = 0
+        for _ in range(400): lit += any(t.frame(0.02))
+        assert lit > 100, (mode, lit)
+    assert lights.Toy(99999).leds == lights.engine().btl_max_leds()
+
+
+def test_packets():
+    px = (bytes(range(256)) * 12)[:1000 * 3]                     # 1000 LEDs
+    ps = lights.dnrgb(px)
+    assert [len(p) for p in ps] == [4 + 489 * 3, 4 + 489 * 3, 4 + 22 * 3]
+    assert ps[0][:4] == bytes((4, 2, 0, 0)) and ps[1][:4] == bytes((4, 2, 489 >> 8, 489 & 255)) and ps[2][:4] == bytes((4, 2, 978 >> 8, 978 & 255))
+    assert b"".join(p[4:] for p in ps) == px
+    assert lights.clean_addr(" http://192.168.1.50/ ") == "192.168.1.50" and lights.clean_addr("10.0.0.7:8080") == "10.0.0.7:8080"
+    for bad in ("8.8.8.8", "wled.local", "", None, "192.168.1.999", "192.168.1.5:99999", "0.0.0.0", "192.168.1.5/json"):
+        assert lights.clean_addr(bad) is None, bad
+
+
+class FakeWled:
+    """Enough of a WLED light: /json/info, /json/state (GET and POST), and the realtime UDP port."""
+
+    def __init__(self, leds=90, on=False):
+        self.state = {"on": on, "lor": 1}
+        self.posts = []
+        self.frames = []
+        fake = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def _send(self, obj):
+                b = json.dumps(obj).encode(); self.send_response(200); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+            def do_GET(self):
+                if self.path == "/json/info": return self._send({"ver": "0.15.0", "name": "Pretend strip", "leds": {"count": leds}})
+                if self.path == "/json/state": return self._send(fake.state)
+                self.send_response(404); self.end_headers()
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                fake.posts.append(body); fake.state.update(body); self._send(fake.state)
+
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.udp.bind(("127.0.0.1", 0)); self.udp.settimeout(0.2)
+        self.addr = f"127.0.0.1:{self.http.server_address[1]}"
+        self.run = True
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self):
+        while self.run:
+            try: self.frames.append((time.monotonic(), self.udp.recv(2000)))
+            except socket.timeout: pass
+
+
+def test_a_light_is_taken_over_for_music_and_given_back():
+    lights.QUIET_AFTER = 1.0
+    w = FakeWled(leds=90, on=False)
+    assert lights.probe(w.addr) == {"addr": w.addr, "name": "Pretend strip", "leds": 90}
+    assert lights.probe("127.0.0.1:9") is None
+    show = lights.Show(udp_port=w.udp.getsockname()[1]); show.start()
+    sender = app.Sender(["127.0.0.1"]); sender.start()
+    settings = app.clean_settings({"lights": [{"addr": w.addr, "use": True}], "lights_on": True})
+    core = app.Core(sender, settings, show)
+    time.sleep(0.6)
+    assert not w.frames and not w.posts and show.state()["waiting"]            # silence: the light is left alone
+    threading.Thread(target=app.demo_loop, args=(core, 3.0), daemon=True).start()
+    time.sleep(3.0)
+    st = show.state()
+    assert st["playing"] and st["lights"][0]["state"] == "on" and st["lights"][0]["leds"] == 90 and st["lights"][0]["name"] == "Pretend strip"
+    assert w.posts == [{"on": True, "lor": 0}]                                  # it was off, and set to ignore realtime: both fixed, once
+    n = len(w.frames); rate = n / (w.frames[-1][0] - w.frames[0][0])
+    print(f"frames to the light: {n}, {rate:.0f} a second")
+    assert 35 <= rate <= 60
+    assert all(len(d) == 4 + 90 * 3 and d[:4] == bytes((4, 2, 0, 0)) for _, d in w.frames)
+    assert max(max(d[4:]) for _, d in w.frames) > 60                            # something was drawn
+    time.sleep(2.2)                                                             # the music has stopped
+    n = len(w.frames); time.sleep(0.5)
+    assert len(w.frames) == n and not show.state()["playing"] and show.state()["waiting"]
+    assert w.posts[-1] == {"on": False} and len(w.posts) == 2                   # we'd switched it on, so it's switched back off
+    # a mode that plays by itself needs no music; unticking the light stops it
+    core.settings = app.clean_settings(dict(core.settings, light_mode=15)); core.apply_settings()
+    time.sleep(1.0)
+    assert show.state()["playing"] and len(w.frames) > n + 20
+    core.settings = app.clean_settings(dict(core.settings, lights_on=False)); core.apply_settings()
+    time.sleep(0.4); n = len(w.frames); time.sleep(0.4)
+    assert len(w.frames) == n and not show.state()["playing"]
+    # a light that isn't there says so, and doesn't hold anything up
+    core.settings = app.clean_settings({"lights": [{"addr": "127.0.0.1:9"}, {"addr": w.addr}], "lights_on": True, "light_mode": 15}); core.apply_settings()
+    time.sleep(1.5)
+    by = {l["addr"]: l for l in show.state()["lights"]}
+    assert by["127.0.0.1:9"]["state"] == "failed" and "reach" in by["127.0.0.1:9"]["error"] or "answered" in by["127.0.0.1:9"]["error"]
+    assert by[w.addr]["state"] == "on" and show.state()["playing"]
+    show.stop = True; sender.stop = True; w.run = False
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"): fn(); print("ok", name)
+    print("ALL LIGHTS TESTS PASSED")

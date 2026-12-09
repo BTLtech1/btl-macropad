@@ -9,3 +9,5 @@ __pycache__/
 pc-app/build/
 pc-app/dist/
 *.spec
+pc-app/btl_music/*.so
+pc-app/btl_music/*.dll
