@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.22.0"
+#define FW_VERSION "1.22.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -460,7 +460,16 @@ void sendStrip(int i, const uint8_t* px, int n) {
     udp.endPacket();
   }
 }
+void sendFrameAsIs();
+void flipFrame(int len) {                      // swap the picture end for end, in place
+  for (int a = 0, b = len - 1; a < b; a++, b--)
+    for (int k = 0; k < 3; k++) { uint8_t x = frame[a * 3 + k]; frame[a * 3 + k] = frame[b * 3 + k]; frame[b * 3 + k] = x; }
+}
 void sendFrame() {
+  if (!conf.toyFlip) { sendFrameAsIs(); return; }
+  flipFrame(game.len); sendFrameAsIs(); flipFrame(game.len);   // (flipped back: some modes build on the last picture)
+}
+void sendFrameAsIs() {
   int t = curTarget(), len = game.len;
   if (t >= 0) { sendStrip(t, frame, len); return; }
   int off = 0;

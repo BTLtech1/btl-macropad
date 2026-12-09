@@ -62,6 +62,7 @@ def test_packets():
     assert [len(p) for p in ps] == [4 + 489 * 3, 4 + 489 * 3, 4 + 22 * 3]
     assert ps[0][:4] == bytes((4, 2, 0, 0)) and ps[1][:4] == bytes((4, 2, 489 >> 8, 489 & 255)) and ps[2][:4] == bytes((4, 2, 978 >> 8, 978 & 255))
     assert b"".join(p[4:] for p in ps) == px
+    assert lights.flipped(bytes((1, 2, 3, 4, 5, 6, 7, 8, 9))) == bytes((7, 8, 9, 4, 5, 6, 1, 2, 3)) and lights.flipped(b"") == b""
     assert lights.clean_addr(" http://192.168.1.50/ ") == "192.168.1.50" and lights.clean_addr("10.0.0.7:8080") == "10.0.0.7:8080"
     for bad in ("8.8.8.8", "wled.local", "", None, "192.168.1.999", "192.168.1.5:99999", "0.0.0.0", "192.168.1.5/json"):
         assert lights.clean_addr(bad) is None, bad
@@ -134,6 +135,13 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     core.settings = app.clean_settings(dict(core.settings, light_mode=15)); core.apply_settings()
     time.sleep(1.0)
     assert show.state()["playing"] and len(w.frames) > n + 20
+    # flipped: the same picture arrives end for end (Music bars' first LED of each bar is always lit, so its place shows)
+    show.last_sound = time.monotonic() + 60                                     # (as if music were playing)
+    core.settings = app.clean_settings(dict(core.settings, light_mode=20, lights_flip=False)); core.apply_settings(); time.sleep(0.5)
+    assert w.frames[-1][1][4:7] != b"\0\0\0" and w.frames[-1][1][-3:] == b"\0\0\0"
+    core.settings = app.clean_settings(dict(core.settings, lights_flip=True)); core.apply_settings(); time.sleep(0.5)
+    assert w.frames[-1][1][4:7] == b"\0\0\0" and w.frames[-1][1][-3:] != b"\0\0\0"
+    show.last_sound = 0; core.settings = app.clean_settings(dict(core.settings, light_mode=15, lights_flip=False)); core.apply_settings(); time.sleep(0.3)
     core.settings = app.clean_settings(dict(core.settings, lights_on=False)); core.apply_settings()
     time.sleep(0.4); n = len(w.frames); time.sleep(0.4)
     assert len(w.frames) == n and not show.state()["playing"]

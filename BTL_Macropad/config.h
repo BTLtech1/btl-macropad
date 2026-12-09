@@ -236,6 +236,7 @@ struct Config {
   Key key[MAX_KEYS];
   uint8_t toyMode = 0;
   int8_t toyTarget = 0;         // 0-3 = that light only, -1 = all lights (same picture), -2 = all as one long strip
+  bool toyFlip = false;         // draw the toy end for end (LED 0 and the last LED swap places)
   bool toyDual = true;          // while the toy plays, the other dial plays too (double-click it for its normal job)
   uint8_t toyOrder[TOY_MODES];  // the modes the toy dial's push steps through, in order
   uint8_t toyOrderCount = 0;    // 0 = every mode, in the standard order
@@ -332,6 +333,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyMode"] = c.toyMode;
   doc["toyTarget"] = c.toyTarget;
   doc["toyDual"] = c.toyDual;
+  doc["toyFlip"] = c.toyFlip;
   doc["toyResetClicks"] = c.toyResetClicks;
   doc["toyLightClicks"] = c.toyLightClicks;
   doc["padCols"] = c.padCols;
@@ -369,6 +371,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   if (c.toyMode >= TOY_MODES) c.toyMode = 0;
   c.toyTarget = doc["toyTarget"] | c.toyTarget;
   c.toyDual = doc["toyDual"] | c.toyDual;
+  c.toyFlip = doc["toyFlip"] | c.toyFlip;
   c.toyResetClicks = doc["toyResetClicks"] | c.toyResetClicks;
   if (c.toyResetClicks != 0 && c.toyResetClicks != 2 && c.toyResetClicks != 3) c.toyResetClicks = 3;
   c.toyLightClicks = doc["toyLightClicks"] | c.toyLightClicks;

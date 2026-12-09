@@ -63,7 +63,7 @@ def settings_path():
     return os.path.join(base, APP_NAME, "settings.json")
 
 
-DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "lights": [], "lights_on": False, "light_mode": lightlib.MODE_MUSIC}
+DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "lights": [], "lights_on": False, "lights_flip": False, "light_mode": lightlib.MODE_MUSIC}
 
 
 def load_settings(path=None):
@@ -88,6 +88,7 @@ def clean_settings(s):
             seen.append({"addr": a, "name": str(d.get("name") or a)[:40], "use": bool(d.get("use", True))})
     out["lights"] = seen
     out["lights_on"] = bool(s.get("lights_on", False))
+    out["lights_flip"] = bool(s.get("lights_flip", False))
     try: out["light_mode"] = int(s["light_mode"]) if int(s["light_mode"]) in lightlib.MODES else lightlib.MODE_MUSIC
     except Exception: pass
     return out
@@ -226,7 +227,7 @@ class Core:
     def apply_settings(self):
         self.an.sens = self.settings["sensitivity"]
         self.sender.delay = self.settings["delay_ms"] / 1000.0
-        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"])
+        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"])
 
     def find_lights(self):
         """Looks for WLED lights on this computer's network and adds the new ones (ticked)."""

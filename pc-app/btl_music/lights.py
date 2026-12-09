@@ -85,6 +85,11 @@ def dnrgb(px, timeout=RT_TIMEOUT_S):
     return [bytes((4, timeout, s >> 8, s & 255)) + px[s * 3:(s + DNRGB_MAX) * 3] for s in range(0, n, DNRGB_MAX)]
 
 
+def flipped(px):
+    """The same picture end for end (LED 0 and the last LED swap places)."""
+    return b"".join(px[i:i + 3] for i in range(len(px) - 3, -1, -3))
+
+
 # ---------- talking to a light ----------
 def clean_addr(a):
     """'192.168.1.50' (or with ':port'), on a home network only. Returns it tidied, or None."""
@@ -154,6 +159,7 @@ class Show(threading.Thread):
         self.lights = []               # Light
         self.on = False
         self.mode = MODE_MUSIC
+        self.flip = False              # draw end for end
         self.packets = deque()
         self.last_sound = 0.0
         self.playing = False           # frames are going out right now
@@ -164,7 +170,8 @@ class Show(threading.Thread):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     # --- settings ---
-    def configure(self, lights, on, mode):
+    def configure(self, lights, on, mode, flip=False):
+        self.flip = bool(flip)
         """lights: [{'addr','name','use'}] as saved. Keeps the lights already running."""
         with self.lock:
             old = {L.addr: L for L in self.lights}
@@ -254,7 +261,7 @@ class Show(threading.Thread):
                 if L.state != "on" or not toy: continue
                 try:
                     for p in pk: toy.music(p)
-                    for d in dnrgb(toy.frame(dt)): self.sock.sendto(d, (L.ip(), self.udp_port))
+                    for d in dnrgb(flipped(toy.frame(dt)) if self.flip else toy.frame(dt)): self.sock.sendto(d, (L.ip(), self.udp_port))
                     sent = True
                 except Exception as e:
                     L.error = f"{type(e).__name__}: {e}"; L.state = "failed"; L.tried = now
@@ -265,6 +272,6 @@ class Show(threading.Thread):
         for L in self.lights: self._release(L)
 
     def state(self):
-        return {"on": self.on, "mode": self.mode, "playing": self.playing, "frames": self.frames, "scanning": self.scanning,
+        return {"on": self.on, "mode": self.mode, "flip": self.flip, "playing": self.playing, "frames": self.frames, "scanning": self.scanning,
                 "engine": engine() is not None, "engine_error": engine_error, "lights": [L.info() for L in self.lights],
                 "waiting": self.on and self.mode in MUSIC_MODES and not self.wanted(time.monotonic())}
