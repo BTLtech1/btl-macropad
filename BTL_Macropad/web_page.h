@@ -41,6 +41,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .pad .hit{background:var(--hi)}.pad .low{border-color:var(--acc)}
 .mbox{border:2px dashed var(--line);border-radius:10px;padding:26px 14px;text-align:center;cursor:pointer;user-select:none;touch-action:none;color:var(--mute);background:var(--bg);transition:border-color .2s,background .2s}
 .mbox:focus{outline:none}.mbox.on{border:2px solid var(--acc);color:var(--ink);background:var(--card)}.mbox b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button.cur{background:var(--acc);border-color:var(--acc);color:#fff}.chips button.skip{opacity:.6}
 .ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #updbanner[hidden]{display:none}#updbanner span{flex:1;min-width:200px}.pbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
@@ -65,7 +66,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <section><h2>Play with your mouse</h2>
 <div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
 <div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b><span id="mhint">Then scroll to play the light toy</span></div>
-<div class="row" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the other dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
+<div class="chips" id="mmodes" style="margin-top:10px"></div>
+<div class="row mbtns" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the other dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
 <div class="sub" style="margin-top:6px"><b>Scroll</b> = toy dial · <b>Shift + scroll</b> = the other dial (second player, tail length, eraser…) · <b>click in the box</b> = next mode · <b>right-click</b> = click the other dial · <b>Esc</b> or click outside = let go. Arrow keys work too.</div>
 </section>
 
@@ -122,7 +124,7 @@ const lname=h=>NAMES[h]||h;
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x=="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(x in e&&x!="list")e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
 function opt(v,t,sel){const o=el("option",{value:v},t);if(String(v)===String(sel))o.selected=true;return o}
 function msg(t,c){const m=$("#msg");m.textContent=t;m.className=c||""}
-function touch(){dirty=true;msg("Unsaved changes","");budget();if(C)renderPad()}
+function touch(){dirty=true;msg("Unsaved changes","");budget();if(C){renderPad();renderModes()}}
 function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(p=>{if(p>=0)used.add(p)}));C.keys.forEach(k=>{if(k.pin>=0)used.add(k.pin)});
   const safe=M.ok.length,free=M.ok.filter(p=>!used.has(p)).length,b=$("#budget");b.innerHTML="";
   b.append(el("b",{},"Pins: "+used.size+" in use, "+free+" safe pin"+(free==1?"":"s")+" free on this "+M.boardName+". "),
@@ -192,7 +194,7 @@ function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";cons
 function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>{if(n)t.append(opt(i,n,C.toyMode))});t.onchange=e=>{C.toyMode=+e.target.value;touch()};
   const pc=$("#padCols");pc.innerHTML="";for(let n=1;n<=8;n++)pc.append(opt(n,String(n),C.padCols||3));pc.onchange=e=>{C.padCols=+e.target.value;touch()};
   $("#dial1Right").checked=!!C.dial1Right;$("#dial1Right").onchange=e=>{C.dial1Right=e.target.checked;touch()};renderPad();
-  renderOrder();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
+  renderOrder();renderModes();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
@@ -241,8 +243,17 @@ if("IntersectionObserver"in window)new IntersectionObserver(es=>{padSeen=es[0].i
 const toyDial=()=>{const i=C?C.dials.findIndex(x=>x.role=="toy"):-1;return i<0?1:i};
 const otherDial=()=>1-toyDial();
 let mOn=false,mAcc=[0,0],mPx=[0,0],mBusy=false,mDrag=null;
+let curMode=-1,toyOn=false;
+const shortMode=m=>(TOYS[m]||"").replace(/ \(.*$/,"");
+// one button per mode, in your order (skipped ones after, dimmed); click = play it
+function renderModes(){const box=$("#mmodes");if(!box||!C)return;box.innerHTML="";
+  const all=allModes(),ord=(C.toyOrder&&C.toyOrder.length)?C.toyOrder.filter(i=>TOYS[i]):all,rest=all.filter(i=>!ord.includes(i));
+  for(const m of[...ord,...rest])box.append(el("button",{class:"sm"+(m==curMode&&toyOn?" cur":"")+(ord.includes(m)?"":" skip"),"data-m":m,title:TOYS[m],
+    on:{click:async e=>{e.stopPropagation();curMode=m;toyOn=true;markMode();try{await post("/api/test",{t:"toy",n:m})}catch(err){msg(err.message,"err")}}}},shortMode(m)))}
+function markMode(){document.querySelectorAll("#mmodes button").forEach(b=>b.classList.toggle("cur",toyOn&&+b.dataset.m==curMode));
+  if(mOn)$("#mtitle").textContent="Your mouse wheel is the toy dial"+(toyOn&&curMode>=0?" · "+shortMode(curMode):"")}
 function mSet(on){mOn=on;const b=$("#mbox");b.classList.toggle("on",on);
-  $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";
+  $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";if(on)markMode();
   $("#mhint").textContent=on?"Scroll to play · Shift + scroll for the other dial · Esc to let go":"Then scroll to play the light toy";if(on)b.focus()}
 function mAdd(d,px){mPx[d]+=px;const n=Math.trunc(mPx[d]/50);if(n){mPx[d]-=n*50;mAcc[d]+=n}}   // 50 px of scrolling = one click (a mouse notch = 2)
 async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;let n=mAcc[d];mAcc[d]=0;
@@ -253,7 +264,7 @@ async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message
 (function(){const b=$("#mbox");
   b.addEventListener("click",e=>{if(e.pointerType&&e.pointerType!="mouse")return;if(!mOn){mSet(true);return}webPush(toyDial())});   // touch is handled below
   b.addEventListener("contextmenu",e=>{e.preventDefault();if(mOn)webPush(otherDial())});
-  document.addEventListener("click",e=>{if(mOn&&!b.contains(e.target))mSet(false)});
+  document.addEventListener("click",e=>{if(mOn&&!b.contains(e.target)&&!e.target.closest("#mmodes,.mbtns"))mSet(false)});   // mode buttons keep control
   document.addEventListener("keydown",e=>{if(!mOn)return;if(e.key=="Escape"){mSet(false);return}
     const k={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();mAcc[e.shiftKey?otherDial():toyDial()]+=k}
     if(e.key==" "||e.key=="Enter"){e.preventDefault();webPush(toyDial())}});
@@ -283,6 +294,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
 async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
+  if(s.toyMode!==undefined&&(s.toyMode!=curMode||!!s.toy!=toyOn)){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
   clearTimeout(stTimer);stTimer=setTimeout(status,fast?1000:8000)}
 // Firmware update over Wi-Fi: the pad downloads the newest GitHub build itself
