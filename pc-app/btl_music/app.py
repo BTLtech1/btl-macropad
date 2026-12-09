@@ -201,7 +201,7 @@ class Core:
         x = np.concatenate(list(self.recent))
         if folder is None:
             home = os.path.expanduser("~")
-            folder = next((p for p in (os.path.join(home, "Desktop"), os.path.join(home, "Documents")) if os.path.isdir(p)), home)
+            folder = next((p for p in (os.path.join(home, "Downloads"), os.path.join(home, "Desktop"), os.path.join(home, "Documents")) if os.path.isdir(p)), home)
         path = os.path.join(folder, time.strftime("BTL-Music-clip-%Y%m%d-%H%M%S.wav"))
         with wave.open(path, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(self.sr)

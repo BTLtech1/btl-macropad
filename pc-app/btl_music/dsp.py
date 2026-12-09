@@ -106,9 +106,14 @@ class Analyzer:
         self.i_hat, self.i_high = band(7000, 16000), band(2000, 16000)
         # the beat tracker's rhythm signal: rises in four wide bands, the low end counting most (so hi-hats on the
         # off-beats can't pass for the beat)
-        self.beat_bands = [band(35, 115), band(115, 400), band(400, 3000), band(3000, 16000)]
-        self.beat_w = np.array([1.0, 0.7, 0.5, 0.25])
-        self.beat_prev = np.zeros(4)
+        # (24 bands from 50 Hz to 12 kHz, evenly spaced by pitch. A real clip showed why a few fixed bands leaning on
+        # the sub-bass aren't enough: it had 3% of its energy under 120 Hz and its drums spread from 120 Hz up.)
+        edges = np.geomspace(50.0, 12000.0, 25)
+        self.beat_bands = [band(lo, hi) for lo, hi in zip(edges[:-1], edges[1:])]
+        self.beat_bands = [m for m in self.beat_bands if m.any()]
+        self.beat_w = np.linspace(1.0, 0.5, len(self.beat_bands))
+        self.beat_w /= self.beat_w.sum()
+        self.beat_prev = np.zeros((2, len(self.beat_bands)))   # the last two hops (a rise must beat both: see _hop)
         self.beat = BeatTracker(self.hps)
         self.on_kick = _Onset(self.hps, 0.50, 0.16, rel=0.45)
         self.on_clap = _Onset(self.hps, 0.07, 0.09, k=KCLAP, rel=0.35)
@@ -234,8 +239,11 @@ class Analyzer:
         fr.swell = float(np.clip((self.db_fast - self.db_slow) / 6.0, -1, 1))
         if self.hop_n % EVERY2 == 0: fr.change = self._harmony()
         be4 = np.array([np.log1p(100.0 * pw[m].sum() / self.ref) for m in self.beat_bands])
-        onset = float((np.maximum(0.0, be4 - self.beat_prev) * self.beat_w).sum())
-        self.beat_prev = be4
+        # A rise counts only against the HIGHER of the last two hops. Two sustained notes close in pitch beat against
+        # each other, and in a narrow band that shows up as a flicker from one hop to the next; measured against
+        # just the previous hop, every flicker would look like an onset.
+        onset = float((np.maximum(0.0, be4 - self.beat_prev.max(axis=0)) * self.beat_w).sum())
+        self.beat_prev = np.vstack([self.beat_prev[1], be4])
         fr.beat, fr.beat_pos = self.beat.step(onset, float(be[0] / self.ref))
         fr.bpm = self.beat.bpm
         fr.hue = int(self.hue) & 255

@@ -17,9 +17,12 @@ import numpy as np
 # One octave of tempo, so there is exactly one candidate per song: a 75 BPM song is followed at 150 and a
 # 170 BPM one at 85. That trades "the true tempo" for "never flips between a tempo and its double", which is
 # what the eye notices.
-MIN_BPM, MAX_BPM = 80.0, 160.0
+MIN_BPM, MAX_BPM = 80.0, 160.0      # (the search itself stops just short of the slow end: see BeatTracker.lags)
 LEAD_HOPS = 3.0                      # beats are called this many hops early: measuring an onset lags the sound by ~30 ms
-MIN_ONSETS_PER_SEC = 1.0             # fewer clear onsets than this in the history = no pulse to follow (ambient music)
+SUBDIV_FULL = 0.15                   # half-beat evidence at or above this counts as a clean subdivision
+ONSET_FLOOR = 0.03                   # the rhythm signal must peak above this to mean anything (measured: real
+                                     # onsets peak at 0.3-0.7 whatever the volume, a held note's "onsets" at 0.0007)
+MIN_ONSETS_PER_SEC = 0.7             # fewer clear onsets than this in the history = no pulse to follow (ambient music)
 HISTORY_SEC = 6.0
 CONF_ON, CONF_OFF = 0.20, 0.12        # confidence needed to start reporting beats / below which they stop
 
@@ -39,7 +42,12 @@ class BeatTracker:
         self.count = 0                               # beats reported so far
         self.bar = np.zeros(4)                       # low-end energy landing on each of four beat positions
         self.one = 0                                 # which of those four is the bar's "one"
-        self.lags = np.arange(int(round(hops_per_sec * 60 / MAX_BPM)), int(round(hops_per_sec * 60 / MIN_BPM)) + 1)
+        # Beat lengths to try, in hops: from the fastest tempo up to just short of DOUBLE that length. Stopping one
+        # short matters: if a length and its double were both allowed, a song at the edge of the range could be
+        # followed at either, and flip.
+        l0 = int(round(hops_per_sec * 60 / MAX_BPM))
+        self.lags = np.arange(l0, 2 * l0)
+        self.votes = 0                               # retunes in a row that preferred a different tempo
         bpm = 60.0 * hops_per_sec / self.lags
         self.prior = np.exp(-0.5 * (np.log2(bpm / 120.0) / 0.9) ** 2)   # a gentle lean toward ~120
 
@@ -48,7 +56,7 @@ class BeatTracker:
         return 60.0 * self.hps / self.period if self.period > 0 and self.active else 0.0
 
     def reset(self):
-        self.env.clear(); self.low.clear(); self.period = 0.0; self.conf = 0.0; self.active = False; self.bar[:] = 0
+        self.env.clear(); self.low.clear(); self.period = 0.0; self.conf = 0.0; self.active = False; self.bar[:] = 0; self.votes = 0
 
     def step(self, onset, low_energy):
         """Call once per hop. Returns (beat, position): beat is True on the hop a beat lands; position 0-3 is
@@ -71,6 +79,9 @@ class BeatTracker:
     # ---- tempo and phase from the recent onset history ----
     def _retune(self):
         x = np.fromiter(self.env, float)
+        if float(x.max()) < ONSET_FLOOR:                           # nothing is starting anywhere: no rhythm to follow
+            self.activity = 0.0; self.conf *= 0.5; self._gate(); return
+        x = np.convolve(x, [0.25, 0.5, 0.25], mode="same")     # takes out any hop-to-hop flicker; a beat is many hops long
         x = x - x.mean()
         e0 = float(x @ x)
         if e0 <= 1e-12:
@@ -88,13 +99,27 @@ class BeatTracker:
         # beats, and must lose to the directly supported two beats (86 BPM).
         ac2 = np.array([float(x[2 * l:] @ x[:-2 * l]) / (len(x) - 2 * l) if 2 * l < len(x) - 8 else 0.0 for l in self.lags]) / norm
         ac = np.maximum(ac1, 0.75 * ac2)
-        score = ac * self.prior
+        # Tie-break. Some songs fit a wrong tempo two-thirds (or one-and-a-half times) the real one almost exactly
+        # as well; a real clip at 144 BPM scored 0.79 at 144 and 0.78 at 95. What the real beat has and the false
+        # one lacks is a clean subdivision: something (hi-hats, usually) ticking at half the beat length. On that
+        # clip: strong at half of the 144 length, nearly nothing at half of the 95 length.
+        # In that clip's first seconds the false tempo was even ahead on direct evidence (0.41 to 0.24), with only
+        # the subdivision (0.05 to 0.22) pointing the right way. So a candidate with no subdivision is marked down
+        # hard (to 40%), not just denied a bonus. If nothing in the music subdivides the beat at all (a bare kick
+        # drum, a swung rhythm), every candidate is marked down alike and the direct evidence decides as before.
+        half = np.array([self._ac_at(x, l / 2.0) for l in self.lags]) / norm
+        score = ac * (0.4 + 0.6 * np.clip(half / SUBDIV_FULL, 0.0, 1.0)) * self.prior
         i = int(np.argmax(score))
-        if self.period > 0:                                        # stay with the current tempo unless another is clearly better
+        if self.period > 0:                                        # stay with the current tempo unless another is clearly better...
             cur = int(np.argmin(np.abs(self.lags - self.period)))
             near = slice(max(0, cur - 2), min(len(score), cur + 3))
             j = near.start + int(np.argmax(score[near]))
-            if score[j] >= 0.8 * score[i]: i = j
+            if near.start <= i < near.stop or score[j] >= 0.9 * score[i]:
+                i = j; self.votes = 0
+            else:                                                  # ...and better twice running: one odd bar mustn't change the tempo
+                self.votes += 1
+                if self.votes < 2: i = j
+                else: self.votes = 0
         # refine between whole hops (a parabola through the peak and its neighbours)
         lag = float(self.lags[i])
         if 0 < i < len(ac) - 1:
@@ -127,6 +152,15 @@ class BeatTracker:
             err = ((target - self.next_beat + self.period / 2) % self.period) - self.period / 2
             self.next_beat += float(np.clip(err * 0.5, -0.12 * self.period, 0.12 * self.period))
         while self.next_beat < self.hop - LEAD_HOPS: self.next_beat += self.period
+
+    @staticmethod
+    def _ac_at(x, lag):
+        """Autocorrelation at a lag that may fall between whole hops."""
+        lo = int(np.floor(lag)); fr = lag - lo
+        if lo < 1 or lo + 1 >= len(x) - 8: return 0.0
+        a = float(x[lo:] @ x[:-lo]) / (len(x) - lo)
+        b = float(x[lo + 1:] @ x[:-(lo + 1)]) / (len(x) - lo - 1)
+        return a * (1 - fr) + b * fr
 
     def _gate(self):
         if not self.active and self.conf >= CONF_ON: self.active = True; self.bar[:] = 0

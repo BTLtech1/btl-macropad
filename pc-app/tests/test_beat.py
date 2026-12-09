@@ -48,6 +48,29 @@ def test_tempo_outside_the_range_is_followed_at_half_or_double():
     _, got, _ = beats_of(x); print("172 BPM track followed at", round(got, 1)); assert abs(got - 86) < 3
 
 
+def test_a_two_thirds_impostor_tempo_loses_to_the_real_one():
+    """Modelled on a real clip (143 BPM) that the first tracker followed at 95: a three-beat figure repeating
+    over a steady beat fits a tempo two-thirds as fast almost as well. What the real beat has is a clean half-beat
+    tick; the impostor has nothing at half its length."""
+    rng = np.random.default_rng(4)
+    bpm = 143.0; beat = 60 / bpm; ev = []; truth = []
+    t = 1.0; k = 0
+    while t < 23:
+        truth.append(t)
+        ev.append((t, synth.tone(180, 0.12, 0.003, 0.05), 0.35))                 # a soft thud on every beat (no sub-bass)
+        ev.append((t + beat / 2, synth.hat(rng), 0.3))                           # hi-hat on every half beat
+        ev.append((t, synth.hat(rng), 0.2))
+        if k % 3 == 0: ev.append((t, synth.clap(rng), 0.6))                      # a loud accent every THREE beats: the impostor's evidence
+        if k % 3 == 0: ev.append((t + 1.5 * beat, synth.clap(rng), 0.6))         # ...and again one and a half beats later
+        t += beat; k += 1
+    x = synth.mix(24, ev) + synth.mix(24, [(0, synth.chord([220, 277.2, 329.6], 24), 0.25)])
+    beats, got, _ = beats_of(x)
+    late = [b for b, _ in beats if 10 < b < 22]
+    truth = np.array(truth); err = np.array([b - truth[np.argmin(abs(truth - b))] for b in late]) * 1000
+    print(f"three-beat accents over 143 BPM: followed at {got:.1f}, {len(late)} beats in 12 s, worst {abs(err).max():.0f} ms off")
+    assert abs(got - 143) < 2 and abs(len(late) - 12 / beat) <= 1.5 and abs(err).max() < 45
+
+
 def test_no_beat_is_invented():
     x, _ = synth.ambient_track()
     beats, bpm, _ = beats_of(x); assert not beats and bpm == 0        # calm music with no pulse
