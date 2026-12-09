@@ -1,0 +1,133 @@
+"""Finds the beat, live, and calls each one slightly BEFORE it lands (by predicting it), so lights can hit on time.
+
+Classical, no neural network:
+  1. "Onset strength" arrives once per analysis hop: how much new energy just appeared across the spectrum.
+  2. Tempo: the last ~6 s of onset strength is compared with itself shifted by every candidate beat length
+     (autocorrelation, 80-160 BPM, leaning gently toward ~120). The best shift is the beat length.
+  3. Phase: which offset, repeated every beat length, lines up with the most onset energy.
+  4. A beat clock runs at that tempo and is nudged toward the measured phase a little at a time, so it
+     doesn't jump around. Beats come from the clock, so they keep coming through a quiet bar.
+  5. Confidence: how clearly periodic the music is. Below a threshold (ambient music, speech, silence) no
+     beats are reported at all, rather than made-up ones.
+The bar's "one" is guessed as the beat position (of four) that carries the most low-end energy over time.
+"""
+from collections import deque
+import numpy as np
+
+# One octave of tempo, so there is exactly one candidate per song: a 75 BPM song is followed at 150 and a
+# 170 BPM one at 85. That trades "the true tempo" for "never flips between a tempo and its double", which is
+# what the eye notices.
+MIN_BPM, MAX_BPM = 80.0, 160.0
+LEAD_HOPS = 3.0                      # beats are called this many hops early: measuring an onset lags the sound by ~30 ms
+MIN_ONSETS_PER_SEC = 1.0             # fewer clear onsets than this in the history = no pulse to follow (ambient music)
+HISTORY_SEC = 6.0
+CONF_ON, CONF_OFF = 0.20, 0.12        # confidence needed to start reporting beats / below which they stop
+
+
+class BeatTracker:
+    def __init__(self, hops_per_sec):
+        self.hps = hops_per_sec
+        self.n = int(HISTORY_SEC * hops_per_sec)
+        self.env = deque(maxlen=self.n)              # onset strength, one per hop
+        self.low = deque(maxlen=self.n)              # low-end energy, one per hop (for finding the "one")
+        self.hop = 0
+        self.period = 0.0                            # beat length in hops (0 = unknown)
+        self.next_beat = 0.0                         # hop number of the next beat
+        self.conf = 0.0
+        self.activity = 0.0                          # clear onsets per second in the history
+        self.active = False
+        self.count = 0                               # beats reported so far
+        self.bar = np.zeros(4)                       # low-end energy landing on each of four beat positions
+        self.one = 0                                 # which of those four is the bar's "one"
+        self.lags = np.arange(int(round(hops_per_sec * 60 / MAX_BPM)), int(round(hops_per_sec * 60 / MIN_BPM)) + 1)
+        bpm = 60.0 * hops_per_sec / self.lags
+        self.prior = np.exp(-0.5 * (np.log2(bpm / 120.0) / 0.9) ** 2)   # a gentle lean toward ~120
+
+    @property
+    def bpm(self):
+        return 60.0 * self.hps / self.period if self.period > 0 and self.active else 0.0
+
+    def reset(self):
+        self.env.clear(); self.low.clear(); self.period = 0.0; self.conf = 0.0; self.active = False; self.bar[:] = 0
+
+    def step(self, onset, low_energy):
+        """Call once per hop. Returns (beat, position): beat is True on the hop a beat lands; position 0-3 is
+        its place in the bar (0 = the "one"). Returns (False, 0) while no steady beat is found."""
+        self.hop += 1
+        self.env.append(float(onset)); self.low.append(float(low_energy))
+        if len(self.env) >= self.hps * 2.5 and self.hop % max(1, int(self.hps * 0.35)) == 0:
+            self._retune()
+        if not self.active or self.period <= 0: return False, 0
+        if self.hop + LEAD_HOPS < self.next_beat: return False, 0
+        self.next_beat += self.period
+        self.count += 1
+        k = self.count % 4
+        e = np.fromiter(self.low, float)[-3:].mean() if len(self.low) >= 3 else 0.0
+        self.bar *= 0.985; self.bar[k] += e                       # which position keeps getting the bass?
+        best = int(np.argmax(self.bar))
+        if self.bar[best] > 1.25 * self.bar[self.one]: self.one = best    # only move the "one" on clear evidence
+        return True, (k - self.one) % 4
+
+    # ---- tempo and phase from the recent onset history ----
+    def _retune(self):
+        x = np.fromiter(self.env, float)
+        x = x - x.mean()
+        e0 = float(x @ x)
+        if e0 <= 1e-12:
+            self.conf *= 0.5; self._gate(); return
+        # is there a pulse at all? count the clear onsets (local peaks well above the usual level)
+        raw = x + 0.0
+        med = float(np.median(np.abs(raw)))
+        pk = (raw[1:-1] > raw[:-2]) & (raw[1:-1] >= raw[2:]) & (raw[1:-1] > 4.0 * med + 0.25 * float(raw.max()))
+        self.activity = float(pk.sum()) / (len(x) / self.hps)
+        norm = e0 / len(x)
+        ac1 = np.array([float(x[l:] @ x[:-l]) / (len(x) - l) for l in self.lags]) / norm
+        # A slow song (say 70 BPM) is followed at double time, and its drums may only land every SECOND one of
+        # those beats. So a candidate also counts the evidence at twice its length, but for less than direct
+        # evidence: with a fast song (172 BPM) a wrong length of one-and-a-half beats is "supported" by three
+        # beats, and must lose to the directly supported two beats (86 BPM).
+        ac2 = np.array([float(x[2 * l:] @ x[:-2 * l]) / (len(x) - 2 * l) if 2 * l < len(x) - 8 else 0.0 for l in self.lags]) / norm
+        ac = np.maximum(ac1, 0.75 * ac2)
+        score = ac * self.prior
+        i = int(np.argmax(score))
+        if self.period > 0:                                        # stay with the current tempo unless another is clearly better
+            cur = int(np.argmin(np.abs(self.lags - self.period)))
+            near = slice(max(0, cur - 2), min(len(score), cur + 3))
+            j = near.start + int(np.argmax(score[near]))
+            if score[j] >= 0.8 * score[i]: i = j
+        # refine between whole hops (a parabola through the peak and its neighbours)
+        lag = float(self.lags[i])
+        if 0 < i < len(ac) - 1:
+            a, b, c = ac[i - 1], ac[i], ac[i + 1]
+            d = a - 2 * b + c
+            if d < 0: lag += float(np.clip(0.5 * (a - c) / d, -0.5, 0.5))
+        conf = float(max(0.0, ac[i])) if self.activity >= MIN_ONSETS_PER_SEC else 0.0
+        self.conf += (conf - self.conf) * 0.5
+        self._gate()
+        new_tempo = self.period <= 0 or abs(lag - self.period) > 0.08 * self.period
+        self.period = lag if new_tempo else self.period + (lag - self.period) * 0.3
+        # phase: where, modulo the beat length, does the onset energy pile up? (recent hops count for more)
+        t = np.arange(len(x)) + (self.hop - len(x) + 1)            # absolute hop number of each sample
+        w = np.maximum(x, 0) * np.linspace(0.3, 1.0, len(x))
+        # Fold the history onto one beat length and take the SHARPEST point, not the average: a drum hit is a tall
+        # narrow spike, while a bass note that swells in just after the beat is low and wide and would drag an
+        # average late.
+        nb = max(4, int(round(self.period)))
+        hist = np.bincount(((t % self.period) / self.period * nb).astype(int) % nb, weights=w, minlength=nb)
+        hist = 0.25 * np.roll(hist, 1) + 0.5 * hist + 0.25 * np.roll(hist, -1)
+        b = int(np.argmax(hist))
+        a0, b0, c0 = hist[(b - 1) % nb], hist[b], hist[(b + 1) % nb]
+        d0 = a0 - 2 * b0 + c0
+        frac = float(np.clip(0.5 * (a0 - c0) / d0, -0.5, 0.5)) if d0 < 0 else 0.0
+        phase = ((b + 0.5 + frac) / nb * self.period) % self.period         # beats fall at hop ≡ phase (mod period)
+        target = self.hop + ((phase - self.hop) % self.period)              # the next such hop
+        if new_tempo or self.next_beat < self.hop - self.period:
+            self.next_beat = target
+        else:                                                      # nudge the clock toward it, the short way round
+            err = ((target - self.next_beat + self.period / 2) % self.period) - self.period / 2
+            self.next_beat += float(np.clip(err * 0.5, -0.12 * self.period, 0.12 * self.period))
+        while self.next_beat < self.hop - LEAD_HOPS: self.next_beat += self.period
+
+    def _gate(self):
+        if not self.active and self.conf >= CONF_ON: self.active = True; self.bar[:] = 0
+        elif self.active and self.conf < CONF_OFF: self.active = False

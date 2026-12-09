@@ -31,6 +31,7 @@ jobs:
         working-directory: pc-app
         run: |
           python tests/test_dsp.py
+          python tests/test_beat.py
           python tests/test_link.py
           python tests/test_app.py
       - name: Package BTL-Music.exe

@@ -160,6 +160,8 @@ class Core:
         self.status = "starting"
         self.error = ""
         self.counts = {k: 0 for k in EVENTS}       # how many of each the page has to flash
+        self.counts["beat"] = 0
+        self.bpm = 0.0
         self.levels = {"volume": 0.0, "bass": 0.0, "mid": 0.0, "high": 0.0, "swell": 0.0, "hue": 0}
         self.silent = True
         self.quit = False
@@ -184,6 +186,8 @@ class Core:
             self.packer.add(fr)
             for k in EVENTS:
                 if getattr(fr, k) > 0: self.counts[k] += 1
+            if fr.beat: self.counts["beat"] += 1
+            self.bpm = fr.bpm
             self.levels = {"volume": fr.volume, "bass": fr.bass, "mid": fr.mid, "high": fr.high, "swell": fr.swell, "hue": fr.hue}
             self.silent = fr.silent
             self.hops += 1
@@ -206,7 +210,7 @@ class Core:
 
     def state(self):
         return {"version": __version__, "status": self.status, "error": self.error or self.sender.error, "device": self.device,
-                "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent,
+                "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent, "bpm": round(self.bpm, 1),
                 "networks": local_addresses() if self.sender.targets is None else self.sender.targets,
                 "settings": self.settings, "autostart": autostart_get()}
 

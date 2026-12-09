@@ -29,7 +29,47 @@ int main() {
     a.evseq = 255; CHECK(L.fresh(a)); a.evseq = 0; CHECK(L.fresh(a) && !L.fresh(a));   // the counter wraps
     L.reset(); CHECK(!L.fresh(a)); }
 
-  // no app: one dim breathing dot in the middle, nothing else, and the mode keeps running
+  // the beat fields (app 0.2.0 on): 21 bytes; an 18-byte message from an older app still reads, with no beat
+  { uint8_t d[21] = {'B','T','L','M', 1, 7, 3, 0, 0, 0, 0, 0, 128, 255, 64, 0, 200, 128, 9, 128 | 2, 128};
+    music::Msg m; CHECK(music::parse(d, 21, m) && m.hasBeat && m.beatSeq == 9 && m.beatPos == 2 && m.beatOn && m.bpm == 128);
+    d[19] = 1; d[20] = 0; CHECK(music::parse(d, 21, m) && m.beatPos == 1 && !m.beatOn && m.bpm == 0);
+    CHECK(music::parse(d, 18, m) && !m.hasBeat && !m.beatOn && m.bpm == 0 && m.hue == 200);
+    music::Link L; music::Msg b; b.hasBeat = true; b.beatSeq = 4;
+    CHECK(!L.freshBeat(b) && !L.freshBeat(b)); b.beatSeq = 5; CHECK(L.freshBeat(b) && !L.freshBeat(b));
+    b.beatSeq = 255; CHECK(L.freshBeat(b)); b.beatSeq = 0; CHECK(L.freshBeat(b));           // wraps
+    music::Msg old; old.beatSeq = 77; CHECK(!L.freshBeat(old));                              // an old app's message never counts as a beat
+    L.reset(); CHECK(!L.freshBeat(b)); }
+
+  // a steady beat: every beat sends two pulses from the middle that reach the ends in one beat; the "one" is bigger;
+  // a bass hit is then a thump in the middle (no second pair of pulses)
+  { Toy t; t.begin(N); t.setMode(Mode::Music); t.input2(-99);                                // no glow: only the events show
+    auto feed = [&](int frames) { for (int f = 0; f < frames; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.musicTempo(true, 120); t.step(0.02f); } };
+    feed(1); CHECK(t.musBeatOn && fabsf(t.musBeatSec - 0.5f) < 0.001f);
+    t.musicBeat(1); CHECK(parts(t, 1) == 2);
+    feed(1); render(t, px.data(), 0.02f); CHECK(lit(130, 170) > 4 && lit(0, 100) == 0 && lit(200, N) == 0);
+    feed(22); render(t, px.data(), 0.02f);                                                   // 0.46 s later: nearly one beat
+    CHECK(lit(0, 40) > 0 && lit(260, N) > 0 && lit(120, 180) == 0);                          // they've almost reached the ends
+    feed(5); CHECK(parts(t, 1) == 0);                                                        // and are gone as the next beat is due
+    int ordinary, big;
+    t.musicBeat(2); feed(1); render(t, px.data(), 0.02f); ordinary = lit(0, N); int bright1 = 0; for (int i = 0; i < N * 3; i++) bright1 += px[i];
+    for (auto& q : t.parts) q.live = false;
+    t.musicBeat(0); feed(1); render(t, px.data(), 0.02f); big = lit(0, N); int bright0 = 0; for (int i = 0; i < N * 3; i++) bright0 += px[i];
+    CHECK(big > ordinary && bright0 > bright1);                                               // the bar's first beat stands out
+    for (auto& q : t.parts) q.live = false;
+    t.musicHit(1.0f, 0, 0, 0, 0); CHECK(parts(t, 5) == 1 && parts(t, 1) == 0);               // a bass hit: one thump, no pulses
+    feed(1); render(t, px.data(), 0.02f); CHECK(lit(135, 165) > 6 && lit(0, 120) == 0 && lit(180, N) == 0 && px[150*3] > 200);
+    feed(15); CHECK(parts(t, 5) == 0);                                                       // gone in a quarter of a second
+    // faster music: faster pulses
+    t.musicTempo(true, 160); t.musicBeat(1); float fast = 0; for (auto& q : t.parts) if (q.live && q.kind == 1 && q.vel > 0) fast = q.vel;
+    CHECK(fabsf(fast - 150.0f / 0.375f) < 1.0f);
+    for (auto& q : t.parts) q.live = false;
+    // the beat is lost (calm passage): bass hits send the pulses again
+    t.musicTempo(false, 0); t.musicHit(1.0f, 0, 0, 0, 0); CHECK(parts(t, 1) == 2 && parts(t, 5) == 0);
+    // the app goes quiet: the beat flag drops by itself
+    t.musicTempo(true, 120); for (int f = 0; f < 100; f++) t.step(0.02f); CHECK(!t.musBeatOn);
+    // beats outside Music mode do nothing
+    Toy o; o.begin(N); o.setMode(Mode::Ball); o.musicTempo(true, 120); o.musicBeat(0); CHECK(parts(o, 1) == 0); }
+
   { Toy t; t.begin(N); t.setMode(Mode::Music);
     for (int f = 0; f < 100; f++) { t.step(0.02f); render(t, px.data(), 0.02f); }
     CHECK(lit(0, N) == 3 && px[150*3] > 0 && px[150*3] < 40 && t.moving()); }

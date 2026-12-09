@@ -134,6 +134,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float musAge = 99;                             // seconds since the app was last heard from
   float musPunch = 1, musGlow = 1;               // the dials: how big the hits are drawn, how bright the glow between them
   float musClock = 0;
+  bool musBeatOn = false;                        // the app is following a steady beat
+  float musBeatSec = 0.5f, musSinceBeat = 9;     // the beat's length, and how long ago the last one was
   float pongX = 0, pongV = 0;                // the ball: where it is, LEDs per second (it slows as it rolls, like a real ball)
   float pongSwing[2] = {0, 0};               // how hard each paddle was just swung (LEDs per second, fades quickly)
   uint8_t pongScore[2] = {0, 0};             // near end, far end
@@ -175,7 +177,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
     if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
-    if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; }
+    if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; }
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0; }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
@@ -615,7 +617,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   // ---------- Music ----------
   // The BTL Music app listens to what a computer is playing and tells the pad what's in it. Each kind of
   // event is a Part with its own look (kind):
-  //   1 kick    two soft pulses run outward from the middle of the strip, in the chord's colour
+  //   1 pulse   two soft pulses run outward from the middle of the strip, in the chord's colour. While the app
+  //             is following a steady beat, every BEAT sends them (reaching the ends in one beat, bigger on the
+  //             bar's "one"), so the main motion is always in time; with no steady beat, each bass hit does.
+  //   5 thump   a bass hit while the beat is running: a quick white-hot swell in the middle
   //   2 clap    a handful of short white blocks flash at random places
   //   3 hat     a few single LEDs twinkle pale gold
   //   4 note    one soft bloom opens somewhere and fades slowly, in a colour next to the chord's
@@ -631,12 +636,36 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     q->live = true; q->kind = kind; q->pos = at; q->vel = v; q->life = 1; q->decay = decay; q->phase = halfWidth; q->hue = hue;
     return q;
   }
+  // every packet: is a steady beat being followed, and how fast
+  void musicTempo(bool on, uint8_t bpm) {
+    musBeatOn = on && bpm > 0;
+    if (musBeatOn) musBeatSec = 60.0f / bpm;
+  }
+  // a beat lands now; pos = its place in the bar (0 = the "one")
+  void musicBeat(uint8_t pos) {
+    if (mode != Mode::Music) return;
+    musSinceBeat = 0;
+    float c = center();
+    float v = (len * 0.5f) / (musBeatSec > 0.2f ? musBeatSec : 0.2f);     // out to the ends in one beat
+    bool one = pos == 0;
+    float w = len * (one ? 0.05f : 0.03f) * musPunch; if (w < 1.5f) w = 1.5f;
+    float start = one ? 1.0f : 0.6f;                                      // how bright it sets off
+    float decay = start * 0.9f / (musBeatSec > 0.2f ? musBeatSec : 0.2f); // either way, nearly faded just as it arrives
+    for (int side = 0; side < 2; side++) {
+      Part* q = musAdd(1, c, side ? -v : v, decay, w, (uint8_t)musHue);
+      if (q) q->life = start;
+    }
+  }
   // strengths 0-1; 0 = that kind isn't in this event
   void musicHit(float kick, float clap, float hat, float note, float change) {
     if (mode != Mode::Music) return;
     float hi = hiEnd(), c = center();
     uint8_t hueNow = (uint8_t)musHue;
-    if (kick > 0) {
+    if (kick > 0 && musBeatOn) {               // the beat already drives the pulses: a bass hit is a thump in the middle
+      float w = len * 0.045f * musPunch; if (w < 2) w = 2;
+      Part* q = musAdd(5, c, 0, 5.0f, w, hueNow);
+      if (q) q->life = 0.5f + 0.5f * kick;
+    } else if (kick > 0) {
       float v = len * (0.9f + 0.9f * kick), w = len * 0.035f * musPunch; if (w < 1.5f) w = 1.5f;
       Part* a = musAdd(1, c, v, 1.5f, w, hueNow); Part* b = musAdd(1, c, -v, 1.5f, w, hueNow);
       if (a) a->life = 0.45f + 0.55f * kick;
@@ -659,7 +688,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (change > 0) { musWipeFrom = musHue; musWipe = 0; musWipeUp = !musWipeUp; }
   }
   void stepMusic(float dt) {
-    musClock += dt; musAge += dt;
+    musClock += dt; musAge += dt; musSinceBeat += dt;
+    if (musAge > 1.5f) musBeatOn = false;
     if (musAge > 1.5f) { musVol *= powf(0.2f, dt); musBass *= powf(0.2f, dt); musSwell *= powf(0.2f, dt); }   // the app went quiet: fade out
     // the glow's colour eases toward the chord's, the short way round the wheel; a change sweeps instead (see render)
     float d = fmodf(musHueTo - musHue + 384.0f, 256.0f) - 128.0f;
@@ -1452,6 +1482,7 @@ inline void renderMusic(const Toy& t, uint8_t* px) {
   }
   // the glow: dim, in the chord's colour, a little brighter with the volume and while the music swells
   float level = (0.05f + 0.20f * t.musVol + 0.12f * (t.musSwell > 0 ? t.musSwell : 0)) * t.musGlow;
+  if (t.musBeatOn) level += 0.07f * t.musGlow * expf(-t.musSinceBeat * 5.0f);   // the glow lifts a little on each beat
   if (level > 0.6f) level = 0.6f;
   float front = t.musWipeUp ? t.musWipe * (n + 12) - 6 : (1 - t.musWipe) * (n + 12) - 6;   // where a chord change's sweep has got to
   for (int i = 0; i < n; i++) {
@@ -1485,7 +1516,7 @@ inline void renderMusic(const Toy& t, uint8_t* px) {
       if (e <= 0) continue;
       float v = q.kind == 2 ? 1.0f : e * e;                                                    // clap: a hard block; the rest: soft
       add(i, col, v * bright);
-      if (q.kind == 1 && e > 0.75f) add(i, {255, 255, 255}, (e - 0.75f) * 2.0f * bright);     // kick: white-hot in the middle of each pulse
+      if ((q.kind == 1 || q.kind == 5) && e > 0.75f) add(i, {255, 255, 255}, (e - 0.75f) * 2.0f * bright);     // pulse / thump: white-hot in the middle
     }
   }
 }

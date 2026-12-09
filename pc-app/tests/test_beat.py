@@ -1,0 +1,89 @@
+"""The beat tracker, run through the whole detector on made-up tracks of known tempo."""
+import os, sys
+import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from btl_music.dsp import Analyzer, HOP
+from btl_music import synth
+
+SR = synth.SR
+
+
+def beats_of(x, sr=SR, block=1024):
+    a = Analyzer(sr); out = []; n = 0; bpm = 0.0
+    for i in range(0, len(x), block):
+        for f in a.feed(x[i:i + block]):
+            n += 1
+            if f.beat: out.append((n * HOP / sr, f.beat_pos))
+            bpm = f.bpm
+    return out, bpm, a
+
+
+def test_follows_the_beat_at_any_tempo():
+    for bpm in (84, 100, 120, 128, 150, 158):
+        x, truth = synth.drum_track(seconds=24, bpm=bpm)
+        beats, got_bpm, _ = beats_of(x)
+        kicks = np.array(truth["kick"])                              # this track has a kick on every beat
+        late = [t for t, _ in beats if 9 < t < kicks[-1] + 0.1]
+        want = int(((kicks > 9) & (kicks < kicks[-1] + 0.1)).sum())
+        err = np.array([t - kicks[np.argmin(abs(kicks - t))] for t in late]) * 1000
+        print(f"{bpm} BPM: follows at {got_bpm:.1f}, {len(late)}/{want} beats, off by {err.mean():+.0f} ms on average, {abs(err).max():.0f} ms at worst")
+        assert abs(got_bpm - bpm) < 1.5, bpm
+        assert abs(len(late) - want) <= 1, bpm                        # one beat per beat: no doubles, none dropped
+        assert abs(err).max() < 45 and -30 < err.mean() < 15, bpm     # on the beat, if anything a touch early
+        assert beats[0][0] < 8.0, bpm                                 # it locks on within a few seconds
+
+
+def test_the_one_comes_round_every_four_beats():
+    x, truth = synth.drum_track(seconds=30, bpm=120)
+    beats, _, _ = beats_of(x)
+    pos = [p for t, p in beats if 12 < t < 28]
+    assert all((b - a) % 4 == 1 for a, b in zip(pos, pos[1:])), pos   # 0 1 2 3 0 1 2 3 ...
+    assert set(pos) == {0, 1, 2, 3}
+
+
+def test_tempo_outside_the_range_is_followed_at_half_or_double():
+    x, _ = synth.drum_track(seconds=24, bpm=70)                      # slow: followed at double time
+    _, got, _ = beats_of(x); print("70 BPM track followed at", round(got, 1)); assert abs(got - 140) < 3
+    x, _ = synth.drum_track(seconds=24, bpm=172)                     # fast: followed at half time
+    _, got, _ = beats_of(x); print("172 BPM track followed at", round(got, 1)); assert abs(got - 86) < 3
+
+
+def test_no_beat_is_invented():
+    x, _ = synth.ambient_track()
+    beats, bpm, _ = beats_of(x); assert not beats and bpm == 0        # calm music with no pulse
+    rng = np.random.default_rng(1)
+    beats, bpm, _ = beats_of(rng.standard_normal(SR * 10) * 0.2); assert not beats and bpm == 0     # steady noise
+    t = np.arange(SR * 8) / SR
+    beats, bpm, _ = beats_of(np.sin(2 * np.pi * 220 * t) * 0.5); assert not beats                     # one held note
+    beats, bpm, _ = beats_of(np.zeros(SR * 5)); assert not beats and bpm == 0                         # silence
+
+
+def test_the_beat_survives_a_quiet_bar_and_stops_when_the_music_does():
+    x, truth = synth.drum_track(seconds=20, bpm=120)
+    gap = x.copy(); gap[int(10.0 * SR):int(12.0 * SR)] *= 0.02                                      # a breakdown: two seconds almost silent
+    beats, _, _ = beats_of(gap)
+    inside = [t for t, _ in beats if 10.1 < t < 11.9]
+    after = [t for t, _ in beats if 13 < t < 18]
+    kicks = np.array(truth["kick"])
+    err = np.array([t - kicks[np.argmin(abs(kicks - t))] for t in after]) * 1000
+    print(f"through a 2 s breakdown: {len(inside)} beats kept coming, back in step afterwards within {abs(err).max():.0f} ms")
+    assert 3 <= len(inside) <= 5 and abs(err).max() < 45
+    stop = np.concatenate([x[:int(12 * SR)], np.zeros(SR * 8)])                                     # the song ends
+    beats, bpm, _ = beats_of(stop)
+    assert not [t for t, _ in beats if t > 16.5] and bpm == 0                                        # the beat lamp goes dark within a few seconds
+
+
+def test_a_new_song_at_a_new_tempo_is_picked_up():
+    a, _ = synth.drum_track(seconds=16, bpm=100); b, tb = synth.drum_track(seconds=20, bpm=140)
+    x = np.concatenate([a, b]); beats, bpm, _ = beats_of(x)
+    kicks = np.array(tb["kick"]) + 16
+    late = [t for t, _ in beats if 26 < t < kicks[-1]]
+    err = np.array([t - kicks[np.argmin(abs(kicks - t))] for t in late]) * 1000
+    print(f"after a change from 100 to 140 BPM: following at {bpm:.1f}, worst {abs(err).max():.0f} ms")
+    assert abs(bpm - 140) < 2 and abs(err).max() < 45
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"): fn(); print("ok", name)
+    print("ALL BEAT TESTS PASSED")

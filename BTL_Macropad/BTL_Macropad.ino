@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.20.0"
+#define FW_VERSION "1.21.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -87,6 +87,7 @@ WiFiClient wifiClient;
 WiFiUDP udp;
 WiFiUDP musicUdp;                               // listens for the BTL Music app (pc-app/), see music_link.h
 music::Link musicLink;
+uint8_t musicBpm = 0;                            // the tempo the app is following (0 = no steady beat)
 uint32_t musicSeenMs = 0;                        // when the app was last heard (0 = never)
 panel::LightState st;
 
@@ -549,9 +550,12 @@ void pollMusic(uint32_t now) {
     music::Msg m;
     if (!music::parse(buf, got, m)) continue;
     musicSeenMs = now ? now : 1;
-    bool fresh = musicLink.fresh(m);
+    bool fresh = musicLink.fresh(m), beat = musicLink.freshBeat(m);
+    musicBpm = m.beatOn ? m.bpm : 0;
     if (!toyActive || paused || game.mode != toy::Mode::Music) continue;
     game.musicLevels(m.volume, m.bass, m.swell, m.hue);
+    game.musicTempo(m.beatOn, m.bpm);
+    if (beat && m.beatOn) game.musicBeat(m.beatPos);
     if (fresh) game.musicHit(m.kick, m.clap, m.hat, m.note, m.change);
   }
 }
@@ -1200,6 +1204,7 @@ void setupWeb() {
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
     d["music"] = musicOn; d["musicLights"] = musicCount;
+    d["musicBpm"] = musicBpm;
     d["musicApp"] = musicSeenMs != 0 && millis() - musicSeenMs < 2000;   // the BTL Music app is broadcasting right now
     d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
     d["alt"] = game.alt2;

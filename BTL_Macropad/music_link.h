@@ -8,7 +8,8 @@
 namespace music {
 
 const uint16_t PORT = 21555;
-const int SIZE = 18;
+const int SIZE = 18;        // the part every version of the app sends
+const int SIZE_BEAT = 21;   // with the beat fields (app 0.2.0 on)
 
 struct Msg {
   uint8_t seq = 0, evseq = 0;
@@ -16,6 +17,10 @@ struct Msg {
   float volume = 0, bass = 0, mid = 0, high = 0;             // levels 0-1
   uint8_t hue = 0;                                            // a colour for the current chord
   float swell = 0;                                            // -1..1: getting quieter / louder
+  bool hasBeat = false;                                       // this app version sends the beat fields
+  uint8_t beatSeq = 0, beatPos = 0;                           // counts the beats; the latest one's place in the bar (0 = the "one")
+  bool beatOn = false;                                        // a steady beat is being followed right now
+  uint8_t bpm = 0;
 };
 
 inline bool parse(const uint8_t* d, int len, Msg& m) {
@@ -26,6 +31,9 @@ inline bool parse(const uint8_t* d, int len, Msg& m) {
   m.hue = d[16];
   m.swell = ((int)d[17] - 128) / 127.0f;
   if (m.swell < -1) m.swell = -1;
+  m.hasBeat = len >= SIZE_BEAT;
+  if (m.hasBeat) { m.beatSeq = d[18]; m.beatPos = d[19] & 3; m.beatOn = (d[19] & 128) != 0; m.bpm = d[20]; }
+  else { m.beatSeq = 0; m.beatPos = 0; m.beatOn = false; m.bpm = 0; }
   return true;
 }
 
@@ -40,7 +48,17 @@ struct Link {
     lastEv = m.evseq;
     return true;
   }
-  void reset() { seen = false; }
+  // the same for beats
+  bool seenBeat = false;
+  uint8_t lastBeat = 0;
+  bool freshBeat(const Msg& m) {
+    if (!m.hasBeat) return false;
+    if (!seenBeat) { seenBeat = true; lastBeat = m.beatSeq; return false; }
+    if (m.beatSeq == lastBeat) return false;
+    lastBeat = m.beatSeq;
+    return true;
+  }
+  void reset() { seen = false; seenBeat = false; }
 };
 
 }  // namespace music

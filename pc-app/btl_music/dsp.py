@@ -19,6 +19,7 @@ Everything here is plain numpy with no audio device, so it's tested on synthetic
 from collections import deque
 from dataclasses import dataclass
 import numpy as np
+from .beat import BeatTracker
 
 N = 1024          # short window: drums
 HOP = 512
@@ -42,6 +43,9 @@ class Frame:
     high: float = 0.0
     hue: int = 0
     silent: bool = True
+    beat: bool = False        # a beat lands now (called slightly ahead of time by the beat tracker)
+    beat_pos: int = 0         # its place in the bar: 0 = the "one", then 1, 2, 3
+    bpm: float = 0.0          # 0 = no steady beat found (calm music, speech, silence)
 
 
 class _Onset:
@@ -100,6 +104,12 @@ class Analyzer:
         self.i_kick, self.i_low = band(35, 115), band(35, 250)
         self.i_mid, self.i_clap = band(250, 2000), band(1500, 6000)
         self.i_hat, self.i_high = band(7000, 16000), band(2000, 16000)
+        # the beat tracker's rhythm signal: rises in four wide bands, the low end counting most (so hi-hats on the
+        # off-beats can't pass for the beat)
+        self.beat_bands = [band(35, 115), band(115, 400), band(400, 3000), band(3000, 16000)]
+        self.beat_w = np.array([1.0, 0.7, 0.5, 0.25])
+        self.beat_prev = np.zeros(4)
+        self.beat = BeatTracker(self.hps)
         self.on_kick = _Onset(self.hps, 0.50, 0.16, rel=0.45)
         self.on_clap = _Onset(self.hps, 0.07, 0.09, k=KCLAP, rel=0.35)
         self.clap_prev = [np.zeros(int(self.i_clap.sum())), np.zeros(int(self.i_clap.sum()))]
@@ -152,7 +162,9 @@ class Analyzer:
             self.quiet_hops += 1
             self.vol_fast *= 0.9
             self.lv *= 0.9
+            self.beat.step(0.0, 0.0); self.beat_prev[:] = 0
             if self.quiet_hops > self.hps * 3:      # a long silence: forget the old levels, and warm up again when sound returns
+                self.beat.reset()
                 self.ref = 1e-7; self.band_ref[:] = 1e-9; self.warm = 0
             fr.volume = float(self.vol_fast); fr.hue = int(self.hue) & 255
             for o in (self.on_kick, self.on_hat): o.step(0.0)
@@ -221,6 +233,11 @@ class Analyzer:
             self.db_slow = float(np.clip(self.db_slow, self.db_fast - 9.0, self.db_fast + 9.0))   # never stuck for long after a big jump
         fr.swell = float(np.clip((self.db_fast - self.db_slow) / 6.0, -1, 1))
         if self.hop_n % EVERY2 == 0: fr.change = self._harmony()
+        be4 = np.array([np.log1p(100.0 * pw[m].sum() / self.ref) for m in self.beat_bands])
+        onset = float((np.maximum(0.0, be4 - self.beat_prev) * self.beat_w).sum())
+        self.beat_prev = be4
+        fr.beat, fr.beat_pos = self.beat.step(onset, float(be[0] / self.ref))
+        fr.bpm = self.beat.bpm
         fr.hue = int(self.hue) & 255
         return fr
 

@@ -10,7 +10,7 @@ h1{font-size:22px;margin:0 0 2px}.sub{color:var(--mute);font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:14px}
 .card h2{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
 #status{font-weight:600}#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
-.lamps{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.lamps{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}
 .lamp{border:1px solid var(--line);border-radius:8px;padding:12px 4px 8px;text-align:center;font-size:13px;color:var(--mute);transition:background .35s,color .35s,border-color .35s}
 .lamp i{display:block;width:22px;height:22px;border-radius:50%;margin:0 auto 6px;background:var(--line);transition:background .35s,box-shadow .35s}
 .lamp.on{color:var(--ink);border-color:var(--c);transition:none}.lamp.on i{background:var(--c);box-shadow:0 0 14px var(--c);transition:none}
@@ -31,6 +31,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 
 <div class="card"><h2>What it hears</h2>
 <div class="lamps">
+<div class="lamp" id="l_beat" style="--c:#fb923c"><i></i><span id="bpm">Beat</span></div>
 <div class="lamp" id="l_kick" style="--c:#ef4444"><i></i>Bass hit</div>
 <div class="lamp" id="l_clap" style="--c:#e5e5e5"><i></i>Clap / snare</div>
 <div class="lamp" id="l_hat" style="--c:#eab308"><i></i>Hi-hat</div>
@@ -39,7 +40,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 </div>
 <div class="bars"><span>Volume</span><div class="bar"><b id="b_volume"></b></div><span>Bass</span><div class="bar"><b id="b_bass"></b></div>
 <span>Middle</span><div class="bar"><b id="b_mid"></b></div><span>Treble</span><div class="bar"><b id="b_high"></b></div></div>
-<div class="sub" style="margin-top:10px">Each lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
+<div class="sub" style="margin-top:10px">The Beat lamp follows the song's pulse once it has heard a few seconds of it, and stays dark for music without a steady beat. Each other lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
 <div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">Getting it wrong? Press this right after, and send the file it saves so the app can be tuned on your music.</span></div></div>
 
 <div class="card"><h2>Settings</h2>
@@ -52,7 +53,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="card"><div class="row"><div class="sub" id="foot"></div><button id="quit">Quit BTL Music</button></div>
 <div class="sub" style="margin-top:8px">On the pad: start the light toy and pick the <b>Music</b> mode. The pad's own page says whether it can hear this app.</div></div>
 </main><script>
-const $=s=>document.querySelector(s),KINDS=["kick","clap","hat","note","change"];
+const $=s=>document.querySelector(s),KINDS=["beat","kick","clap","hat","note","change"];
 let last=null,touched=0,gone=0;
 async function post(path,body){try{return await (await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})})).json()}catch(e){return null}}
 function flash(k){const e=$("#l_"+k);e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),k=="change"?600:120)}
@@ -63,6 +64,7 @@ function show(s){
   $("#device").textContent=s.device?"Sound from: "+s.device:"";
   $("#err").textContent=s.error||"";
   if(last)for(const k of KINDS)if(s.counts[k]!=last.counts[k])flash(k);
+  $("#bpm").textContent=s.bpm?"Beat · "+Math.round(s.bpm)+" BPM":"Beat (none yet)";
   for(const k of["volume","bass","mid","high"])$("#b_"+k).style.width=Math.round(Math.min(1,s.levels[k])*100)+"%";
   if(Date.now()-touched>1500){$("#sens").value=s.settings.sensitivity;$("#delay").value=s.settings.delay_ms;$("#auto").checked=s.autostart}
   $("#delayv").textContent=(+$("#delay").value)+" ms";
