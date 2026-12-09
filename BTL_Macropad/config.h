@@ -33,6 +33,7 @@ enum class Act : uint8_t {
   Json,        // body = raw WLED JSON, text2 = "main" or "all"
   Note,        // notepad: remember what the main light (or the toy) is showing right now, to look up later
   Music,       // n = a WLED sound-reactive effect id: lights dance to sound sent over the network; press again to go back
+  Mirror,      // the other lights take on the main light's look and keep following it (WLED sync); press again to stop following
   Count
 };
 
@@ -60,6 +61,7 @@ static const ActInfo ACTS[] = {
   {Act::Pause,       "pause",    "Pause / resume motion (toy and all lights)"},
   {Act::Note,        "note",     "Notepad: remember this look"},
   {Act::Music,       "music",    "WLED music effect on/off"},
+  {Act::Mirror,      "mirror",   "Other lights copy the main light (on/off)"},
   {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
   {Act::Json,        "json",     "Custom WLED command"},
 };

@@ -144,7 +144,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div id="bar"><div class="in"><span id="msg"></span><button class="pri" onclick="save()">Save</button></div></div>
 <script>
 const $=s=>document.querySelector(s);
-const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
+const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
 // WLED's sound-reactive effects that suit a strip (ids are fixed in WLED)
 const MUSICFX=[[132,"Gravimeter (volume bar)"],[156,"Gravcenter"],[157,"Gravcentric"],[158,"Gravfreq"],[159,"DJ Light"],[137,"Freqwave"],[138,"Freqmatrix"],[141,"Freqpixels"],[140,"Waterfall"],[130,"Juggles"],[131,"Matripix"],[135,"Midnoise"],[136,"Noisemeter"],[128,"Pixels"],[129,"Pixelwave"],[133,"Plasmoid"],[134,"Puddles"],[144,"Puddlepeak"],[148,"Ripple Peak"],[143,"Noisefire"],[145,"Noisemove"],[163,"Blurz"],[185,"Rocktaves"]];
@@ -266,7 +266,7 @@ function renderOrder(){const box=$("#toyOrder");if(!box)return;box.innerHTML="";
 function actText(a){if(!a||!a.t||a.t=="none")return"—";const n=a.n;
   switch(a.t){case"preset":return PRE[n]||("Preset "+n);case"save":return"Save to preset "+n;case"bri":return"Brightness "+Math.round((n||0)/2.55)+"%";
     case"color":return"Color #"+(a.s||"");case"fx":return FX[n]||("Effect "+n);case"pal":return PAL[n]||("Palette "+n);case"toy":return"Toy: "+(TOYS[n]||"Ball");
-    case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";case"note":return"Note this look";case"music":return"Music mode"+((MUSICFX.find(x=>x[0]==n)||[])[1]?": "+MUSICFX.find(x=>x[0]==n)[1]:"");
+    case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";case"note":return"Note this look";case"mirror":return"Others copy main light";case"music":return"Music mode"+((MUSICFX.find(x=>x[0]==n)||[])[1]?": "+MUSICFX.find(x=>x[0]==n)[1]:"");
     case"toylight":return"Toy: next light";case"url":return"Web address";case"json":return"Custom command";case"all":return"All lights on/off"}
   const f=ACTS.find(x=>x[0]==a.t);return f?f[1]:a.t}
 let padEls={},padPrev={},padTimer=null,padSeen=false;
@@ -399,7 +399,7 @@ async function loadLooks(){const box=$("#looks");try{const L=await api("/api/loo
   for(let i=L.length-1;i>=0;i--){const e=L[i];const t=el("span",{class:"t"});
     if(e.toy!==undefined)t.textContent="Light toy: "+shortMode(e.toy);
     else{(e.col||[]).slice(0,3).forEach(c=>{if(c&&(c[0]||c[1]||c[2]))t.append(el("i",{class:"sw",style:"background:"+hex(c),title:hex(c)}))});
-      t.append(" "+(FX[e.fx]||("Effect "+e.fx))+" · "+(PAL[e.pal]||("Palette "+e.pal))+" · speed "+e.sx+" · intensity "+e.ix+" · brightness "+Math.round(e.bri/2.55)+"%")}
+      t.append(" "+(FX[e.fx]||("Effect "+e.fx))+" · "+(PAL[e.pal]||("Palette "+e.pal))+" · speed "+e.sx+" · intensity "+e.ix+" · brightness "+Math.round(e.bri/2.55)+"%"+(e.ps?" · from preset "+e.ps+(PRE[e.ps]?": "+PRE[e.ps]:""):"")+(e.pl?" · playlist "+e.pl+(PRE[e.pl]?": "+PRE[e.pl]:""):""))}
     box.append(el("div",{class:"look"},el("b",{},String(i+1)),t,
       el("button",{class:"sm",on:{click:async()=>{try{const r=await post("/api/looks",{show:i});msg(r.ok?"Showing it":r.err,r.ok?"ok":"err")}catch(x){msg(x.message,"err")}}}},"Show it"),
       el("button",{class:"sm bad",title:"Delete this note",on:{click:async()=>{if(!confirm("Delete this note?"))return;try{await post("/api/looks",{del:i});loadLooks()}catch(x){msg(x.message,"err")}}}},"✕")))}

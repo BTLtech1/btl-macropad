@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.22.5"
+#define FW_VERSION "1.23.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -614,6 +614,35 @@ bool saveLooks(JsonDocument& d) {
   bool ok = serializeJson(d, f) > 0; f.close();
   return ok;
 }
+// Mirror: every other light of mine takes on what the main light is showing right now (which also stops any
+// playlist it was running), and from then on follows it through WLED's own sync: the main light announces its
+// changes, the others listen. Off: the main light stops announcing; the others keep what they have.
+bool mirrorOn = false;
+bool setMirror(bool on) {
+  if (conf.lightCount < 2) return false;
+  if (!on) { sendTo(0, "{\"udpn\":{\"send\":false}}"); mirrorOn = false; return true; }
+  String body;
+  if (!getJson(conf.lights[0], "/json/state", body, 1500)) return false;
+  JsonDocument want; want["bri"] = true; want["on"] = true;
+  JsonObject ws = want["seg"][0].to<JsonObject>();
+  ws["fx"] = true; ws["pal"] = true; ws["sx"] = true; ws["ix"] = true; ws["col"] = true;
+  JsonDocument s;
+  if (deserializeJson(s, body, DeserializationOption::Filter(want))) return false;
+  JsonVariantConst seg = s["seg"][0];
+  if (seg.isNull()) return false;
+  JsonDocument out;
+  out["on"] = s["on"] | true; out["bri"] = s["bri"] | 128;
+  out["udpn"]["recv"] = true;
+  JsonObject o = out["seg"].to<JsonObject>();
+  o["fx"] = seg["fx"] | 0; o["pal"] = seg["pal"] | 0; o["sx"] = seg["sx"] | 128; o["ix"] = seg["ix"] | 128; o["col"] = seg["col"];
+  String msg; serializeJson(out, msg);
+  stopToy(false, "the other lights were set to copy the main one");
+  bool any = false;
+  for (int i = 1; i < conf.lightCount; i++) any |= postOne(conf.lights[i], msg.c_str());
+  sendTo(0, "{\"udpn\":{\"send\":true}}");
+  mirrorOn = any;
+  return any;
+}
 bool noteLook() {
   JsonDocument looks; loadLooks(looks);
   JsonArray arr = looks.as<JsonArray>();
@@ -625,6 +654,7 @@ bool noteLook() {
     if (!getJson(conf.lights[0], "/json/state", body, 1500)) return false;
     JsonDocument want; want["bri"] = true;
     JsonObject ws = want["seg"][0].to<JsonObject>();
+    want["ps"] = true; want["pl"] = true;      // and which preset / playlist it came from, if any (-1 = none)
     ws["fx"] = true; ws["pal"] = true; ws["sx"] = true; ws["ix"] = true; ws["col"] = true;
     JsonDocument s;
     if (deserializeJson(s, body, DeserializationOption::Filter(want))) return false;
@@ -634,6 +664,8 @@ bool noteLook() {
     one["fx"] = seg["fx"] | 0; one["pal"] = seg["pal"] | 0;
     one["sx"] = seg["sx"] | 128; one["ix"] = seg["ix"] | 128;
     one["col"] = seg["col"];
+    if ((s["ps"] | -1) > 0) one["ps"] = s["ps"] | -1;
+    if ((s["pl"] | -1) > 0) one["pl"] = s["pl"] | -1;
   }
   while ((int)arr.size() >= MAX_LOOKS) arr.remove(0);
   arr.add(one);
@@ -745,6 +777,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
     case Act::None: return true;
     case Act::Pause: setPaused(!paused, true); return true;
     case Act::Note: { bool ok = noteLook(); flash(ok ? 3 : 1); return ok; }   // 3 blinks = noted
+    case Act::Mirror: { bool on = !mirrorOn; bool ok = setMirror(on); flash(!ok ? 3 : on ? 2 : 1); return ok; }
     case Act::Music: {                          // press again to go back to what was showing
       bool on = !musicOn;
       bool ok = setMusic(on, a.n > 0 ? a.n : 132);
@@ -1226,7 +1259,7 @@ void setupWeb() {
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
-    d["music"] = musicOn; d["musicLights"] = musicCount;
+    d["mirror"] = mirrorOn; d["music"] = musicOn; d["musicLights"] = musicCount;
     d["musicBpm"] = musicBpm;
     d["musicApp"] = musicSeenMs != 0 && millis() - musicSeenMs < 2000;   // the BTL Music app is broadcasting right now
     d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
