@@ -52,7 +52,8 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div id="lights" style="margin-top:8px"></div>
 <div class="row" style="margin-top:10px;justify-content:flex-start"><button id="find">Find my lights</button><span class="sub" id="findmsg"></span></div>
 <div class="row" style="margin-top:8px;justify-content:flex-start"><input id="addr" placeholder="or type a light's address, like 192.168.1.50" style="flex:1;min-width:200px;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><button id="add">Add</button></div>
-<label for="lmode">What to play</label><select id="lmode" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></select>
+<label for="lmode" style="margin-top:12px">What to play</label><select id="lmode" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></select>
+<div id="ldials"></div>
 <label class="chk"><input type="checkbox" id="lflip"> Flip it end for end (runs the other way along the strip: the bars fill the other way)</label>
 <div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. If a pad is running its own toy on the same light, use one or the other.</div></div>
 
@@ -86,11 +87,21 @@ function show(s){
   $("#updcard").style.display=s.update?"":"none";if(s.update){$("#updtxt").textContent="Version "+s.latest+" is out (you have "+s.version+").";$("#updlink").href=s.download}
   $("#foot").textContent="Version "+s.version+" · "+s.sent+" messages sent · sending on "+(s.networks.length?s.networks.join(", "):"no network");
   last=s}
+let dkey="",dTouched=0;
+function showDials(w){const box=$("#ldials"),key=w.mode+":"+w.dials.length;
+  if(key!=dkey){dkey=key;box.textContent="";
+    for(const d of w.dials){const lab=document.createElement("label");lab.textContent=d.label;const num=document.createElement("span");num.id="dv"+d.which;lab.append(num);
+      const r=document.createElement("input");r.type="range";r.min=d.min;r.max=d.max;r.step=1;r.value=d.value;r.id="dial"+d.which;
+      r.addEventListener("input",()=>{dTouched=Date.now();if(d.base!=null)num.textContent=": "+(d.base+ +r.value);clearTimeout(r._t);r._t=setTimeout(()=>post("/dial",{mode:w.mode,which:d.which,value:+r.value}),80)});
+      const ends=document.createElement("div");ends.className="ends";const a=document.createElement("span"),b=document.createElement("span");a.textContent=d.ends[0];b.textContent=d.ends[1];ends.append(a,b);
+      box.append(lab,r,ends)}}
+  if(Date.now()-dTouched>1500)for(const d of w.dials){const r=$("#dial"+d.which);if(r){r.value=d.value;$("#dv"+d.which).textContent=d.base!=null?": "+(d.base+d.value):""}}}
 let lkey="";
 function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent="";return}
   if(Date.now()-touched>1500)$("#lon").checked=w.on;
   const m=$("#lmode");if(!m.options.length){for(const[k,v]of Object.entries(w.modes).sort((a,b)=>(a[0]==19?-1:b[0]==19?1:a[1].localeCompare(b[1]))))m.append(new Option(v,k))}
   if(Date.now()-touched>1500){m.value=w.mode;$("#lflip").checked=w.flip}
+  showDials(w);
   const use=w.lights.filter(l=>l.use);
   $("#lstat").textContent=!w.engine?w.engine_error:!w.on?"":!use.length?"No lights ticked yet. Press Find my lights.":w.playing?"Playing on "+use.filter(l=>l.state=="on").length+" light"+(use.filter(l=>l.state=="on").length==1?"":"s")+".":w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
   $("#lstat").style.color=!w.engine?"var(--bad)":w.playing?"var(--ok)":"";

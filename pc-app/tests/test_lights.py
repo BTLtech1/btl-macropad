@@ -53,6 +53,10 @@ def test_engine_draws_the_music():
         gaps += sum(lit[k * 20 + 17:k * 20 + 20] != [False] * 3 for k in range(6))
     print("music bars on 120 LEDs: tallest bass bar", low, "tallest treble bar", high, "of 17")
     assert low >= 12 and high >= 6 and gaps == 0
+    # the sliders are the pad's dials: "how many bars" at its lowest leaves two bars, i.e. two dim base LEDs when idle
+    assert lights.clean_dials({"20": [99, -99], "15": ["x"], "7": [1, 1]}) == {"19": [0, 0], "20": [8, -4], "15": [0, 0], "16": [0, 0]}
+    t = lights.Toy(120, 20, seed=1); t.dial(1, -4); px = t.frame(0.02)
+    assert sum(1 for i in range(120) if any(px[i * 3:i * 3 + 3])) == 2
     assert lights.Toy(99999).leds == lights.engine().btl_max_leds()
 
 
@@ -139,6 +143,15 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     show.last_sound = time.monotonic() + 60                                     # (as if music were playing)
     core.settings = app.clean_settings(dict(core.settings, light_mode=20, lights_flip=False)); core.apply_settings(); time.sleep(0.5)
     assert w.frames[-1][1][4:7] != b"\0\0\0" and w.frames[-1][1][-3:] == b"\0\0\0"
+    # a slider reaches the running show: fewer bars = fewer lit base LEDs (music has stopped, so that's all that's lit... once the bars have sunk)
+    count = lambda: sum(1 for i in range(90) if any(w.frames[-1][1][4 + i * 3:7 + i * 3]))
+    assert count() == 6
+    core.settings = app.clean_settings(dict(core.settings, light_dials={"20": [0, -4]})); core.apply_settings(); time.sleep(0.4)
+    assert count() == 2 and show.state()["dials"][1]["value"] == -4 and show.state()["dials"][1]["base"] == 6
+    core.settings = app.clean_settings(dict(core.settings, light_dials={"20": [0, 2]})); core.apply_settings(); time.sleep(0.4)
+    assert count() == 8
+    core.settings = app.clean_settings(dict(core.settings, light_dials={})); core.apply_settings(); time.sleep(0.4)
+    assert count() == 6
     core.settings = app.clean_settings(dict(core.settings, lights_flip=True)); core.apply_settings(); time.sleep(0.5)
     assert w.frames[-1][1][4:7] == b"\0\0\0" and w.frames[-1][1][-3:] != b"\0\0\0"
     show.last_sound = 0; core.settings = app.clean_settings(dict(core.settings, light_mode=15, lights_flip=False)); core.apply_settings(); time.sleep(0.3)

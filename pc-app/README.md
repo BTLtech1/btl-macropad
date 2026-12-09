@@ -18,7 +18,7 @@ A small Windows app that listens to whatever the computer is playing, works out 
 
 Download `BTL-Music.exe` from the [install page](https://btltech1.github.io/btl-macropad/#music), open it, and play music. Without a pad: under **Play on your lights** press **Find my lights** and tick the box; the lights are taken over while music plays and go back to normal a few seconds after it stops. **Music bars** draws the sound as level bars instead: the strip split into sections with dark gaps, one bar per pitch range from bass to treble. The same card can also play the modes that run by themselves (Beams, Fusion, Pac-Man, Swarm, Rain, Rain vs Fire). With a pad: pick the **Music** mode on it. A page opens in your browser with a lamp for each kind of sound, a "how much it picks up" slider, and a delay for Bluetooth speakers.
 
-The page shows the app's version and says when a newer one is out (it checks the install page a few times a day).
+Each choice has sliders for what the pad's two dials would set (how tall the bars reach and how many there are, the beams' speed and number, and so on), and a tick box to flip the picture end for end. The page shows the app's version and says when a newer one is out (it checks the install page a few times a day).
 
 ## How it's built
 

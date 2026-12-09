@@ -63,7 +63,7 @@ def settings_path():
     return os.path.join(base, APP_NAME, "settings.json")
 
 
-DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "lights": [], "lights_on": False, "lights_flip": False, "light_mode": lightlib.MODE_MUSIC}
+DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "lights": [], "lights_on": False, "lights_flip": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
 
 
 def load_settings(path=None):
@@ -89,6 +89,7 @@ def clean_settings(s):
     out["lights"] = seen
     out["lights_on"] = bool(s.get("lights_on", False))
     out["lights_flip"] = bool(s.get("lights_flip", False))
+    out["light_dials"] = lightlib.clean_dials(s.get("light_dials"))
     try: out["light_mode"] = int(s["light_mode"]) if int(s["light_mode"]) in lightlib.MODES else lightlib.MODE_MUSIC
     except Exception: pass
     return out
@@ -227,7 +228,7 @@ class Core:
     def apply_settings(self):
         self.an.sens = self.settings["sensitivity"]
         self.sender.delay = self.settings["delay_ms"] / 1000.0
-        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"])
+        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"], self.settings["light_dials"])
 
     def find_lights(self):
         """Looks for WLED lights on this computer's network and adds the new ones (ticked)."""
@@ -350,6 +351,12 @@ def make_handler(core):
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
                 return self._send(200, json.dumps(core.state()))
+            if self.path == "/dial":                   # one slider of the light show: {mode, which, value}
+                d = {k: list(v) for k, v in core.settings["light_dials"].items()}
+                try: d[str(int(body["mode"]))][int(body["which"]) & 1] = int(body["value"])
+                except Exception: return self._send(400, "{}")
+                core.settings = clean_settings(dict(core.settings, light_dials=d)); core.apply_settings(); save_settings(core.settings)
+                return self._send(200, "{}")
             if self.path == "/check":
                 core.checked = False; core.check_now = True
                 return self._send(200, "{}")

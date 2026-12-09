@@ -18,6 +18,30 @@ MODE_MUSIC = 19
 # the modes that play by themselves (numbers are the pad's toy::Mode)
 MUSIC_MODES = (19, 20)             # these follow the sound; the rest play by themselves
 MODES = {19: "Music (follows what's playing)", 20: "Music bars (level bars, bass to treble)", 15: "Beams", 16: "Fusion", 14: "Pac-Man", 10: "Swarm (fireflies)", 9: "Rain", 11: "Rain vs Fire"}
+# The pad's two dials, as sliders. Per mode: (which dial, label, fewest clicks, most clicks, what the ends mean,
+# and for a slider that counts things, the count at 0 clicks). A value is clicks away from how the mode starts
+# out; the ranges stop where the toy's own limits are, so a slider can never get out of step with it.
+DIALS = {
+    19: [(0, "Size of the hits", -10, 8, ("Small", "Big"), None), (1, "Glow between the hits", -10, 10, ("None", "Bright"), None)],
+    20: [(0, "How tall the bars reach", -10, 8, ("Short", "Tall"), None), (1, "How many bars", -4, 2, ("2", "8"), 6)],
+    15: [(0, "Speed", -23, 9, ("A crawl", "Fast"), None), (1, "How many beams", -5, 14, ("1", "20"), 6)],
+    16: [(1, "Speed", -11, 7, ("Slow", "Fast"), None)],
+}
+
+
+def clean_dials(d):
+    """{mode: [toy dial clicks, second dial clicks]} with every value inside its slider's range."""
+    out = {}
+    for mode, defs in DIALS.items():
+        v = [0, 0]
+        got = (d or {}).get(str(mode), (d or {}).get(mode)) if isinstance(d, dict) else None
+        for which, _, lo, hi, _, _ in defs:
+            try: v[which] = max(lo, min(hi, int(got[which])))
+            except Exception: pass
+        out[str(mode)] = v
+    return out
+
+
 QUIET_AFTER = 6.0                   # seconds of silence before Music lets go of the lights
 MAX_LIGHTS = 8
 
@@ -145,6 +169,8 @@ class Light:
         self.state = "idle"            # idle -> starting -> on, or failed
         self.error = ""
         self.toy = None
+        self.mode = None               # the mode its toy is in
+        self.applied = [0, 0]          # dial clicks given to its toy so far
         self.turned_on = False         # it was off and we switched it on: off again when we let go
         self.tried = 0.0
 
@@ -160,6 +186,7 @@ class Show(threading.Thread):
         self.on = False
         self.mode = MODE_MUSIC
         self.flip = False              # draw end for end
+        self.dials = clean_dials(None)
         self.packets = deque()
         self.last_sound = 0.0
         self.playing = False           # frames are going out right now
@@ -170,8 +197,9 @@ class Show(threading.Thread):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     # --- settings ---
-    def configure(self, lights, on, mode, flip=False):
+    def configure(self, lights, on, mode, flip=False, dials=None):
         self.flip = bool(flip)
+        self.dials = clean_dials(dials)
         """lights: [{'addr','name','use'}] as saved. Keeps the lights already running."""
         with self.lock:
             old = {L.addr: L for L in self.lights}
@@ -183,10 +211,7 @@ class Show(threading.Thread):
                 new.append(L)
             gone = list(old.values()) + [L for L in new if not L.use]
             self.lights = new
-            if mode != self.mode:
-                self.mode = mode
-                for L in new:
-                    if L.toy: L.toy.lib.btl_mode(L.toy.h, mode)
+            self.mode = mode                   # (each light's toy is switched over by the show thread)
             self.on = bool(on)
         for L in gone: self._release(L)
 
@@ -213,7 +238,7 @@ class Show(threading.Thread):
             if st.get("lor", 0) != 0: fix["lor"] = 0
             if fix: http_json(L.addr, "/json/state", fix)
             if L.toy: L.toy.close()
-            L.toy = Toy(L.leds, self.mode)
+            L.toy = Toy(L.leds, self.mode); L.mode = self.mode; L.applied = [0, 0]
             L.error = ""; L.state = "on"
         except Exception as e:
             L.error = str(e) if isinstance(e, ValueError) else (engine_error or "couldn't reach it (is it on, and on this network?)")
@@ -260,6 +285,12 @@ class Show(threading.Thread):
                 toy = L.toy
                 if L.state != "on" or not toy: continue
                 try:
+                    if L.mode != self.mode:                     # a different mode was picked: it starts out fresh
+                        L.mode = self.mode; toy.lib.btl_mode(toy.h, L.mode); L.applied = [0, 0]
+                    want = self.dials.get(str(L.mode), [0, 0])
+                    for which in (0, 1):                        # the sliders: turn its dials to match
+                        if want[which] != L.applied[which]:
+                            toy.dial(which, want[which] - L.applied[which]); L.applied[which] = want[which]
                     for p in pk: toy.music(p)
                     for d in dnrgb(flipped(toy.frame(dt)) if self.flip else toy.frame(dt)): self.sock.sendto(d, (L.ip(), self.udp_port))
                     sent = True
@@ -272,6 +303,8 @@ class Show(threading.Thread):
         for L in self.lights: self._release(L)
 
     def state(self):
-        return {"on": self.on, "mode": self.mode, "flip": self.flip, "playing": self.playing, "frames": self.frames, "scanning": self.scanning,
+        return {"on": self.on, "mode": self.mode, "flip": self.flip,
+                "dials": [{"which": w, "label": lab, "min": lo, "max": hi, "ends": ends, "base": base, "value": self.dials[str(self.mode)][w]}
+                          for w, lab, lo, hi, ends, base in DIALS.get(self.mode, [])], "playing": self.playing, "frames": self.frames, "scanning": self.scanning,
                 "engine": engine() is not None, "engine_error": engine_error, "lights": [L.info() for L in self.lights],
                 "waiting": self.on and self.mode in MUSIC_MODES and not self.wanted(time.monotonic())}
