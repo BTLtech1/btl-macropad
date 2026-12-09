@@ -121,6 +121,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float beamMul = 1;         // Beams: speed, set by the dial
   int beamWant = 6;          // Beams: how many to keep on the strip, set by the second dial
   float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
+  float pinPlunge[2] = {0, 0}, pinPlungeT[2] = {0, 0}, pinLaunch[2] = {0, 0};   // Pinball plunger per paddle: wind-up (LEDs), seconds since it was last wound, seconds of launch left
   uint32_t pinSeed = 1;      // Pinball: which LEDs sparkle in which colour as the explosion dissolves
   // Pong: pos / pos2 are the paddles (how far each has swung out from its end)
   float pongX = 0, pongV = 0;                // the ball: where it is, LEDs per second (it slows as it rolls, like a real ball)
@@ -156,7 +157,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = beamMul = 1; beamWant = 6; pinCharge = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
+    anchor = center(); trailMul = gravMul = rate = beamMul = 1; beamWant = 6; pinCharge = 0; pinPlunge[0] = pinPlunge[1] = pinPlungeT[0] = pinPlungeT[1] = pinLaunch[0] = pinLaunch[1] = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -194,9 +195,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target > pongZone()) target = pongZone();
         return;
       case Mode::Pinball:                       // the near paddle
+        if (pinLaunch[0] > 0) return;           // mid-launch: it's on its own
         target += clicks * stride();
         if (target > target2 - 2) target = target2 - 2;
-        if (target < 0) target = 0;
+        if (target < 0) {                       // forced back into its corner: that winds up the plunger
+          if (pos < 2.0f) { pinPlunge[0] += -target; if (pinPlunge[0] > pinPlungeMax()) pinPlunge[0] = pinPlungeMax(); pinPlungeT[0] = 0; }
+          target = 0;
+        }
         return;
       case Mode::Pacman:                        // the dial moves Pac-Man (not while he's dying or the level is flashing)
         if (pmDead > 0 || pmWin > 0) return;
@@ -299,9 +304,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target2 < hi - pongZone()) target2 = hi - pongZone();
         return;
       case Mode::Pinball:                       // the far paddle: turning "up" pushes it in toward the middle
+        if (pinLaunch[1] > 0) return;
         target2 -= clicks * stride();
         if (target2 < target + 2) target2 = target + 2;
-        if (target2 > hi) target2 = hi;
+        if (target2 > hi) {
+          if (pos2 > hi - 2.0f) { pinPlunge[1] += target2 - hi; if (pinPlunge[1] > pinPlungeMax()) pinPlunge[1] = pinPlungeMax(); pinPlungeT[1] = 0; }
+          target2 = hi;
+        }
         return;
       case Mode::Pacman:                        // a second player hurries the ghosts along
         if (clicks > 0 && !pmBlue) pmPush += clicks * stride() * 0.5f;
@@ -619,11 +628,15 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // ---------- Pinball ----------
   // pos / pos2 are the two paddles (near and far end). A ball is a Part: phase = its colour,
-  // life = seconds it stays "hot" (hit hard: passes through other balls, mixing colours), decay = bump flash.
-  // Squeeze the paddles until the balls have no room left and everything explodes.
+  // life = seconds it stays "hot" (passes through other balls, mixing colours), kind = which paddle made it hot (1 near, 2 far).
+  // The plunger: force a paddle back into its own corner (keep turning it into the end of the strip) to wind
+  // it up, let go, and it fires out. The ball that launch hits goes hot. If a hot ball gets all the way to the
+  // other paddle while still hot, a new ball pops out there. Pack every ball into one block and it explodes.
+  static const int PIN_MAX_BALLS = 10;
+  float pinPlungeMax() const { return len * 0.25f; }                              // a full wind-up
+  float pinPlungeMin() const { float m = len * 0.04f; return m < 2 ? 2 : m; }     // less than this is just bumping the end
   float pinR() const { float r = len * 0.012f; return r < 1.5f ? 1.5f : r; }      // ball radius
   float pinPad() const { float w = len * 0.008f; return w < 1 ? 1 : w; }          // paddle half-width
-  float pinHot() const { return len * 1.2f; }                                     // leaving a paddle this fast = hot
   void pinballServe() {
     int n0 = len < 40 ? 3 : 5;
     float lo = pos + pinPad() + pinR(), room = (pos2 - pinPad() - pinR()) - lo;
@@ -635,25 +648,61 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   void stepPinball(float dt) {
     float hi = hiEnd(), r = pinR(), pw = pinPad();
     flashGlow *= powf(0.12f, dt);
-    // paddles follow the dials
-    float k = dt * 10.0f; if (k > 1) k = 1;
+    // the plungers: wound up by input(), fired a moment after the winding stops
+    for (int i = 0; i < 2; i++) {
+      if (pinLaunch[i] > 0) {
+        pinLaunch[i] -= dt;
+        if (pinLaunch[i] <= 0) { pinLaunch[i] = 0; if (i) target2 = hi; else target = 0; }   // and back to its corner
+      } else if (pinPlunge[i] > 0) {
+        pinPlungeT[i] += dt;
+        if (pinPlungeT[i] > 0.22f) {
+          if (pinPlunge[i] >= pinPlungeMin()) {
+            float reach = pinPlunge[i] * 1.6f;
+            if (i) { target2 = hi - reach; if (target2 < target + 2) target2 = target + 2; }
+            else   { target = reach; if (target > target2 - 2) target = target2 - 2; }
+            pinLaunch[i] = 0.45f;
+          }
+          pinPlunge[i] = 0;
+        }
+      }
+    }
+    // paddles follow the dials (a launching one moves much faster)
+    float kA = dt * (pinLaunch[0] > 0 ? 28.0f : 10.0f), kB = dt * (pinLaunch[1] > 0 ? 28.0f : 10.0f);
+    if (kA > 1) kA = 1;
+    if (kB > 1) kB = 1;
     float oldA = pos, oldB = pos2;
-    pos += (target - pos) * k; pos2 += (target2 - pos2) * k;
+    pos += (target - pos) * kA; pos2 += (target2 - pos2) * kB;
     float vA = (pos - oldA) / dt, vB = (pos2 - oldB) / dt;
     float left = pos + pw + r, right = pos2 - pw - r;       // where a ball's centre can be
     int count = 0;
+    for (auto& q : parts) if (q.live) count++;
     for (auto& q : parts) {
       if (!q.live) continue;
-      count++;
-      if (q.life > 0) q.life -= dt;
+      if (q.life > 0) { q.life -= dt; if (q.life <= 0) { q.life = 0; q.kind = 0; } }
       q.decay *= powf(0.03f, dt);
       q.vel *= powf(0.80f, dt);                              // rolls to a stop if you leave it alone
       if (fabsf(q.vel) < 0.6f) q.vel = 0;
-      float top = len * 1.5f; if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
+      float top = len * (q.life > 0 ? 2.2f : 1.5f); if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
       q.pos += q.vel * dt;
-      // a paddle is a moving wall: the ball leaves with the paddle's push added
-      if (q.pos < left)  { q.pos = left;  if (q.vel < vA) { q.vel = vA + (vA - q.vel) * 0.9f; if (q.vel > pinHot()) q.life = 2.5f; } }
-      if (q.pos > right) { q.pos = right; if (q.vel > vB) { q.vel = vB + (vB - q.vel) * 0.9f; if (-q.vel > pinHot()) q.life = 2.5f; } }
+      // a paddle is a moving wall, and a slightly bouncy one: the ball leaves with the paddle's push added
+      for (int side = 0; side < 2; side++) {
+        bool hit = side ? q.pos > right : q.pos < left;
+        if (!hit) continue;
+        q.pos = side ? right : left;
+        float vP = side ? vB : vA;
+        bool closing = side ? q.vel > vP : q.vel < vP;
+        if (!closing) continue;
+        if (q.life > 0 && q.kind == (side ? 1 : 2)) {        // a hot ball made it right across: a new ball pops out here
+          q.life = 0; q.kind = 0;
+          if (count < PIN_MAX_BALLS) {
+            float out = side ? -1.0f : 1.0f;
+            if (fusionAdd(q.pos + out * 2 * r, out * len * 0.35f, rand01() * 256.0f, 0)) count++;
+            for (int k2 = 0; k2 < 5; k2++) addSpark(q.pos, out * rand01() * len * 0.5f, 0.4f + rand01() * 0.3f, (uint8_t)q.phase);
+          }
+        }
+        q.vel = vP + (vP - q.vel) * 0.75f;
+        if (pinLaunch[side] > 0 && fabsf(vP) > len * 0.5f) { q.life = 2.5f; q.kind = (uint8_t)(side + 1); }   // hit by a plunger launch: hot
+      }
     }
     // balls bounce off each other, unless one of them is hot
     for (int i = 0; i < MAX_PARTS; i++) {
@@ -989,6 +1038,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Campfire: return fuel > 0.02f || anySpark();
       case Mode::Pinball: {
         if (flashGlow > 0.05f || anySpark() || fabsf(target - pos) > 0.05f || fabsf(target2 - pos2) > 0.05f) return true;
+        if (pinPlunge[0] > 0 || pinPlunge[1] > 0 || pinLaunch[0] > 0 || pinLaunch[1] > 0) return true;
         int c = 0; for (auto& q : parts) if (q.live) { c++; if (q.vel != 0) return true; }
         return c == 0;                                       // waiting for the next serve
       }
@@ -1221,7 +1271,9 @@ inline void renderPinball(const Toy& t, uint8_t* px) {
     for (int i = mid - pw; i <= mid + pw; i++) {
       if (i < 0 || i >= n) continue;
       bool edge = i == mid - pw || i == mid + pw;
-      px[i * 3] = edge ? 255 : 220; px[i * 3 + 1] = edge ? 0 : 220; px[i * 3 + 2] = edge ? 0 : 220;
+      float wound = t.pinPlunge[pdl] / t.pinPlungeMax();    // winding the plunger: the white drains to red
+      uint8_t wv = (uint8_t)(220 * (1.0f - wound));
+      px[i * 3] = edge ? 255 : (uint8_t)(220 + 35 * wound); px[i * 3 + 1] = edge ? 0 : wv; px[i * 3 + 2] = edge ? 0 : wv;
     }
   }
 }

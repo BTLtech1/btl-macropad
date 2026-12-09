@@ -278,12 +278,37 @@ int main() {
     CHECK(fabsf(t.pos - 12) < 0.2f);
     bool hot = false; for (auto& q : t.parts) if (q.live && q.life > 0) hot = true;
     CHECK(!hot);
-    // a hard shove makes a ball hot
+    // a hard shove alone no longer makes a ball hot
     Toy h; h.begin(N); h.setMode(Mode::Pinball); for (auto& q : h.parts) q.live = false;
     h.fusionAdd(25, 0, 0, 0);                                    // a ball resting near the paddle
     h.input(24); bool gotHot = false;
-    for (int f = 0; f < 50 && !gotHot; f++) { h.step(0.02f); for (auto& q : h.parts) if (q.live && q.life > 0) gotHot = true; }
-    CHECK(gotHot);
+    for (int f = 0; f < 50; f++) { h.step(0.02f); for (auto& q : h.parts) if (q.live && q.life > 0) gotHot = true; }
+    CHECK(!gotHot);
+    // the plunger: force the paddle back into its corner to wind it up, let go, it fires and the ball it hits goes hot
+    { Toy pl; pl.begin(N); pl.setMode(Mode::Pinball); for (auto& q : pl.parts) q.live = false;
+      Toy::Part* ball = pl.fusionAdd(20, 0, 0, 0); Toy::Part* other = pl.fusionAdd(150, 0, 120, 0);
+      pl.input(-1); CHECK(pl.pinPlunge[0] > 0 && pl.target == 0);          // one bump: wound a little
+      for (int f = 0; f < 30; f++) pl.step(0.02f);
+      CHECK(pl.pinPlunge[0] == 0 && pl.pinLaunch[0] == 0 && pl.pos < 0.5f);   // too little: nothing fires
+      for (int i = 0; i < 12; i++) { pl.input(-1); pl.step(0.02f); }       // a proper wind-up
+      CHECK(pl.pinPlunge[0] > pl.pinPlungeMin() && pl.pinLaunch[0] == 0 && pl.moving());
+      render(pl, px.data(), 0.02f); CHECK(px[1*3] > px[1*3+1]);            // the paddle reddens as it winds
+      bool fired = false, hot = false, through = false, untouched = false; float far = 0;
+      for (int f = 0; f < 150; f++) { pl.step(0.02f); fired = fired || pl.pinLaunch[0] > 0; if (pl.pos > far) far = pl.pos;
+        hot = hot || (ball->life > 0 && ball->kind == 1);
+        if (!through && ball->pos > other->pos + 5) { through = true; untouched = fabsf(other->pos - 150) < 0.01f; } }
+      CHECK(fired && hot && far > 30 && through && untouched);   // launched, hot, flew straight through the other ball
+      CHECK(pl.pos < 1.0f && pl.pinLaunch[0] == 0);                         // the paddle went back to its corner
+      CHECK(count(pl) == 3 && ball->life == 0);                             // it reached the far paddle still hot: a new ball popped out
+      // the far paddle has a plunger too, and winding stops at the cap
+      Toy fp; fp.begin(N); fp.setMode(Mode::Pinball); for (int i = 0; i < 200; i++) fp.input2(-1);
+      CHECK(fabsf(fp.pinPlunge[1] - fp.pinPlungeMax()) < 0.01f && fp.target2 == 299);
+      float nearest = 299; for (int f = 0; f < 60; f++) { fp.step(0.02f); if (fp.pos2 < nearest) nearest = fp.pos2; }
+      CHECK(nearest < 240);
+      // never more than PIN_MAX_BALLS
+      Toy mx; mx.begin(N); mx.setMode(Mode::Pinball);
+      for (int r = 0; r < 30; r++) { for (auto& q : mx.parts) if (q.live) { q.pos = 280; q.vel = 300; q.life = 2; q.kind = 1; break; } for (int f = 0; f < 20; f++) mx.step(0.02f); }
+      CHECK(count(mx) == Toy::PIN_MAX_BALLS); }
     // a hot ball flies straight through a resting one; a normal ball knocks it on instead
     for (int hotCase = 0; hotCase < 2; hotCase++) {
       Toy c; c.begin(N); c.setMode(Mode::Pinball); for (auto& q : c.parts) q.live = false;
