@@ -24,6 +24,7 @@
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
+#include <mdns.h>
 #include <Update.h>
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -40,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.8.1"
+#define FW_VERSION "1.8.2"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -889,6 +890,20 @@ bool startUpd(uint8_t job) {
   return true;
 }
 
+// Besides btl-macropad-xxxx.local, every pad also answers to plain btl-macropad.local, so the install
+// page's "Open my pad" button works without knowing the 4 letters (with two pads, use the letters).
+uint32_t genericIp = 0;
+void genericName() {
+  uint32_t ip = (uint32_t)WiFi.localIP();
+  if (!ip || ip == genericIp) return;
+  if (genericIp) mdns_delegate_hostname_remove("btl-macropad");
+  mdns_ip_addr_t a = {};
+  a.addr.type = ESP_IPADDR_TYPE_V4;
+  a.addr.u_addr.ip4.addr = ip;
+  a.next = nullptr;
+  if (mdns_delegate_hostname_add("btl-macropad", &a) == ESP_OK) genericIp = ip;
+}
+
 void setupWeb() {
   server.on("/", HTTP_GET, []() { if (!authed()) return; server.send_P(200, "text/html", WEB_PAGE); });
 
@@ -1137,6 +1152,7 @@ void setup() {
   udp.begin(WLED_UDP_PORT + 1);
   if (MDNS.begin(hostName.c_str())) {
     MDNS.addService("http", "tcp", 80);
+    genericName();
     discoverLights();
   }
   if (!conf.lightCount && foundCount) {      // first run: use the first WLED light found as the main light
@@ -1167,6 +1183,8 @@ void loop() {
   live.poll();
   watchPins();
   checkDialType(now);
+  static uint32_t nameCheckMs = 0;           // keep btl-macropad.local pointing here if the IP changes
+  if (now - nameCheckMs > 5000) { nameCheckMs = now; if (WiFi.status() == WL_CONNECTED) genericName(); }
   ledLoop(now);
   server.handleClient();
   improvLoop();
