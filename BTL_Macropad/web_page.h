@@ -90,6 +90,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub" style="margin-top:6px">Dials the wrong way round (wired from the back)? This swaps which knob is Dial 1 and which is Dial 2, without rewiring: each dial's job and push actions move to the other knob. Then <b>Save</b>.</div></section>
 
 <section><h2>Keys</h2><div class="sub">Press and hold actions for each key. If a key has no hold action, holding it does the press action.</div>
+<div class="row" style="margin-top:8px"><button class="sm" onclick="padFlip(true)">Mirror keys left ↔ right</button><button class="sm" onclick="padFlip(false)">Flip keys top ↔ bottom</button></div>
+<div class="sub" style="margin-top:4px">Keys numbered backwards (wired from the back)? These renumber them without rewiring, using <b>Keys per row</b> from Your pad. Each key number keeps its actions.</div>
 <label>"Save to preset" by holding a key</label><select id="presetSave"><option value="1">Only while Dial 1 is pushed in (safe)</option><option value="0">Never from the pad</option><option value="2">Always (holding a key alone saves)</option></select>
 <div class="sub">To save the light's current look: push Dial 1 in and keep it in, hold the key for 1.5 s until the blue LED blinks twice, then let go of both. Otherwise holding the key just does its press action.</div>
 <div class="grid" id="keys" style="margin-top:10px"></div>
