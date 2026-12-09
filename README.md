@@ -28,6 +28,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 - **Play with your mouse:** on the settings page, click the "Play with your mouse" box and your mouse wheel becomes the toy dial (Shift + scroll = the other dial, click = next mode, or drag on a phone). Try the light toy before you've wired a single dial.
 - **Notepad:** give a key the "Notepad: remember this look" action and the pad writes down what the light is showing (effect, palette, colours, speed, brightness, or the toy mode). The list is on the settings page, survives unplugging, and each note has a **Show it** button.
 - **Presets are safe:** saving a preset from the pad needs Dial 1 pushed in while you hold the key, so a leaned-on key can't overwrite one.
+- **Map my pad:** built your own layout? Click **Map my pad**, press every key in order, then turn and push each dial, and the pins are filled in for you. **Detect pin** does the same for one key.
 - **Your pad at a glance:** the settings page draws your dials and keys as seen from the front, with what each one does and which pin it's wired to, and lights them up as you press them. Lights show the names you gave them in the WLED app. Change a strip's length in the WLED app and the toy picks it up the next time it starts.
 - **Wi-Fi power setting:** full, automatic (as low as the signal allows), medium, low or lowest.
 - **Easy to find:** every pad answers to `http://btl-macropad.local` as well as its own `btl-macropad-xxxx.local`, and the install page has an **Open my pad** button.

@@ -38,6 +38,9 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .pad .knob{width:58px;height:58px;border-radius:50%;border:3px solid var(--line);margin:0 auto 6px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;color:var(--ink);background:var(--bg);transition:background .25s}
 .pad .keys{display:grid;gap:8px}.pad .kb{border:1px solid var(--line);border-radius:8px;padding:7px;min-height:78px;font-size:12px;color:var(--mute);background:var(--bg);transition:background .25s;overflow:hidden;overflow-wrap:anywhere}
 .pad .kb b{display:block;font-size:17px;color:var(--ink)}.pad .kb i{font-style:normal;color:var(--ink)}.pad .pn{font-family:ui-monospace,Consolas,monospace;font-size:11px;margin-top:3px}
+.pad .kb,.pad .dl{cursor:pointer}.pad .dl{border:1px solid transparent;border-radius:8px;padding:6px}.pad .selb{border-color:var(--acc)!important;box-shadow:0 0 0 2px var(--acc)}
+#editor .ctl{display:none}#editor .ctl.sel,#editor.all .ctl{display:block}#editor:not(.all) .grid{display:block;margin:0}
+.chip{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:12px;border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin:0 3px 3px 0;transition:background .25s}.chip.hit{background:var(--hi)}.chip.low{border-color:var(--acc)}
 .pad .hit{background:var(--hi)}.pad .low{border-color:var(--acc)}
 .mbox{border:2px dashed var(--line);border-radius:10px;padding:26px 14px;text-align:center;cursor:pointer;user-select:none;touch-action:none;color:var(--mute);background:var(--bg);transition:border-color .2s,background .2s}
 .mbox:focus{outline:none}.mbox.on{border:2px solid var(--acc);color:var(--ink);background:var(--card)}.mbox b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
@@ -60,12 +63,27 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div id="found" class="sub"></div>
 </section>
 
-<section><h2>Your pad</h2>
-<div class="sub">Seen from the front: what each dial and key does and which pin it's wired to. Press a key or turn a dial and it lights up here.</div>
+<section id="padsec"><h2>Your pad</h2>
+<div class="sub">Your pad, seen from the front. <b>Press a key or turn a dial</b> and it lights up here. <b>Click one</b> to change what it does.</div>
+<div class="row" style="margin-top:10px"><button class="sm" id="wizStart" onclick="wizBegin()">Map my pad: press every key and dial in order</button></div>
+<div id="wiz" hidden style="margin-top:10px;border:2px solid var(--acc);border-radius:8px;padding:12px">
+<b id="wizTitle"></b><div id="wizText" style="margin:6px 0"></div><div class="sub" id="wizFound"></div>
+<div class="row" style="margin-top:10px"><button class="sm pri" id="wizNext" onclick="wizNext()"></button><button class="sm" onclick="wizEnd(false)">Cancel</button></div></div>
 <div class="pad" id="pad" style="margin-top:12px"></div>
-<div class="row" style="margin-top:10px"><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="dial1Right"> Dial 1 is on the right</label><label style="margin:0;flex:0 0 auto">Keys per row</label><select id="padCols" style="flex:0 0 70px"></select></div>
-<div class="row" style="margin-top:8px"><button class="sm" onclick="padFlip(true)">Mirror keys left ↔ right</button><button class="sm" onclick="padFlip(false)">Flip keys top ↔ bottom</button></div>
-<div class="sub" style="margin-top:6px">Keys numbered backwards (wired from the back)? Set <b>Keys per row</b>, then mirror them: Key 1 should be the top-left key from the front. Press a key to check: its box lights up. Nothing is rewired; only which pin belongs to which key number changes. Then <b>Save</b>.</div>
+<div class="sub" id="spare" style="margin-top:8px"></div>
+<div id="editor" style="margin-top:12px"><div class="grid" id="dials"></div><div class="grid" id="keys" style="margin-top:10px"></div></div>
+<div class="row" style="margin-top:10px"><button class="sm" id="addKey" onclick="addKey()">Add key</button><button class="sm" id="showAll" onclick="toggleAll()">Show every key and dial</button></div>
+<div class="sub" id="budget" style="margin-top:10px"></div>
+<details style="margin-top:10px"><summary>Keys or dials in the wrong order? (wired from the back)</summary>
+<div class="row" style="margin-top:10px"><label style="margin:0;flex:0 0 auto">Keys per row</label><select id="padCols" style="flex:0 0 70px"></select><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="dial1Right"> Dial 1 is on the right</label></div>
+<div class="row" style="margin-top:8px"><button class="sm" onclick="padFlip(true)">Mirror keys left ↔ right</button><button class="sm" onclick="padFlip(false)">Flip keys top ↔ bottom</button><button class="sm" onclick="dialSwap()">Swap the two dials</button></div>
+<div class="sub" style="margin-top:6px">Set <b>Keys per row</b> to match your pad, then press your top-left key. If a different box lights up, mirror or flip until box 1 does. Nothing is rewired: only which pin belongs to which key number changes, and each number keeps its actions. <b>Swap the two dials</b> does the same for the knobs. Then <b>Save</b>.</div></details>
+<details><summary>Saving presets from the pad</summary>
+<label>"Save to preset" by holding a key</label><select id="presetSave"><option value="1">Only while Dial 1 is pushed in (safe)</option><option value="0">Never from the pad</option><option value="2">Always (holding a key alone saves)</option></select>
+<div class="sub">Applies to keys whose hold action is <b>Save current look to preset</b>. To save: push Dial 1 in and keep it in, hold the key for 1.5 s until the blue LED blinks twice, then let go of both.</div></details>
+<details id="pinbox"><summary>Wiring checker: every pin</summary>
+<div class="sub" style="margin:8px 0">All the board's pins, in pin order (not the pad's layout). Highlighted = changing right now. Outlined = connected to ground (pressed, or a dial resting on a contact).</div>
+<div class="pins" id="pins"></div><div class="sub" id="dialdbg" style="margin-top:8px"></div></details>
 <div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a href="https://btltech1.github.io/btl-macropad/wiring-esp32.png" target="_blank" rel="noopener">Full wiring diagram</a></div>
 </section>
 
@@ -85,20 +103,6 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="row" style="margin-top:8px"><button class="sm" onclick="lookAdd()">Note what's showing now</button></div>
 </section>
 
-<section><h2>Dials</h2><div class="grid" id="dials"></div>
-<div class="row" style="margin-top:10px"><button class="sm" onclick="dialSwap()">Swap the two dials</button></div>
-<div class="sub" style="margin-top:6px">Dials the wrong way round (wired from the back)? This swaps which knob is Dial 1 and which is Dial 2, without rewiring: each dial's job and push actions move to the other knob. Then <b>Save</b>.</div></section>
-
-<section><h2>Keys</h2><div class="sub">Press and hold actions for each key. If a key has no hold action, holding it does the press action.</div>
-<div class="row" style="margin-top:8px"><button class="sm" onclick="padFlip(true)">Mirror keys left ↔ right</button><button class="sm" onclick="padFlip(false)">Flip keys top ↔ bottom</button></div>
-<div class="sub" style="margin-top:4px">Keys numbered backwards (wired from the back)? These renumber them without rewiring, using <b>Keys per row</b> from Your pad. Each key number keeps its actions.</div>
-<label>"Save to preset" by holding a key</label><select id="presetSave"><option value="1">Only while Dial 1 is pushed in (safe)</option><option value="0">Never from the pad</option><option value="2">Always (holding a key alone saves)</option></select>
-<div class="sub">To save the light's current look: push Dial 1 in and keep it in, hold the key for 1.5 s until the blue LED blinks twice, then let go of both. Otherwise holding the key just does its press action.</div>
-<div class="grid" id="keys" style="margin-top:10px"></div>
-<div class="row" style="margin-top:10px"><button class="sm" id="addKey" onclick="addKey()">Add key</button></div>
-<div class="sub" id="budget" style="margin-top:10px"></div>
-</section>
-
 <section><h2>Light toy</h2>
 <label>Mode it starts in</label><select id="toyMode"></select>
 <label>Modes the toy dial's push steps through, in order (the blue LED blinks the number)</label><div id="toyOrder"></div>
@@ -108,12 +112,6 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <label class="chk" style="margin-top:12px"><input type="checkbox" id="toyDual"> While the toy plays, the other dial plays too</label>
 <div class="sub">Follow: a second player from the far end. Draw &amp; erase: an eraser head from the far end (click the dial to switch to trail length and back). Paint: how long the paint lasts (turn down for a fading tail, all the way up = forever). Swarm: a second swarm. Fireworks: a second launcher at the far end. Campfire: douses the fire. Spring: moves where it's tied. Ball, Swing: tail length. Bounce: gravity. Rain, Rain vs Fire: how much. When the toy stops it's back to its normal job (brightness); while playing, double-click it to switch (1 blink = normal job, 2 = toy).</div>
 <div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn one way to throw the ball up, the other way to slam it down so it bounces higher. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it. <b>Laser pointer</b>: one red dot, no trail; flick to make it dart (cats chase it). <b>Pac-Man</b>: the dial moves Pac-Man (yellow). Eat every pellet to clear the level. Ghosts come in from the ends and chase you; if one touches you, you start again from the middle. Eat a big blinking power pellet and the ghosts turn blue and run: catch them. Each level adds a ghost and speed. <b>Beams</b>: plays by itself. Beams in random colours, lengths and speeds cross the strip from both ends and mix where they overlap, like coloured lights (red + green = yellow). Turn the toy dial to fire one from the near end, the other dial from the far end; a harder turn is a faster beam. Hold the toy dial to stop.</div>
-</section>
-
-<section><h2>Wiring checker</h2>
-<details id="pinbox"><summary>Open, then press keys and turn dials: the pins they're wired to light up</summary>
-<div class="sub" style="margin:8px 0">Highlighted = changing right now. Outlined = connected to ground (pressed, or a dial resting on a contact). If a key lights up a pin you didn't expect, pick that pin for it above.</div>
-<div class="pins" id="pins"></div><div class="sub" id="dialdbg" style="margin-top:8px"></div></details>
 </section>
 
 <section><h2>Settings</h2>
@@ -199,16 +197,29 @@ function showFound(){const f=$("#found");f.innerHTML="";if(!FOUND.length){f.text
   f.append(el("div",{style:"margin-top:8px"},"Found on your network:"));const ul=el("ul",{class:"lights"});
   for(const h of FOUND){const li=el("li",{},(NAMES[h]?NAMES[h]+" · ":"")+h+" ");if(!C.lights.includes(h))li.append(el("button",{class:"sm",on:{click:()=>{if(C.lights.length<4){C.lights.push(h);renderLights();showFound();touch()}}}},"Add"));else li.append(el("span",{class:"sub"},"(added)"));ul.append(li)}f.append(ul)}
 function renderDials(){const d=$("#dials");d.innerHTML="";C.dials.forEach((x,i)=>{const role=el("select",{on:{change:e=>{x.role=e.target.value;touch()}}});for(const[r,t]of ROLES)role.append(opt(r,t,x.role));
-  d.append(el("div",{class:"ctl"},el("h3",{},"Dial "+(i+1)),el("label",{},"Turning it"),role,
+  d.append(el("div",{class:"ctl","data-id":"d"+i},el("h3",{},"Dial "+(i+1)),el("label",{},"Turning it"),role,
     el("label",{class:"chk"},el("input",{type:"checkbox",checked:!!x.rev,on:{change:e=>{x.rev=e.target.checked;touch()}}}),"Reverse direction"),
     actEditor(x.push,"Push",true),actEditor(x.hold,"Hold (1.2 s)",true),
-    el("details",{},el("summary",{},"Wiring"),el("label",{},"A pin"),pinSel(x.a,v=>x.a=v),el("label",{},"B pin"),pinSel(x.b,v=>x.b=v),el("label",{},"Push pin"),pinSel(x.sw,v=>x.sw=v))))})}
+    el("details",{},el("summary",{},"Wiring"),el("label",{},"A pin"),pinSel(x.a,v=>x.a=v),el("label",{},"B pin"),pinSel(x.b,v=>x.b=v),el("label",{},"Push pin"),pinSel(x.sw,v=>x.sw=v))))});applySel()}
 function renderKeys(){const d=$("#keys");d.innerHTML="";C.keys.forEach((k,i)=>{const sum=el("summary",{},"Wiring: "+pinName(k.pin));
-  d.append(el("div",{class:"ctl"},el("div",{class:"row"},el("input",{type:"text",value:k.name||"",placeholder:"Key "+(i+1),on:{input:e=>{k.name=e.target.value;touch()}}}),el("button",{class:"sm bad",title:"Remove key",on:{click:()=>{C.keys.splice(i,1);renderKeys();touch()}}},"✕")),
+  const det=el("button",{class:"sm",title:"Then press the real key on the pad",on:{click:()=>{learn=(learn===i?null:i);renderKeys();if(learn!==null)msg("Now press the real key on the pad…","")}}},learn===i?"Waiting: press the key on the pad… (cancel)":"Detect pin");
+  d.append(el("div",{class:"ctl","data-id":"k"+i},el("h3",{},"Key "+(i+1)),el("div",{class:"row"},el("input",{type:"text",value:k.name||"",placeholder:"Key "+(i+1),on:{input:e=>{k.name=e.target.value;touch()}}}),el("button",{class:"sm bad",title:"Remove key",on:{click:()=>{C.keys.splice(i,1);SEL=null;learn=null;renderKeys();touch()}}},"✕")),
     actEditor(k.press,"Press",true),actEditor(k.hold,"Hold (1.5 s)",true),
+    el("div",{class:"row",style:"margin-top:8px"},el("span",{class:"sub",style:"flex:1"},"Wired to "+pinName(k.pin)),det),
     el("details",{},sum,el("label",{},"Pin"),pinSel(k.pin,v=>{k.pin=v;sum.textContent="Wiring: "+pinName(v)}))))});
-  $("#addKey").disabled=C.keys.length>=(M.maxKeys||15);budget()}
-function addKey(){if(C.keys.length>=(M.maxKeys||15))return;const n=C.keys.length+1;C.keys.push({pin:-1,name:"Key "+n,press:{t:"preset",n:n},hold:{t:"save",n:n}});renderKeys();touch()}
+  $("#addKey").disabled=C.keys.length>=(M.maxKeys||15);budget();applySel()}
+function addKey(){if(C.keys.length>=(M.maxKeys||15))return;const n=C.keys.length+1;C.keys.push({pin:-1,name:"Key "+n,press:{t:"preset",n:n},hold:{t:"none",n:1}});SEL="k"+(n-1);renderKeys();touch()}
+// Which key or dial is open for editing (clicked in the picture), and "Detect pin" waiting for a key press
+let SEL=null,learn=null,showAll=false;
+function applySel(){document.querySelectorAll("#editor .ctl").forEach(c=>c.classList.toggle("sel",c.dataset.id===SEL));
+  document.querySelectorAll("#pad [data-id]").forEach(b=>b.classList.toggle("selb",b.dataset.id===SEL));
+  $("#editor").classList.toggle("all",showAll);$("#showAll").textContent=showAll?"Show only the one I click":"Show every key and dial"}
+function pick(id){SEL=(SEL===id&&!showAll)?null:id;applySel();const c=document.querySelector('#editor .ctl[data-id="'+id+'"]');if(c&&SEL)c.scrollIntoView({behavior:"smooth",block:"nearest"})}
+function toggleAll(){showAll=!showAll;applySel()}
+function learned(pin){const i=learn;learn=null;const k=C.keys[i];if(!k)return;
+  if(C.dials.some(d=>[d.a,d.b,d.sw].includes(pin))){msg(pinShort(pin)+" belongs to a dial, so it wasn't changed","err");renderKeys();return}
+  const other=C.keys.find((o,j)=>j!==i&&o.pin===pin);if(other)other.pin=k.pin;   // trade places with the key that had it
+  k.pin=pin;renderKeys();touch();msg("Key "+(i+1)+" is on "+pinShort(pin)+(other?" (swapped with the key that had it)":"")+". Save to keep it.","ok")}
 function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";const n=C.lights.filter(x=>x).length;
   C.lights.forEach((h,i)=>{if(h)s.append(opt(i,"Light "+(i+1)+": "+(NAMES[h]?NAMES[h]+" ("+h+")":h),C.toyTarget))});
   if(n>=2){s.append(opt(-1,"All lights, same picture",C.toyTarget),opt(-2,"All lights as one long strip",C.toyTarget))}
@@ -250,14 +261,19 @@ function renderPad(){const box=$("#pad");if(!box||!C)return;box.innerHTML="";pad
   const dials=el("div",{class:"dials"});const order=C.dial1Right?[1,0]:[0,1];
   for(const i of order){const x=C.dials[i];if(!x)continue;const knob=el("div",{class:"knob"},String(i+1));
     reg(x.a,knob);reg(x.b,knob);reg(x.sw,knob);
-    dials.append(el("div",{class:"dl"},knob,el("div",{},el("i",{},"Dial "+(i+1)+": "+role(x.role))),
+    dials.append(el("div",{class:"dl","data-id":"d"+i,title:"Click to change Dial "+(i+1),on:{click:()=>pick("d"+i)}},knob,el("div",{},el("i",{},"Dial "+(i+1)+": "+role(x.role))),
       el("div",{},"push: "+actText(x.push)),x.hold&&x.hold.t&&x.hold.t!="none"?el("div",{},"hold: "+actText(x.hold)):null,
       el("div",{class:"pn"},"A "+pinShort(x.a)+" · B "+pinShort(x.b)+" · push "+pinShort(x.sw))))}
   const keys=el("div",{class:"keys",style:"grid-template-columns:repeat("+(C.padCols||3)+",minmax(0,1fr))"});
-  C.keys.forEach((k,i)=>{const b=el("div",{class:"kb"},el("b",{},String(i+1)),k.name&&k.name!=("Key "+(i+1))?el("i",{},k.name):null,
+  C.keys.forEach((k,i)=>{const b=el("div",{class:"kb","data-id":"k"+i,title:"Click to change Key "+(i+1),on:{click:()=>pick("k"+i)}},el("b",{},String(i+1)),k.name&&k.name!=("Key "+(i+1))?el("i",{},k.name):null,
       el("div",{},actText(k.press)),k.hold&&k.hold.t&&k.hold.t!="none"?el("div",{},"hold: "+actText(k.hold)):null,el("div",{class:"pn"},pinShort(k.pin)));
     reg(k.pin,b);keys.append(b)});
-  box.append(dials,keys)}
+  box.append(dials,keys);
+  const sp=$("#spare");sp.innerHTML="";const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(q=>used.add(q)));C.keys.forEach(k=>used.add(k.pin));
+  const free=[...(M.ok||[]),...(M.warn||[])].filter(q=>!used.has(q));
+  if(free.length){sp.append("Pins with nothing assigned: ");for(const q of free){const c=el("span",{class:"chip"},pinShort(q));reg(q,c);sp.append(c)}
+    sp.append(el("div",{},"If pressing a key lights one of these up, that key is wired there: click the key above, then Detect pin."))}
+  applySel()}
 // Renumber the keys by swapping their pins row by row (actions and names stay with the key numbers)
 function padFlip(mirror){const n=C.padCols||3,rows=[];for(let i=0;i<C.keys.length;i+=n)rows.push(C.keys.slice(i,i+n).map(k=>k.pin));
   if(mirror)rows.forEach(r=>r.reverse());else rows.reverse();
@@ -268,10 +284,39 @@ function dialSwap(){const a=C.dials[0],b=C.dials[1];if(!a||!b)return;
   C.dial1Right=!C.dial1Right;$("#dial1Right").checked=C.dial1Right;
   renderDials();touch();msg("Dials swapped. Turn one to check, then Save.","")}
 function pinShort(n){n=+n;if(n<0)return"—";if(M&&M.board=="esp32"){if(n==16)return"RX2";if(n==17)return"TX2";return"D"+n}return"G"+n}
-async function pollPad(){if(document.hidden||!padSeen)return;try{const r=await api("/api/pins");for(const p of r.pins){const els=padEls[p.g]||[];
+// "Map my pad": press every key in order, then turn and push each dial; the pins are filled in from what the pad saw
+let wiz=null;
+const WIZ=[["keys","Step 1 of 5: the keys","Press every key once, in order: start at the top-left as you look at the pad, go left to right, then the next row down. Your lights may change while you do this.","Done, that's all my keys"],
+  ["turn0","Step 2 of 5: turn Dial 1","Turn the dial you want as <b>Dial 1</b> (brightness, unless you change it) a few clicks.","My pad has no dials"],
+  ["push0","Step 3 of 5: push Dial 1","Push that same dial in like a button.","It has no push button"],
+  ["turn1","Step 4 of 5: turn Dial 2","Turn the dial you want as <b>Dial 2</b> (the light toy, unless you change it) a few clicks.","My pad has no second dial"],
+  ["push1","Step 5 of 5: push Dial 2","Push that same dial in like a button.","It has no push button"]];
+function wizBegin(){wiz={i:0,keys:[],d:[{a:-1,b:-1,sw:-1},{a:-1,b:-1,sw:-1}],seen:new Set(),last:null,acc:{}};learn=null;$("#wiz").hidden=false;$("#wizStart").hidden=true;wizShow();$("#wiz").scrollIntoView({behavior:"smooth",block:"nearest"})}
+function wizShow(){const w=WIZ[wiz.i];$("#wizTitle").textContent=w[1];$("#wizText").innerHTML=w[2];$("#wizNext").textContent=w[3];
+  const d=x=>x.a<0?"not found":("A "+pinShort(x.a)+", B "+pinShort(x.b)+(x.sw>=0?", push "+pinShort(x.sw):""));
+  $("#wizFound").textContent="Keys: "+(wiz.keys.length?wiz.keys.map((q,i)=>(i+1)+" = "+pinShort(q)).join(", "):"none yet")+(wiz.i>0?" · Dial 1: "+d(wiz.d[0]):"")+(wiz.i>2?" · Dial 2: "+d(wiz.d[1]):"")}
+function wizGo(i){wiz.acc={};wiz.i=i;if(i>=WIZ.length)wizEnd(true);else wizShow()}
+function wizNext(){const k=WIZ[wiz.i][0];      // the button skips what the step was waiting for
+  if(k=="keys")wizGo(1);else if(k=="turn0")wizEnd(true);else if(k=="push0")wizGo(3);else if(k=="turn1")wizEnd(true);else wizEnd(true)}
+function wizFeed(pins){const first=!wiz.last;const last=wiz.last||{};wiz.last={};const k=WIZ[wiz.i][0];
+  for(const q of pins){const dlt=first?0:q.c-(last[q.g]??q.c);wiz.last[q.g]=q.c;if(dlt<=0||wiz.seen.has(q.g))continue;
+    if(k=="keys"){if(wiz.keys.length<(M.maxKeys||15)){wiz.keys.push(q.g);wiz.seen.add(q.g)}}
+    else if(k=="push0"||k=="push1"){wiz.d[k=="push0"?0:1].sw=q.g;wiz.seen.add(q.g);wizGo(wiz.i+1);return}
+    else wiz.acc[q.g]=(wiz.acc[q.g]||0)+dlt}
+  if(k=="turn0"||k=="turn1"){const two=Object.entries(wiz.acc).filter(e=>e[1]>=3).sort((x,y)=>y[1]-x[1]).slice(0,2).map(e=>+e[0]).sort((x,y)=>x-y);
+    if(two.length==2){const dd=wiz.d[k=="turn0"?0:1];dd.a=two[0];dd.b=two[1];two.forEach(q=>wiz.seen.add(q));wizGo(wiz.i+1);return}}
+  wizShow()}
+function wizEnd(apply){const w=wiz;wiz=null;$("#wiz").hidden=true;$("#wizStart").hidden=false;if(!apply||!w)return;
+  if(w.keys.length)C.keys=w.keys.map((pin,i)=>C.keys[i]?Object.assign(C.keys[i],{pin}):{pin,name:"Key "+(i+1),press:{t:"preset",n:i+1},hold:{t:"none",n:1}});
+  else C.keys.forEach(k=>{if(w.seen.has(k.pin))k.pin=-1});
+  w.d.forEach((x,j)=>{if(C.dials[j])Object.assign(C.dials[j],{a:x.a,b:x.b,sw:x.sw})});
+  SEL=null;renderDials();renderKeys();touch();
+  msg("Mapped "+w.keys.length+" key"+(w.keys.length==1?"":"s")+" and "+w.d.filter(x=>x.a>=0).length+" dial(s). Turn each dial: if it goes the wrong way, click it and tick Reverse direction. Then Save.","ok")}
+async function pollPad(){if(document.hidden||!padSeen)return;try{const r=await api("/api/pins");if(wiz){wizFeed(r.pins);return}for(const p of r.pins){const els=padEls[p.g]||[];
   const hit=padPrev[p.g]!==undefined&&p.c!=padPrev[p.g];padPrev[p.g]=p.c;
+  if(hit&&learn!==null){learned(p.g);return}
   for(const e of els){e.classList.toggle("low",p.v==0);if(hit){e.classList.add("hit");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("hit"),450)}}}}catch(e){}}
-if("IntersectionObserver"in window)new IntersectionObserver(es=>{padSeen=es[0].isIntersecting;if(padSeen&&!padTimer)padTimer=setInterval(pollPad,350);if(!padSeen&&padTimer){clearInterval(padTimer);padTimer=null}}).observe($("#pad"));
+if("IntersectionObserver"in window)new IntersectionObserver(es=>{padSeen=es[0].isIntersecting;if(padSeen&&!padTimer)padTimer=setInterval(pollPad,350);if(!padSeen&&padTimer){clearInterval(padTimer);padTimer=null}}).observe($("#padsec"));
 // Play with your mouse: wheel / drag / keys -> dial turns sent to the pad (~30 per second, never piling up)
 const toyDial=()=>{const i=C?C.dials.findIndex(x=>x.role=="toy"):-1;return i<0?1:i};
 const otherDial=()=>1-toyDial();
