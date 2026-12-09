@@ -167,23 +167,40 @@ int main() {
       for (int f = 0; f < 12; f++) { t.step(0.02f); render(t, px.data(), 0.02f);
         for (auto& g : t.ghosts) if (g.used && g.state == 1 && g.pos > 40) { int i = (int)floorf(g.pos + 0.5f); if (!(px[i*3] == 0 && px[i*3+1] == 0 && px[i*3+2] == 255)) anyWhite = true; } }
       CHECK(!anyWhite && t.ghosts[0].pos < g0); }
-    // only near LED 0 do they flash white, each as it gets there
-    { bool flashed = false, earlyFlash = false;
-      for (int f = 0; f < 50 * 6 && t.pmBlue; f++) { t.step(0.02f); render(t, px.data(), 0.02f);
-        for (auto& g : t.ghosts) if (g.used && g.state == 1 && g.pos >= 0) { int i = (int)floorf(g.pos + 0.5f); bool white = px[i*3] == 200 && px[i*3+1] == 200;
-          if (white && g.pos < 30) flashed = true; if (white && g.pos > 31) earlyFlash = true; } }
-      CHECK(flashed && !earlyFlash); }
+    // they flash white only once the first of them is on the last stretch before LED 0, and then all together
+    { bool together = false, early = false, split = false;
+      for (int f = 0; f < 50 * 12 && t.pmBlue; f++) { t.step(0.02f); render(t, px.data(), 0.02f);
+        float lowest = 1e9f; int blue = 0, white = 0;
+        for (auto& g : t.ghosts) if (g.used && g.state == 1 && g.pos >= 0) { if (g.pos < lowest) lowest = g.pos;
+          int i = (int)floorf(g.pos + 0.5f); if (px[i*3] == 200 && px[i*3+1] == 200) white++; else blue++; }
+        if (white && lowest > 31) early = true;
+        if (white && blue) split = true;                                           // some flashing while others aren't
+        if (white >= 2 && !blue) together = true; }
+      CHECK(together && !early && !split); }
     // left alone he never catches one: all four got away, and at LED 0 they line up again in their colours
     CHECK(!t.pmBlue && t.pmDir == 1 && t.pos < 3 && ghostsIn(t, 0) == 4 && t.pmDead == 0 && t.flashGlow < 0.01f && t.pmLevel == 1);
     CHECK(t.pmTop > firstDot - 2);                                                // the dots he ate stay eaten until the last power dot
     // the dial: a little extra speed while you keep turning, never more than 35%, and it fades
     Toy d; d.begin(N); d.setMode(Mode::Pacman);
     d.input(1); CHECK(d.pmBoost > 0.05f && d.pmBoost < 0.1f);
-    d.input(-99); CHECK(fabsf(d.pmBoost - Toy::PM_BOOST_MAX) < 0.001f);         // either direction counts; capped
+    d.input(99); CHECK(fabsf(d.pmBoost - Toy::PM_BOOST_MAX) < 0.001f);          // capped: only a little faster
     { float p0 = d.pos; d.step(0.02f); float fast = d.pos - p0;
       Toy plain; plain.begin(N); plain.setMode(Mode::Pacman); plain.step(0.02f);
-      CHECK(fast > plain.pos * 1.2f && fast < plain.pos * 1.32f); }
+      CHECK(fast > plain.pos * 1.1f && fast < plain.pos * 1.17f); }
     for (int f = 0; f < 100; f++) d.step(0.02f); CHECK(d.pmBoost == 0);
+    // turned the other way he slows down (up to 60%); do that while they're chasing and they catch him: the game starts over
+    { Toy sl; sl.begin(N); sl.setMode(Mode::Pacman); for (int f = 0; f < 100; f++) sl.step(0.02f);
+      sl.input(-99); CHECK(fabsf(sl.pmBoost - Toy::PM_SLOW_MAX) < 0.001f);
+      float p0 = sl.pos; sl.step(0.02f); Toy plain; plain.begin(N); plain.setMode(Mode::Pacman); plain.step(0.02f);
+      CHECK(sl.pos - p0 < plain.pos * 0.5f && sl.pos > p0);                          // much slower, still forwards
+      bool caught = false; for (int f = 0; f < 50 * 5 && !caught; f++) { sl.input(-1); sl.step(0.02f); caught = sl.pmDead > 0; }
+      CHECK(caught);
+      for (int f = 0; f < 50 * 3 && sl.pmDead > 0; f++) sl.step(0.02f);
+      CHECK(sl.pmDead == 0 && sl.pos < 2 && sl.pmTop < 2 && ghostsIn(sl, 0) == 4 && sl.ghosts[0].pos < 0); }   // reset
+    // slowing down while the ghosts are blue just lets them get away: nobody is caught
+    { Toy bl; bl.begin(N); bl.setMode(Mode::Pacman); for (int f = 0; f < 50 * 20 && !bl.pmBlue; f++) bl.step(0.02f);
+      for (int f = 0; f < 50 * 20 && bl.pmBlue; f++) { bl.input(-1); bl.step(0.02f); }
+      CHECK(bl.pmDead == 0 && bl.flashGlow < 0.01f); }
     // keep turning on the way back from the first power dot: he catches the nearest one or two, not all four
     Toy e; e.begin(N); e.setMode(Mode::Pacman);
     for (int f = 0; f < 50 * 10 && !e.pmBlue; f++) e.step(0.02f);
@@ -193,6 +210,19 @@ int main() {
       int after = 0; for (auto& g : e.ghosts) after += g.state == 1;
       if (after < before && e.flashGlow > 0.9f) eaten += before - after; }
     printf("Pac-Man, dial turned all the way back from the first power dot: ate %d of 4\n", eaten);
+    // eating one: everything stands still for a second, then the eaten ghost is a pair of eyes that runs home past the others
+    { Toy p; p.begin(N); p.setMode(Mode::Pacman); for (int q = 1; q < Toy::MAX_PMDOTS; q++) if (q != 2) p.pmDot[q] = -1;   // run back from the middle
+      for (int f = 0; f < 50 * 30 && !p.pmBlue; f++) p.step(0.02f);
+      for (int f = 0; f < 50 * 30 && p.pmPause == 0; f++) { p.input(1); p.step(0.02f); }
+      CHECK(p.pmPause > 0.9f && ghostsIn(p, 3) == 1 && ghostsIn(p, 1) == 3);
+      float pac = p.pos, g1 = p.ghosts[1].pos, eyes = p.ghosts[0].pos; int steps = 0;
+      while (p.pmPause > 0 && steps < 200) { p.input(1); p.step(0.02f); steps++;
+        if (p.pmPause > 0) CHECK(p.pos == pac && p.ghosts[1].pos == g1 && p.ghosts[0].pos == eyes); }   // nothing moves
+      CHECK(steps >= 49 && steps <= 52);                                              // for one second
+      render(p, px.data(), 0.02f); { int i = (int)floorf(p.ghosts[0].pos + 0.5f); CHECK(px[i*3] == 110 && px[i*3+2] == 150); }   // pale eyes, not blue
+      bool passed = false; for (int f = 0; f < 50 * 4 && p.ghosts[0].state == 3; f++) { p.step(0.02f);
+        if (p.ghosts[0].state == 3 && p.ghosts[3].state == 1 && p.ghosts[0].pos < p.ghosts[3].pos) passed = true; }
+      CHECK(passed && p.ghosts[0].state == 2); }                                      // it overtook the whole row and left at LED 0
     CHECK(eaten == 1 && sawFlash && e.pmDead == 0);
     CHECK(ghostsIn(e, 0) == 4);                                                   // eaten or not, all four are back for the next run
     // a longer run back gives him time for more
@@ -354,27 +384,42 @@ int main() {
     h.input(24); bool gotHot = false;
     for (int f = 0; f < 50; f++) { h.step(0.02f); for (auto& q : h.parts) if (q.live && q.life > 0) gotHot = true; }
     CHECK(!gotHot);
-    // the plunger: force the paddle back into its corner to wind it up, let go, it fires and the ball it hits goes hot
+    // the plunger: force the paddle back into its corner to wind it up; it stays wound until the dial is turned
+    // back out, and then it fires, and the ball it hits goes hot
     { Toy pl; pl.begin(N); pl.setMode(Mode::Pinball); for (auto& q : pl.parts) q.live = false;
       Toy::Part* ball = pl.fusionAdd(20, 0, 0, 0); Toy::Part* other = pl.fusionAdd(150, 0, 120, 0);
-      pl.input(-1); CHECK(pl.pinPlunge[0] > 0 && pl.target == 0);          // one bump: wound a little
+      pl.input(-1); CHECK(pl.pinPlunge[0] > 0 && pl.target == 0);          // one bump against the end: wound a little
       for (int f = 0; f < 30; f++) pl.step(0.02f);
-      CHECK(pl.pinPlunge[0] == 0 && pl.pinLaunch[0] == 0 && pl.pos < 0.5f);   // too little: nothing fires
+      CHECK(pl.pinPlunge[0] > 0 && pl.pinLaunch[0] == 0 && pl.pos < 0.5f);  // it doesn't let go by itself
+      pl.input(1); CHECK(pl.pinPlunge[0] == 0 && pl.pinLaunch[0] == 0);     // turned back out: too little to launch, it just lets go
+      for (int f = 0; f < 30; f++) pl.step(0.02f);
+      pl.input(-99); for (int f = 0; f < 30; f++) pl.step(0.02f);           // back to the corner (the first move only brings it home)
       for (int i = 0; i < 12; i++) { pl.input(-1); pl.step(0.02f); }       // a proper wind-up
-      CHECK(pl.pinPlunge[0] > pl.pinPlungeMin() && pl.pinLaunch[0] == 0 && pl.moving());
+      float wound = pl.pinPlunge[0];
+      CHECK(wound > pl.pinPlungeMin() && pl.pinLaunch[0] == 0);
       render(pl, px.data(), 0.02f); CHECK(px[1*3] > px[1*3+1]);            // the paddle reddens as it winds
-      bool fired = false, hot = false, through = false, untouched = false; float far = 0;
-      for (int f = 0; f < 150; f++) { pl.step(0.02f); fired = fired || pl.pinLaunch[0] > 0; if (pl.pos > far) far = pl.pos;
+      for (int f = 0; f < 50 * 10; f++) pl.step(0.02f);                     // ten seconds later: still wound, still in the corner, ball untouched
+      CHECK(pl.pinPlunge[0] == wound && pl.pinLaunch[0] == 0 && pl.pos < 0.5f && ball->life == 0 && fabsf(ball->pos - 20) < 3);
+      CHECK(!pl.moving());                                                  // ...and a plunger left wound doesn't keep the toy awake
+      pl.input(1);                                                          // turn back out of the corner: it fires
+      CHECK(pl.pinLaunch[0] > 0 && pl.pinPlunge[0] == 0 && pl.target > 20 && pl.target <= pl.pinReachMax() + 0.01f && pl.moving());
+      bool hot = false, through = false, untouched = false; float far = 0;
+      for (int f = 0; f < 150; f++) { pl.step(0.02f); if (pl.pos > far) far = pl.pos;
         hot = hot || (ball->life > 0 && ball->kind == 1);
         if (!through && ball->pos > other->pos + 5) { through = true; untouched = fabsf(other->pos - 150) < 0.01f; } }
-      CHECK(fired && hot && far > 30 && through && untouched);   // launched, hot, flew straight through the other ball
+      CHECK(hot && far > 15 && far <= pl.pinReachMax() + 0.5f && through && untouched);   // launched (a short way), hot, flew straight through the other ball
       CHECK(pl.pos < 1.0f && pl.pinLaunch[0] == 0);                         // the paddle went back to its corner
       CHECK(count(pl) == 3 && ball->life == 0);                             // it reached the far paddle still hot: a new ball popped out
+      // turning the dial during a launch does nothing; more winding while wound adds up to the cap
       // the far paddle has a plunger too, and winding stops at the cap
       Toy fp; fp.begin(N); fp.setMode(Mode::Pinball); for (int i = 0; i < 200; i++) fp.input2(-1);
       CHECK(fabsf(fp.pinPlunge[1] - fp.pinPlungeMax()) < 0.01f && fp.target2 == 299);
-      float nearest = 299; for (int f = 0; f < 60; f++) { fp.step(0.02f); if (fp.pos2 < nearest) nearest = fp.pos2; }
-      CHECK(nearest < 240);
+      for (int f = 0; f < 100; f++) fp.step(0.02f); CHECK(fp.pos2 > 298 && fp.pinPlunge[1] > 0);   // held
+      fp.input2(1); float nearest = 299; for (int f = 0; f < 60; f++) { fp.step(0.02f); if (fp.pos2 < nearest) nearest = fp.pos2; }
+      CHECK(fabsf(fp.pinReachMax() - 45.0f) < 0.01f);                       // 300 LEDs: 45 at most
+      CHECK(nearest < 299 - 35 && nearest >= 299 - 45.5f);                  // a full wind goes the full reach and no further
+      { Toy lg; lg.begin(1200); lg.setMode(Mode::Pinball); CHECK(lg.pinReachMax() == 50.0f);     // a long strip: capped at 50 LEDs
+        Toy sm; sm.begin(12); sm.setMode(Mode::Pinball); CHECK(sm.pinReachMax() == 4.0f); }
       // never more than PIN_MAX_BALLS
       Toy mx; mx.begin(N); mx.setMode(Mode::Pinball);
       for (int r = 0; r < 30; r++) { for (auto& q : mx.parts) if (q.live) { q.pos = 280; q.vel = 300; q.life = 2; q.kind = 1; break; } for (int f = 0; f < 20; f++) mx.step(0.02f); }

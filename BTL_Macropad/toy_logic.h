@@ -145,7 +145,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   static const int PONG_WIN = 5;
   int pmDir = 1;                                              // +1 running up the strip, -1 chasing the blue ghosts back
   float pmBoost = 0;                                          // extra speed from the dial, as a fraction of his normal speed; fades in under a second
-  static constexpr float PM_BOOST_MAX = 0.30f;
+  static constexpr float PM_BOOST_MAX = 0.15f, PM_SLOW_MAX = -0.6f;
+  float pmPause = 0;                                          // seconds everything stands still after he eats a ghost
   float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle; }   // modes where a click switches the second dial's job
@@ -217,6 +218,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       case Mode::Pinball:                       // the near paddle
         if (pinLaunch[0] > 0 || pinLock > 0 || pinGrow > 0) return;   // mid-launch or mid-explosion: it's on its own
+        if (clicks > 0 && pinPlunge[0] > 0) { pinFire(0); return; }   // wound up, and now turned back out of the corner: it fires
         target += clicks * stride();
         if (target > target2 - 2) target = target2 - 2;
         if (target < 0) {                       // forced back into its corner: that winds up the plunger
@@ -224,9 +226,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
           target = 0;
         }
         return;
-      case Mode::Pacman:                        // he runs by himself; turning the dial (either way) gives him a little extra speed
-        pmBoost += ac * 0.07f;
+      case Mode::Pacman:                        // he runs by himself; turning the dial one way speeds him up a little, the other way slows him down
+        pmBoost += clicks * 0.07f;
         if (pmBoost > PM_BOOST_MAX) pmBoost = PM_BOOST_MAX;
+        if (pmBoost < PM_SLOW_MAX) pmBoost = PM_SLOW_MAX;
         return;
       case Mode::Swing:  vel += clicks * p.kick * 0.6f; return;
       case Mode::Spring: {
@@ -333,6 +336,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       case Mode::Pinball:                       // the far paddle: turning "up" pushes it in toward the middle
         if (pinLaunch[1] > 0 || pinLock > 0 || pinGrow > 0) return;
+        if (clicks > 0 && pinPlunge[1] > 0) { pinFire(1); return; }
         target2 -= clicks * stride();
         if (target2 < target + 2) target2 = target + 2;
         if (target2 > hi) {
@@ -778,14 +782,30 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   // pos / pos2 are the two paddles (near and far end). A ball is a Part: phase = its colour,
   // life = seconds it stays "hot" (passes through other balls, mixing colours), kind = which paddle made it hot (1 near, 2 far).
   // The plunger: force a paddle back into its own corner (keep turning it into the end of the strip) to wind
-  // it up, let go, and it fires out. The ball that launch hits goes hot. If a hot ball gets all the way to the
+  // it up. It stays wound until you turn the dial back the other way, and then it fires out. The ball that launch hits goes hot. If a hot ball gets all the way to the
   // other paddle while still hot, a new ball pops out there. Pack every ball into one block and it explodes.
   static const int PIN_MAX_BALLS = 10;
   static constexpr float PIN_WALL_SEC = 3.0f;      // a ball left touching a paddle this long buds off a new ball
   float pinPlungeMax() const { return len * 0.25f; }                              // a full wind-up
   float pinPlungeMin() const { float m = len * 0.04f; return m < 2 ? 2 : m; }     // less than this is just bumping the end
+  // How far a launching paddle travels from its end at most: a plunger, not a paddle crossing the room. 15% of the
+  // strip but never more than 50 LEDs (about two and a half feet on a 60-per-metre strip).
+  float pinReachMax() const { float m = len * 0.15f; if (m > 50) m = 50; return m < 4 ? 4 : m; }
   float pinR() const { float r = len * 0.012f; return r < 1.5f ? 1.5f : r; }      // ball radius
   float pinPad() const { float w = len * 0.008f; return w < 1 ? 1 : w; }          // paddle half-width
+  // A wound plunger stays wound for as long as the paddle is left in its corner. Turning the dial back out
+  // fires it: the paddle shoots out, further the more it was wound, but never beyond pinReachMax() from its end. Too small a wind (just a bump against the
+  // end) lets go without a launch.
+  void pinFire(int i) {
+    float hi = hiEnd();
+    if (pinPlunge[i] >= pinPlungeMin()) {
+      float reach = pinReachMax() * pinPlunge[i] / pinPlungeMax();   // a full wind = the full (short) reach
+      if (i) { target2 = hi - reach; if (target2 < target + 2) target2 = target + 2; }
+      else   { target = reach; if (target > target2 - 2) target = target2 - 2; }
+      pinLaunch[i] = 0.45f;
+    }
+    pinPlunge[i] = 0;
+  }
   void pinballServe() {
     int n0 = len < 40 ? 3 : 5;
     float lo = pos + pinPad() + pinR(), room = (pos2 - pinPad() - pinR()) - lo;
@@ -819,22 +839,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       if (pinGrow >= 1) { pinGrow = 0; flashGlow = 1.4f; spawnAcc[0] = 2.0f; }   // the whole bar is white: now it dissolves
       return;
     }
-    // the plungers: wound up by input(), fired a moment after the winding stops
+    // the plungers: wound up and fired by input() (see pinFire); a launch lasts a moment, then the paddle goes home
     for (int i = 0; i < 2; i++) {
       if (pinLaunch[i] > 0) {
         pinLaunch[i] -= dt;
         if (pinLaunch[i] <= 0) { pinLaunch[i] = 0; if (i) target2 = hi; else target = 0; }   // and back to its corner
-      } else if (pinPlunge[i] > 0) {
-        pinPlungeT[i] += dt;
-        if (pinPlungeT[i] > 0.22f) {
-          if (pinPlunge[i] >= pinPlungeMin()) {
-            float reach = pinPlunge[i] * 1.6f;
-            if (i) { target2 = hi - reach; if (target2 < target + 2) target2 = target + 2; }
-            else   { target = reach; if (target > target2 - 2) target = target2 - 2; }
-            pinLaunch[i] = 0.45f;
-          }
-          pinPlunge[i] = 0;
-        }
       }
     }
     // paddles follow the dials (a launching one moves much faster)
@@ -921,25 +930,27 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // ---------- Pac-Man ----------
   // It plays by itself, like the WLED effect it's modelled on: Pac-Man runs up the strip eating the dots, four
-  // ghosts follow in a row at his speed. A power dot turns them blue and everything reverses: they run back to
-  // LED 0 with him behind them. Left alone he never catches them. Turning the dial gives him up to 30% more
-  // speed while you keep turning, which is enough to catch the nearest one or two on the way back (more if the
-  // run is long). Back at LED 0 the ghosts return in their colours and it starts again; after the last power
-  // dot (the far end) the dots come back too. The second dial lets someone hurry the ghosts and catch him.
-  float pmSpeed() const {                         // LEDs per second: the strip in about nine seconds, a touch faster each round
-    float v = len * 0.11f * (1.0f + 0.05f * (pmLevel > 6 ? 5 : pmLevel - 1));
-    return v > 3.0f ? v : 3.0f;
+  // ghosts follow close behind in a tight row at his speed. A power dot turns them blue and everything reverses:
+  // they run back to LED 0 with him behind them, all flashing white together once the first of them nears it.
+  // Left alone he never catches them and they never catch him. The dial changes his speed while you keep
+  // turning: one way up to 15% faster (enough to catch a ghost or two on the way back), the other way up to 60%
+  // slower. Slow him down while they're chasing and they catch him: the game starts over.
+  // When he eats a ghost everything stands still for a second; the ghost is then just a pair of eyes that
+  // hurries back to LED 0, straight past the others. Back at LED 0 all four return in their colours; after the
+  // last power dot (the far end) the dots come back too. The second dial lets someone hurry the ghosts.
+  // Ghost states: 0 chasing, 1 blue, 2 off the strip, 3 eaten (eyes on their way back).
+  float pmSpeed() const {                         // LEDs per second: the strip in about fourteen seconds, a touch faster each round
+    float v = len * 0.07f * (1.0f + 0.05f * (pmLevel > 6 ? 5 : pmLevel - 1));
+    return v > 2.0f ? v : 2.0f;
   }
-  // The gaps set how many he can catch with the dial flat out: about one from a quarter of the way up the strip,
-  // two from the middle, three from three quarters, all four only from the far end.
-  float pmGap() const { float g = len * 0.045f; return g < 4 ? 4 : g; }       // from him back to the first ghost
-  float pmSpacing() const { float g = len * 0.05f; return g < 2 ? 2 : g; }    // from ghost to ghost
+  float pmGap() const { float g = len * 0.03f; return g < 3 ? 3 : g; }        // from him back to the first ghost
+  float pmSpacing() const { float g = len * 0.02f; return g < 2 ? 2 : g; }    // from ghost to ghost: a tight row
   void pmLineUp() {                               // the four ghosts queue up below LED 0 and follow him in
     for (int i = 0; i < MAX_GHOSTS; i++) {
       Ghost& g = ghosts[i];
       g.used = true; g.top = false; g.state = 0; g.timer = 0; g.pos = -pmGap() - pmSpacing() * i;
     }
-    pmBlue = pmFinal = false; pmPush = 0; pmDir = 1;
+    pmBlue = pmFinal = false; pmPush = 0; pmDir = 1; pmPause = 0;
   }
   void pmNewLevel() {                             // every dot back, Pac-Man at LED 0
     for (int& d : pmDot) d = -1;
@@ -963,9 +974,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       return;
     }
     flashGlow *= powf(0.02f, dt);
+    if (pmPause > 0) { pmPause -= dt; if (pmPause < 0) pmPause = 0; return; }   // he's just eaten one: everything holds still
     float hi = hiEnd(), speed = pmSpeed();
-    pmBoost *= powf(0.02f, dt);                   // the dial's push fades within a second unless you keep turning
-    if (pmBoost < 0.005f) pmBoost = 0;
+    pmBoost *= powf(0.02f, dt);                   // the dial's push (or pull) fades within a second unless you keep turning
+    if (fabsf(pmBoost) < 0.005f) pmBoost = 0;
     float old = pos;
     pos += pmDir * speed * (1.0f + pmBoost) * dt;
     if (pos > hi) pos = hi;
@@ -993,8 +1005,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       float gWas = g.pos;
       if (g.state == 1) {                         // blue: back toward LED 0 and off the end
         g.pos -= speed * dt;
-        if (pos <= g.pos + 1.0f || old <= gWas + 1.0f) { g.state = 2; flashGlow = 1; continue; }   // he caught it
+        if (pos <= g.pos + 1.0f || old <= gWas + 1.0f) {                                            // he caught it:
+          g.state = 3; flashGlow = 1; pmPause = 1.0f;                                               // everyone stops for a second, and it's just eyes now
+          continue;
+        }
         if (g.pos < -1.0f) g.state = 2;                                                             // it got away
+      } else if (g.state == 3) {                  // eyes: back to LED 0 in a hurry, straight past the others
+        g.pos -= speed * 2.5f * dt;
+        if (g.pos < -1.0f) g.state = 2;
       } else {                                    // following him up the strip
         g.pos += speed * dt + lunge;
         if (g.pos >= pos - 1.0f && g.pos >= 0) { pmDead = 1.4f; pmDeadAt = pos; vel = 0; return; }
@@ -1228,7 +1246,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Campfire: return fuel > 0.02f || anySpark();
       case Mode::Pinball: {
         if (flashGlow > 0.05f || anySpark() || fabsf(target - pos) > 0.05f || fabsf(target2 - pos2) > 0.05f) return true;
-        if (pinPlunge[0] > 0 || pinPlunge[1] > 0 || pinLaunch[0] > 0 || pinLaunch[1] > 0 || pinLock > 0 || pinGrow > 0) return true;
+        if (pinLaunch[0] > 0 || pinLaunch[1] > 0 || pinLock > 0 || pinGrow > 0) return true;   // (a plunger left wound doesn't keep the toy awake)
         { int c2 = 0; bool wall = false; for (auto& q : parts) if (q.live) { c2++; wall = wall || q.decay > 0; } if (wall && c2 < PIN_MAX_BALLS) return true; }   // a ball on a paddle is about to bud
         int c = 0; for (auto& q : parts) if (q.live) { c++; if (q.vel != 0) return true; }
         return c == 0;                                       // waiting for the next serve
@@ -1580,15 +1598,18 @@ inline void renderPacman(const Toy& t, uint8_t* px) {
   bool blink = ((int)(t.pmClock * 4)) % 2 == 0;
   for (int d : t.pmDot) if (d >= 0) set(d, blink ? RGB{255, 180, 0} : RGB{0, 0, 0});   // power dots blink orange
   static const RGB GHOST[4] = {{255, 0, 0}, {176, 0, 176}, {0, 220, 220}, {255, 120, 0}};   // red, purple, cyan, orange
-  // Blue ghosts stay plain blue for the run back, and flash white only over the last stretch before LED 0,
-  // each one as it gets there itself.
+  // Blue ghosts stay plain blue for the run back. Once the first of them is on the last stretch before LED 0 they
+  // all flash white, together.
   float flashZone = n * 0.10f; if (flashZone < 6) flashZone = 6;
-  bool flashOn = ((int)(t.pmClock * 8)) % 2;
+  float lowest = 1e9f;
+  for (const auto& g : t.ghosts) if (g.used && g.state == 1 && g.pos < lowest) lowest = g.pos;
+  bool flashOn = lowest < flashZone && ((int)(t.pmClock * 8)) % 2;
   for (int gi = 0; gi < Toy::MAX_GHOSTS; gi++) {
     const auto& g = t.ghosts[gi];
     if (!g.used || g.state == 2) continue;
     RGB c = GHOST[gi];
-    if (g.state == 1) c = (g.pos < flashZone && flashOn) ? RGB{200, 200, 200} : RGB{0, 0, 255};
+    if (g.state == 1) c = flashOn ? RGB{200, 200, 200} : RGB{0, 0, 255};
+    if (g.state == 3) c = RGB{110, 110, 150};          // eaten: a pair of pale eyes heading home
     set((int)floorf(g.pos + 0.5f), c);
   }
   if (t.pmDead > 0) {                              // Pac-Man fades and a red ring spreads from where he was caught
