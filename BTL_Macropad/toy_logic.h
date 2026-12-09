@@ -222,7 +222,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       if (vel > p.maxSpeed) vel = p.maxSpeed;
       if (vel < -p.maxSpeed) vel = -p.maxSpeed;
     } else {
-      target += clicks * (mode == Mode::Laser ? 1.0f : stride());   // laser: 1 LED per click; spinning fast speeds it up
+      // laser: 1 LED per click when turned slowly; a faster spin covers more ground per click
+      target += clicks * (mode == Mode::Laser ? (ac >= 4 ? 2.5f : ac >= 2 ? 1.5f : 1.0f) : stride());
       if (target < 0) target = 0;
       if (target > len - 1) target = (float)(len - 1);
     }
@@ -797,7 +798,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       if (fabsf(vel) < 0.4f) vel = 0;
       target = pos;
     } else {
-      float k = dt * (mode == Mode::Laser ? 30.0f : 18.0f); if (k > 1) k = 1;   // smooth but snappy (the laser more so)
+      float k = dt * (mode == Mode::Laser ? 50.0f : 18.0f); if (k > 1) k = 1;   // smooth but snappy (the laser much more so)
       float old = pos;
       pos += (target - pos) * k;
       if (fabsf(target - pos) < 0.02f) pos = target;
@@ -1060,7 +1061,12 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Fusion:     renderFusion(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else
       memset(px, 0, (size_t)n * 3);
-      { int i = (int)(t.pos + 0.5f); if (i >= 0 && i < n) { px[i * 3] = 255; px[i * 3 + 1] = 0; px[i * 3 + 2] = 0; } }
+      { // lights every LED it crossed since the last frame, so a fast dart never skips one (and leaves nothing behind)
+        int a = (int)(t.prevPos + 0.5f), b = (int)(t.pos + 0.5f);
+        if (a > b) { int x = a; a = b; b = x; }
+        if (b - a > 1) { if ((int)(t.prevPos + 0.5f) < (int)(t.pos + 0.5f)) a++; else b--; }   // not the LED it left
+        for (int i = a; i <= b; i++) if (i >= 0 && i < n) { px[i * 3] = 255; px[i * 3 + 1] = 0; px[i * 3 + 2] = 0; }
+      }
       return;
     default: break;
   }

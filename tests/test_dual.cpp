@@ -230,6 +230,16 @@ int main() {
     printf("Fusion: between %d and %d balls over 3 minutes, merged %d, burst %d\n", lo, hi2, grew, burst);
     CHECK(lo >= 1 && hi2 <= Toy::FUSION_MAX + 5 && grew && burst && z.moving()); }
 
+  // Laser, fast dart: every LED on the way gets lit at some point (none skipped), and nothing is left behind
+  { Toy t; t.begin(N); t.setMode(Mode::Laser); std::vector<bool> seen(N, false);
+    int from = (int)(t.pos + 0.5f);
+    for (int i = 0; i < 6; i++) t.input(8);                    // a hard spin
+    int to = (int)(t.target + 0.5f); CHECK(to - from > 100);
+    for (int f = 0; f < 60; f++) { t.step(0.02f); render(t, px.data(), 0.02f); for (int i = 0; i < N; i++) if (px[i*3]) seen[i] = true; }
+    bool gap = false; for (int i = from + 1; i <= to; i++) if (!seen[i]) gap = true;
+    CHECK(!gap);
+    int lit = 0; for (int i = 0; i < N; i++) lit += px[i*3] != 0; CHECK(lit == 1 && px[to*3] == 255); }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }
