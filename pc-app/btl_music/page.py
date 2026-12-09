@@ -43,7 +43,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="bars"><span>Volume</span><div class="bar"><b id="b_volume"></b></div><span>Bass</span><div class="bar"><b id="b_bass"></b></div>
 <span>Middle</span><div class="bar"><b id="b_mid"></b></div><span>Treble</span><div class="bar"><b id="b_high"></b></div></div>
 <div class="sub" style="margin-top:10px">The Beat lamp follows the song's pulse once it has heard a few seconds of it, and stays dark for music without a steady beat. Slow songs are followed at their own tempo once it has heard them for a few seconds (it may show double at first). Very fast music, above about 160 BPM, is followed at half speed, so 200 shows as 100. Each other lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
-<div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">Getting it wrong? Press this right after, and send the file it saves so the app can be tuned on your music.</span></div></div>
+<div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">For troubleshooting on your own: saves what it just heard as a sound file in your Downloads folder, so you can play it back and compare it with what the lamps did.</span></div></div>
 
 <div class="card"><h2>Play on your lights</h2>
 <div class="sub">No pad needed: this sends the light show straight to your WLED lights over Wi-Fi.</div>
