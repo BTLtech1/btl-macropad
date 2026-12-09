@@ -24,7 +24,7 @@ button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--li
 button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin-top:8px;white-space:pre-wrap}
 .chk{display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px}
 </style></head><body><main>
-<h1>BTL Music <span id="ver" style="font-size:14px;font-weight:400;color:var(--mute)"></span></h1><div class="sub">Listens to what this computer is playing and makes your lights follow it, on their own or through a BTL Macropad.</div>
+<h1>BTL Music <span id="ver" style="font-size:14px;font-weight:400;color:var(--mute)"></span></h1><div class="sub">Windows PC only. Listens to what this computer is playing and makes your lights follow it, on their own or through a BTL Macropad.</div>
 
 <div class="card" id="updcard" style="display:none;border-color:var(--acc)"><div class="row"><div><b id="updtxt"></b><div class="sub" id="updsub"></div></div><span><button id="updnow">Update now</button> <a id="updlink" target="_blank" rel="noopener"><button>Download it</button></a></span></div></div>
 
