@@ -12,7 +12,7 @@ A small Windows app for the BTL Macropad's **Music** toy mode. It listens to wha
 | Soft note | new energy at frequencies where there was none | one slow bloom |
 | Chord change | the last third of a second stops resembling the last few seconds | a new colour sweeps along the strip |
 | Swell | loudness trending up or down over a second or two | the glow brightens or dims |
-| The beat | tempo from the rhythm of the last 6 s (80-160 BPM; slower and faster songs are followed at double or half time), then each beat is predicted and called about 30 ms early | two pulses run from the middle to the ends in one beat, bigger on the bar's first beat; bass hits become a thump in the middle |
+| The beat | tempo from the rhythm of the last 6 s (searched over 80-160 BPM; a slow song is then followed at its true, halved tempo when its strong hits clearly fall on every second step; faster songs are followed at half time), then each beat is predicted and called about 30 ms early | two pulses run from the middle to the ends in one beat, bigger on the bar's first beat; bass hits become a thump in the middle |
 
 ## Use it
 

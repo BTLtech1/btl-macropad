@@ -14,10 +14,16 @@ The bar's "one" is guessed as the beat position (of four) that carries the most 
 from collections import deque
 import numpy as np
 
-# One octave of tempo, so there is exactly one candidate per song: a 75 BPM song is followed at 150 and a
-# 170 BPM one at 85. That trades "the true tempo" for "never flips between a tempo and its double", which is
-# what the eye notices.
+# The search covers one octave of tempo, so there is exactly one candidate per song and it can't flip between a
+# tempo and its double. A 170 BPM song is therefore followed at 85. A slow song's candidate is its half-beat;
+# whether to follow that or the true, slower beat is decided separately (see SLOW_ON in _retune).
 MIN_BPM, MAX_BPM = 80.0, 160.0      # (the search itself stops just short of the slow end: see BeatTracker.lags)
+SLOW_ON, SLOW_OFF = 1.35, 1.15       # evidence two steps apart vs one step apart: go to the slow beat above the
+                                     # first, come back below the second. Measured: slow material holds 1.42 or more
+                                     # (a 64 BPM metronome) up to 3+ (slow drums); normal-speed music stays under
+                                     # 1.12, apart from a spike to 1.5 for a moment after a real clip changed tempo.
+SLOW_VOTES_IN, SLOW_VOTES_OUT = 5, 3  # retunes in a row (about 0.35 s each) the evidence must hold: a spike can't do it
+SLOWEST_BPM = 40.0
 LEAD_HOPS = 3.0                      # beats are called this many hops early: measuring an onset lags the sound by ~30 ms
 SUBDIV_FULL = 0.15                   # half-beat evidence at or above this counts as a clean subdivision
 ONSET_FLOOR = 0.03                   # the rhythm signal must peak above this to mean anything (measured: real
@@ -35,6 +41,9 @@ class BeatTracker:
         self.low = deque(maxlen=self.n)              # low-end energy, one per hop (for finding the "one")
         self.hop = 0
         self.period = 0.0                            # beat length in hops (0 = unknown)
+        self.base = 0.0                              # the beat length found inside the search range; period is this, or twice it
+        self.slow = False                            # following a slow song at its true tempo (period = 2 x base)
+        self.slow_votes = 0
         self.next_beat = 0.0                         # hop number of the next beat
         self.conf = 0.0
         self.activity = 0.0                          # clear onsets per second in the history
@@ -56,7 +65,7 @@ class BeatTracker:
         return 60.0 * self.hps / self.period if self.period > 0 and self.active else 0.0
 
     def reset(self):
-        self.env.clear(); self.low.clear(); self.period = 0.0; self.conf = 0.0; self.active = False; self.bar[:] = 0; self.votes = 0
+        self.env.clear(); self.low.clear(); self.period = 0.0; self.base = 0.0; self.slow = False; self.slow_votes = 0; self.conf = 0.0; self.active = False; self.bar[:] = 0; self.votes = 0
 
     def step(self, onset, low_energy):
         """Call once per hop. Returns (beat, position): beat is True on the hop a beat lands; position 0-3 is
@@ -110,8 +119,8 @@ class BeatTracker:
         half = np.array([self._ac_at(x, l / 2.0) for l in self.lags]) / norm
         score = ac * (0.4 + 0.6 * np.clip(half / SUBDIV_FULL, 0.0, 1.0)) * self.prior
         i = int(np.argmax(score))
-        if self.period > 0:                                        # stay with the current tempo unless another is clearly better...
-            cur = int(np.argmin(np.abs(self.lags - self.period)))
+        if self.base > 0:                                          # stay with the current tempo unless another is clearly better...
+            cur = int(np.argmin(np.abs(self.lags - self.base)))
             near = slice(max(0, cur - 2), min(len(score), cur + 3))
             j = near.start + int(np.argmax(score[near]))
             if near.start <= i < near.stop or score[j] >= 0.9 * score[i]:
@@ -129,8 +138,25 @@ class BeatTracker:
         conf = float(max(0.0, ac[i])) if self.activity >= MIN_ONSETS_PER_SEC else 0.0
         self.conf += (conf - self.conf) * 0.5
         self._gate()
-        new_tempo = self.period <= 0 or abs(lag - self.period) > 0.08 * self.period
-        self.period = lag if new_tempo else self.period + (lag - self.period) * 0.3
+        new_tempo = self.base <= 0 or abs(lag - self.base) > 0.08 * self.base
+        self.base = lag if new_tempo else self.base + (lag - self.base) * 0.3
+        # Slow songs. The search range finds a pulse between 80 and 160 a minute; for a 64 BPM song that is the
+        # half-beat. What gives a truly slow beat away: the strong hits come only every SECOND step of that pulse,
+        # so the rhythm matches itself far better two steps apart than one. (A metronome at 64: 1.00 two steps
+        # apart, 0.63 one step apart. A real 143 BPM clip: 0.74 against 0.79.) When that is clearly so for a couple
+        # of seconds, the beat followed is the slow one, at its true tempo. Coming back needs clear evidence too, so it
+        # doesn't hop between the two.
+        one = max(1e-6, float(ac1[i]))
+        two = self._ac_at(x, 2.0 * self.base) / norm
+        want_slow = (two >= SLOW_ON * one) if not self.slow else (two > SLOW_OFF * one)
+        if new_tempo: self.slow_votes = 0
+        if want_slow != self.slow:
+            self.slow_votes += 1
+            if self.slow_votes >= (SLOW_VOTES_IN if want_slow else SLOW_VOTES_OUT): self.slow = want_slow; self.slow_votes = 0; new_tempo = True
+        else:
+            self.slow_votes = 0
+        if 60.0 * self.hps / (2.0 * self.base) < SLOWEST_BPM: self.slow = False
+        self.period = self.base * (2.0 if self.slow else 1.0)
         # phase: where, modulo the beat length, does the onset energy pile up? (recent hops count for more)
         t = np.arange(len(x)) + (self.hop - len(x) + 1)            # absolute hop number of each sample
         w = np.maximum(x, 0) * np.linspace(0.3, 1.0, len(x))
