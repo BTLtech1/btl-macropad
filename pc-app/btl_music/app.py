@@ -5,7 +5,7 @@ Threads:  main = audio capture (Windows wants the sound devices used from the th
           sender = sends the queued packets when they fall due (the Bluetooth delay lives here)
           web = the control page on http://127.0.0.1:8777
 """
-import json, os, socket, sys, threading, time, wave, webbrowser
+import json, os, socket, sys, threading, time, urllib.parse, wave, webbrowser
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
@@ -15,19 +15,17 @@ from .dsp import Analyzer, HOP
 from .link import Packer, PORT, EVENTS
 from .page import PAGE
 from . import lights as lightlib
+from . import update as updater
 
 UI_PORT = 8777
 CLIP_SECONDS = 20
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "BTL Music"
-UPDATE_URL = "https://btltech1.github.io/btl-macropad/downloads/btl-music.json"     # {"version": "0.4.0"}, written when the app is built
 DOWNLOAD_URL = "https://btltech1.github.io/btl-macropad/#music"
 
 
-# ---------- is there a newer version? ----------
-def version_tuple(v):
-    try: return tuple(int(x) for x in str(v).strip().split(".")[:4])
-    except Exception: return ()
+# ---------- is there a newer version? (the swap itself is in update.py) ----------
+version_tuple = updater.version_tuple
 
 
 def newer(latest, mine=__version__):
@@ -35,22 +33,18 @@ def newer(latest, mine=__version__):
     return bool(a) and bool(b) and a > b
 
 
-def fetch_latest(url=UPDATE_URL, timeout=6):
+def fetch_latest(url=None, timeout=6):
     """The newest published version, or "" if it can't be found out (offline, say)."""
-    try:
-        import urllib.request
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=timeout) as r:
-            v = str(json.loads(r.read(4000)).get("version", ""))
-        return v if version_tuple(v) else ""
-    except Exception:
-        return ""
+    info = updater.fetch_info(url, timeout)
+    return info["version"] if info else ""
 
 
 def update_loop(core, every=6 * 3600):
     while not core.quit:
-        v = fetch_latest()
-        if v: core.latest = v
+        info = updater.fetch_info()
+        if info: core.latest = info["version"]; core.latest_info = info
         core.checked = True
+        if info and core.settings.get("auto_update") and not core.just_updated and newer(core.latest): core.install_update()
         for _ in range(int(every)):
             if core.quit or core.check_now: break
             time.sleep(1)
@@ -63,7 +57,7 @@ def settings_path():
     return os.path.join(base, APP_NAME, "settings.json")
 
 
-DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "lights": [], "lights_on": False, "lights_flip": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
+DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "auto_update": True, "lights": [], "lights_on": False, "lights_flip": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
 
 
 def load_settings(path=None):
@@ -87,6 +81,7 @@ def clean_settings(s):
         if a and a not in [x["addr"] for x in seen]:
             seen.append({"addr": a, "name": str(d.get("name") or a)[:40], "use": bool(d.get("use", True))})
     out["lights"] = seen
+    out["auto_update"] = bool(s.get("auto_update", True))
     out["lights_on"] = bool(s.get("lights_on", False))
     out["lights_flip"] = bool(s.get("lights_flip", False))
     out["light_dials"] = lightlib.clean_dials(s.get("light_dials"))
@@ -222,6 +217,9 @@ class Core:
         self.recent_n = 0
         self.latest = ""                           # the newest published version, once known
         self.checked = False; self.check_now = False
+        self.latest_info = None; self.updating = ""; self.update_error = ""
+        self.just_updated = False                  # this run was started by an update: don't update again (no loops)
+        self.args = []                             # how it was started, to start the new version the same way
         self.found = -1                            # how many lights the last search found (-1 = not searched yet)
         self.apply_settings()
 
@@ -229,6 +227,27 @@ class Core:
         self.an.sens = self.settings["sensitivity"]
         self.sender.delay = self.settings["delay_ms"] / 1000.0
         if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"], self.settings["light_dials"])
+
+    def install_update(self):
+        """Downloads the new version, puts it in this one's place, starts it and quits. False (with update_error set) if it can't."""
+        if self.updating: return False
+        exe, info = updater.exe_path(), self.latest_info
+        try:
+            if not exe: raise ValueError("this copy is running from source, so there's no file to replace")
+            if not info or not info.get("sha256"): raise ValueError("the published version has no checksum to check the download against")
+            self.updating = "Downloading…"; self.update_error = ""
+            def progress(pct): self.updating = f"Downloading… {pct}%"
+            new = exe + ".new"
+            updater.download(urllib.parse.urljoin(updater.update_url(), updater.EXE_NAME), new, info["sha256"], info.get("size", 0), progress)
+            self.updating = "Restarting…"
+            updater.swap_and_restart(exe, new, [a for a in self.args if a not in ("--background", "--updated")] + ["--background", "--updated"])
+        except Exception as e:
+            self.updating = ""
+            self.update_error = ("Couldn't update by itself: " + (str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}") + ". Use the download button instead.")
+            return False
+        self.quit = True
+        threading.Timer(0.4, lambda: os._exit(0)).start()
+        return True
 
     def find_lights(self):
         """Looks for WLED lights on this computer's network and adds the new ones (ticked)."""
@@ -265,6 +284,7 @@ class Core:
             self.silent = fr.silent
             self.hops += 1
             if self.hops % 2 == 0:                 # every other hop: about 47 packets a second
+                if self.show: self.packer.driving = self.show.driving()
                 p = self.packer.pack()
                 if p: self.sender.push(p)
 
@@ -283,6 +303,7 @@ class Core:
 
     def state(self):
         return {"version": __version__, "latest": self.latest, "update": newer(self.latest), "checked": self.checked, "download": DOWNLOAD_URL,
+                "can_update": bool(updater.exe_path()), "updating": self.updating, "update_error": self.update_error, "just_updated": self.just_updated,
                 "status": self.status, "error": self.error or self.sender.error, "device": self.device,
                 "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent, "bpm": round(self.bpm, 1),
                 "networks": local_addresses() if self.sender.targets is None else self.sender.targets,
@@ -358,6 +379,9 @@ def make_handler(core):
                 except Exception: return self._send(400, "{}")
                 core.settings = clean_settings(dict(core.settings, light_dials=d)); core.apply_settings(); save_settings(core.settings)
                 return self._send(200, "{}")
+            if self.path == "/update":
+                threading.Thread(target=core.install_update, daemon=True).start()
+                return self._send(200, "{}")
             if self.path == "/check":
                 core.checked = False; core.check_now = True
                 return self._send(200, "{}")
@@ -396,12 +420,19 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     background = "--background" in argv
     url = f"http://127.0.0.1:{UI_PORT}/"
+    updated = "--updated" in argv                # started by the previous version, which is quitting: wait for it to go
+    if updated:
+        for _ in range(60):
+            if not already_running(): break
+            time.sleep(0.25)
     if already_running():                      # opening it again just shows the page of the one that's running
         webbrowser.open(url); return 0
+    threading.Thread(target=updater.remove_leftovers, daemon=True).start()
     targets = [a.split("=", 1)[1] for a in argv if a.startswith("--target=")] or None
     sender = Sender(targets); sender.start()
     show = lightlib.Show(); show.start()
     core = Core(sender, load_settings(), show)
+    core.args = list(argv); core.just_updated = updated
     srv = ThreadingHTTPServer(("127.0.0.1", UI_PORT), make_handler(core))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=update_loop, args=(core,), daemon=True).start()

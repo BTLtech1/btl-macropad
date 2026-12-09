@@ -178,6 +178,14 @@ int main() {
       for (int f = 0; f < 300; f++) { s.musicLevels(0.7f, 0.7f, 0.2f, (uint8_t)(f * 3)); if (f % 5 == 0) s.musicHit(1, 1, 1, 1, f % 40 == 0 ? 1.0f : 0); s.step(0.02f); render(s, p.data(), 0.02f); }
       CHECK(p[len*3] == 0xAB); } }
 
+  // the lights the app is playing on itself (app 0.6.0 on): a count and their addresses after the bands
+  { uint8_t d[36] = {'B','T','L','M', 1, 7, 3, 0, 0, 0, 0, 0, 128, 255, 51, 0, 200, 128, 9, 128, 120, 1, 2, 3, 4, 5, 6,  2, 192, 168, 1, 148, 10, 0, 0, 7};
+    music::Msg m; CHECK(music::parse(d, 36, m) && m.drivingCount == 2);
+    uint8_t a[4] = {192, 168, 1, 148}, b[4] = {10, 0, 0, 7}, c[4] = {192, 168, 1, 128};
+    CHECK(music::drives(m, a) && music::drives(m, b) && !music::drives(m, c));
+    CHECK(music::parse(d, 33, m) && m.drivingCount == 1 && music::drives(m, a) && !music::drives(m, b));   // cut short: only the whole ones
+    CHECK(music::parse(d, 28, m) && m.drivingCount == 0 && music::parse(d, 27, m) && m.drivingCount == 0 && !music::drives(m, a));
+    d[27] = 200; CHECK(music::parse(d, 36, m) && m.drivingCount == 2); }                                  // a silly count can't read past the end
   // Music bars: six bands in the message (app 0.4.0 on); an older app's bass/mid/high are spread over the six
   { uint8_t d[27] = {'B','T','L','M', 1, 7, 3, 0, 0, 0, 0, 0, 128, 255, 51, 0, 200, 128, 9, 128, 120, 255, 204, 153, 102, 51, 0};
     music::Msg m; CHECK(music::parse(d, 27, m) && m.bands[0] == 1.0f && fabsf(m.bands[2] - 0.6f) < 0.01f && m.bands[5] == 0 && m.bpm == 120);

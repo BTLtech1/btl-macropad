@@ -257,6 +257,10 @@ class Show(threading.Thread):
         try: http_json(addr, "/json/state", body)
         except Exception: pass
 
+    def driving(self):
+        """The lights being played on right now (their IPv4 addresses), for telling a pad to keep off them."""
+        return [L.ip() for L in self.lights if L.use and L.state == "on"] if self.playing else []
+
     def wanted(self, now):
         if not self.on or engine() is None: return False
         return self.mode not in MUSIC_MODES or now - self.last_sound < QUIET_AFTER

@@ -26,7 +26,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 </style></head><body><main>
 <h1>BTL Music <span id="ver" style="font-size:14px;font-weight:400;color:var(--mute)"></span></h1><div class="sub">Listens to what this computer is playing and makes your lights follow it, on their own or through a BTL Macropad.</div>
 
-<div class="card" id="updcard" style="display:none;border-color:var(--acc)"><div class="row"><div><b id="updtxt"></b><div class="sub">Download it, quit this one (button at the bottom), then open the new file. Your settings are kept.</div></div><a id="updlink" target="_blank" rel="noopener"><button>Get the update</button></a></div></div>
+<div class="card" id="updcard" style="display:none;border-color:var(--acc)"><div class="row"><div><b id="updtxt"></b><div class="sub" id="updsub"></div></div><span><button id="updnow">Update now</button> <a id="updlink" target="_blank" rel="noopener"><button>Download it</button></a></span></div></div>
 
 <div class="card"><h2>Listening</h2>
 <div id="status">Starting…</div><div class="sub" id="device"></div><div id="err"></div></div>
@@ -55,13 +55,14 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <label for="lmode" style="margin-top:12px">What to play</label><select id="lmode" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></select>
 <div id="ldials"></div>
 <label class="chk"><input type="checkbox" id="lflip"> Flip it end for end (runs the other way along the strip: the bars fill the other way)</label>
-<div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. If a pad is running its own toy on the same light, use one or the other.</div></div>
+<div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. A BTL Macropad running its own toy on the same light steps aside while this is playing (pad firmware 1.22.2 on).</div></div>
 
 <div class="card"><h2>Settings</h2>
 <label for="sens">How much it picks up</label><input type="range" id="sens" min="0.3" max="3" step="0.05">
 <div class="ends"><span>Only the obvious hits</span><span>Every little sound</span></div>
 <label for="delay">Delay the lights: <span id="delayv"></span></label><input type="range" id="delay" min="0" max="600" step="10">
 <div class="sub">For a Bluetooth speaker. It plays a moment late, so the lights run ahead of the sound; slide this up until they land together. Leave at 0 for wired speakers and headphones.</div>
+<label class="chk"><input type="checkbox" id="autoupd"> Install new versions by itself (it checks a few times a day and restarts in a few seconds)</label>
 <label class="chk"><input type="checkbox" id="auto"> Start with Windows (stays in the background; open BTL Music again to see this page)</label></div>
 
 <div class="card"><div class="row"><div class="sub" id="foot"></div><button id="quit">Quit BTL Music</button></div>
@@ -83,8 +84,11 @@ function show(s){
   if(Date.now()-touched>1500){$("#sens").value=s.settings.sensitivity;$("#delay").value=s.settings.delay_ms;$("#auto").checked=s.autostart}
   $("#delayv").textContent=(+$("#delay").value)+" ms";
   showLights(s);
-  $("#ver").textContent="version "+s.version+(s.update?"":s.latest?" · up to date":s.checked?" · couldn't check for updates":"");
-  $("#updcard").style.display=s.update?"":"none";if(s.update){$("#updtxt").textContent="Version "+s.latest+" is out (you have "+s.version+").";$("#updlink").href=s.download}
+  $("#ver").textContent="version "+s.version+(s.update?"":s.latest?(s.just_updated?" · just updated":" · up to date"):s.checked?" · couldn't check for updates":"");
+  $("#updcard").style.display=s.update?"":"none";if(s.update){$("#updtxt").textContent="Version "+s.latest+" is out (you have "+s.version+").";$("#updlink").href=s.download;
+    $("#updsub").textContent=s.updating||s.update_error||(s.can_update?"Update now swaps it in and restarts by itself; it takes a few seconds and your settings are kept.":"Download it, quit this one (button at the bottom), then open the new file. Your settings are kept.");
+    $("#updsub").style.color=s.update_error&&!s.updating?"var(--bad)":"";$("#updnow").style.display=s.can_update&&!s.updating?"":"none";$("#updlink").style.display=!s.can_update||s.update_error?"":"none"}
+  if(Date.now()-touched>1500)$("#autoupd").checked=s.settings.auto_update;
   $("#foot").textContent="Version "+s.version+" · "+s.sent+" messages sent · sending on "+(s.networks.length?s.networks.join(", "):"no network");
   last=s}
 let dkey="",dTouched=0;
@@ -123,6 +127,8 @@ async function tick(){try{const s=await (await fetch("/state")).json();gone=0;sh
 setInterval(tick,100);tick();
 let pend=null;function send(){touched=Date.now();$("#delayv").textContent=(+$("#delay").value)+" ms";clearTimeout(pend);pend=setTimeout(()=>post("/set",{sensitivity:+$("#sens").value,delay_ms:+$("#delay").value}),150)}
 $("#sens").addEventListener("input",send);$("#delay").addEventListener("input",send);
+$("#updnow").addEventListener("click",()=>post("/update"));
+$("#autoupd").addEventListener("change",e=>{touched=Date.now();post("/set",{auto_update:e.target.checked})});
 $("#auto").addEventListener("change",e=>{touched=Date.now();post("/set",{autostart:e.target.checked})});
 $("#clip").addEventListener("click",async()=>{const r=await post("/clip");$("#clipmsg").textContent=!r?"Couldn't save.":r.error?r.error:"Saved: "+r.path});
 $("#quit").addEventListener("click",async()=>{await post("/quit");$("#status").textContent="BTL Music has quit. You can close this tab.";$("#status").className="bad"});

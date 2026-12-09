@@ -125,6 +125,7 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     time.sleep(3.0)
     st = show.state()
     assert st["playing"] and st["lights"][0]["state"] == "on" and st["lights"][0]["leds"] == 90 and st["lights"][0]["name"] == "Pretend strip"
+    assert show.driving() == ["127.0.0.1"] and core.packer.driving == ["127.0.0.1"]   # and the pad is told which light is taken
     assert w.posts == [{"on": True, "lor": 0}]                                  # it was off, and set to ignore realtime: both fixed, once
     n = len(w.frames); rate = n / (w.frames[-1][0] - w.frames[0][0])
     print(f"frames to the light: {n}, {rate:.0f} a second")
@@ -133,7 +134,7 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     assert max(max(d[4:]) for _, d in w.frames) > 60                            # something was drawn
     time.sleep(2.2)                                                             # the music has stopped
     n = len(w.frames); time.sleep(0.5)
-    assert len(w.frames) == n and not show.state()["playing"] and show.state()["waiting"]
+    assert len(w.frames) == n and not show.state()["playing"] and show.state()["waiting"] and show.driving() == []
     assert w.posts[-1] == {"on": False} and len(w.posts) == 2                   # we'd switched it on, so it's switched back off
     # a mode that plays by itself needs no music; unticking the light stops it
     core.settings = app.clean_settings(dict(core.settings, light_mode=15)); core.apply_settings()

@@ -57,6 +57,38 @@ jobs:
           if ($s) { $s | ConvertTo-Json -Depth 4 }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           if (-not $ok) { throw "BTL-Music.exe did not start sending" }
+      - name: The packaged app updates itself (a pretend newer version served from this machine)
+        working-directory: pc-app
+        shell: pwsh
+        run: |
+          Get-Process BTL-Music -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $d = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\upd").FullName
+          $srv = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\updsrv").FullName
+          Copy-Item dist\BTL-Music.exe "$d\BTL-Music.exe"
+          Copy-Item dist\BTL-Music.exe "$srv\BTL-Music.exe"
+          $sha = (Get-FileHash "$srv\BTL-Music.exe" -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item "$srv\BTL-Music.exe").Length
+          [IO.File]::WriteAllText("$srv\btl-music.json", '{"version": "99.0.0", "sha256": "' + $sha + '", "size": ' + $size + '}')
+          $http = Start-Process python -ArgumentList '-m','http.server','8799','--bind','127.0.0.1','--directory',$srv -PassThru
+          Start-Sleep -Seconds 2
+          $env:BTL_MUSIC_UPDATE_URL = 'http://127.0.0.1:8799/btl-music.json'
+          $p = Start-Process -FilePath "$d\BTL-Music.exe" -ArgumentList '--demo','--background','--target=127.0.0.1' -PassThru
+          $ok = $false
+          foreach ($i in 1..120) {
+            Start-Sleep -Milliseconds 500
+            try { $s = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2; if ($s.just_updated -and $s.counts.kick -gt 2 -and $s.show.engine) { $ok = $true; break } } catch {}
+          }
+          if ($s) { $s | Select-Object version, latest, update, just_updated, updating, update_error, status | ConvertTo-Json }
+          Start-Sleep -Seconds 8
+          Get-ChildItem $d | Format-Table Name, Length
+          $left = Test-Path "$d\BTL-Music.exe.old"
+          $gone = $p.HasExited
+          Get-Process BTL-Music -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Process -Id $http.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "the app did not come back as the updated version" }
+          if (-not $gone) { throw "the old copy was still running" }
+          if ($left) { throw "the old file was left behind" }
       - uses: actions/upload-artifact@v4
         with:
           name: music-app
@@ -133,7 +165,7 @@ jobs:
           cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
           cp web/index.html web/wiring-esp32.png site/
           mkdir -p site/downloads
-          if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; echo "{\"version\": \"$(sed -n 's/^__version__ = "\(.*\)"/\1/p' pc-app/btl_music/__init__.py)\"}" > site/downloads/btl-music.json; cat site/downloads/btl-music.json; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi
+          if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; echo "{\"version\": \"$(sed -n 's/^__version__ = "\(.*\)"/\1/p' pc-app/btl_music/__init__.py)\", \"sha256\": \"$(sha256sum site/downloads/BTL-Music.exe | cut -d' ' -f1)\", \"size\": $(stat -c %s site/downloads/BTL-Music.exe)}" > site/downloads/btl-music.json; cat site/downloads/btl-music.json; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi
           FW=$(grep -oP '^#define FW_VERSION "\K[^"]+' BTL_Macropad/BTL_Macropad.ino | head -1)
           FWSHA=$(git log -1 --format=%h --abbrev=7 -- BTL_Macropad)
           BUILD="$(git log -1 --format=%cs -- BTL_Macropad) · $FWSHA"

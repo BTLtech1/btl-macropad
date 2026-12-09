@@ -41,6 +41,49 @@ def test_update_check():
     core.latest = "99.0.0"; st = core.state(); assert st["update"] is True and st["latest"] == "99.0.0" and st["download"].startswith("https://")
 
 
+def test_updater_pieces():
+    import hashlib, tempfile, stat
+    from btl_music import update as up
+    from http.server import SimpleHTTPRequestHandler, HTTPServer
+    import functools
+    d = tempfile.mkdtemp(); web = os.path.join(d, "web"); os.makedirs(web)
+    good = b"MZ" + bytes(range(256)) * 40
+    open(os.path.join(web, "BTL-Music.exe"), "wb").write(good); open(os.path.join(web, "page.html"), "wb").write(b"<html>" * 500)
+    sha = hashlib.sha256(good).hexdigest()
+    json.dump({"version": "1.2.3", "sha256": sha, "size": len(good)}, open(os.path.join(web, "btl-music.json"), "w"))
+    class Q(SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+    srv = HTTPServer(("127.0.0.1", 0), functools.partial(Q, directory=web)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}/"
+    assert up.fetch_info(base + "btl-music.json") == {"version": "1.2.3", "sha256": sha, "size": len(good)}
+    assert up.fetch_info(base + "page.html") is None and up.fetch_info(base + "missing.json") is None
+    dest = os.path.join(d, "new.bin"); seen = []
+    assert up.download(base + "BTL-Music.exe", dest, sha, len(good), seen.append) == len(good) and open(dest, "rb").read() == good and seen
+    for url, s256, size, why in ((base + "BTL-Music.exe", "0" * 64, len(good), "match"), (base + "BTL-Music.exe", "", len(good), "match"),
+                                 (base + "BTL-Music.exe", sha, len(good) + 5, "cut short"), (base + "page.html", sha, 0, "Windows program")):
+        try: up.download(url, dest, s256, size); assert False, why
+        except ValueError as e: assert why in str(e), (why, str(e))
+    # the address can only be pointed elsewhere on this same computer
+    os.environ["BTL_MUSIC_UPDATE_URL"] = "http://evil.example/x.json"; assert up.update_url() == up.UPDATE_URL
+    os.environ["BTL_MUSIC_UPDATE_URL"] = "http://127.0.0.1:1/x.json"; assert up.update_url() == "http://127.0.0.1:1/x.json"
+    del os.environ["BTL_MUSIC_UPDATE_URL"]; assert up.update_url() == up.UPDATE_URL
+    assert "_MEIPASS2" not in up.clean_env() and up.clean_env()["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    # run from source there's nothing to swap, and it says so instead of doing anything
+    core = app.Core(app.Sender(["127.0.0.1"]), dict(app.DEFAULTS)); core.latest_info = {"version": "9.0.0", "sha256": sha, "size": len(good)}
+    assert up.exe_path() is None and core.install_update() is False and "running from source" in core.update_error and not core.quit
+    assert app.clean_settings({})["auto_update"] is True and app.clean_settings({"auto_update": 0})["auto_update"] is False
+    if os.name != "nt":                                           # the swap itself, with two little scripts standing in for the app
+        exe = os.path.join(d, "app.exe"); new = exe + ".new"; mark = os.path.join(d, "ran.txt")
+        open(exe, "w").write("#!/bin/sh\nexit 0\n"); open(new, "w").write(f"#!/bin/sh\necho \"$@\" > {mark}\n")
+        for f in (exe, new): os.chmod(f, os.stat(f).st_mode | stat.S_IEXEC)
+        up.swap_and_restart(exe, new, ["--background", "--updated"])
+        for _ in range(40):
+            if os.path.exists(mark): break
+            time.sleep(0.05)
+        assert open(mark).read().strip() == "--background --updated" and os.path.exists(exe + ".old") and not os.path.exists(new)
+        up.remove_leftovers(exe); assert not os.path.exists(exe + ".old") and os.path.exists(exe)
+
+
 def test_demo_track_reaches_the_network_and_the_page():
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", PORT)); rx.settimeout(0.5)
     sender = app.Sender(["127.0.0.1"]); sender.start()

@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.22.1"
+#define FW_VERSION "1.22.2"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -556,7 +556,7 @@ void pollMusic(uint32_t now) {
   for (int guard = 0; guard < 6; guard++) {                  // a few per pass: never hold up the dials
     int len = musicUdp.parsePacket();
     if (len <= 0) return;
-    uint8_t buf[48];
+    uint8_t buf[64];
     int got = musicUdp.read(buf, sizeof(buf));
     musicUdp.flush();
     music::Msg m;
@@ -564,6 +564,16 @@ void pollMusic(uint32_t now) {
     musicSeenMs = now ? now : 1;
     bool fresh = musicLink.fresh(m), beat = musicLink.freshBeat(m);
     musicBpm = m.beatOn ? m.bpm : 0;
+    // The app is playing on a light by itself, and my toy is on the same light: two pictures on one strip.
+    // Step aside, unless the dial is being played right now (then the toy keeps it until it's left alone).
+    if (toyActive && m.drivingCount && now - lastToyInput > 4000) {
+      for (int i = 0; i < conf.lightCount; i++) {
+        IPAddress ip;
+        if (!inToy[i] || !ip.fromString(conf.lights[i])) continue;
+        uint8_t b[4] = {ip[0], ip[1], ip[2], ip[3]};
+        if (music::drives(m, b)) { stopToy(false, "BTL Music is playing on this light itself"); break; }
+      }
+    }
     if (!toyActive || paused || !game.wantsMusic()) continue;
     game.musicLevels(m.volume, m.bass, m.swell, m.hue);
     game.musicBands(m.bands);
