@@ -24,7 +24,7 @@ enum class Act : uint8_t {
   Effect,      // n = effect id
   EffectNext, EffectPrev,
   Palette,     // n = palette id
-  Toy,         // n = toy mode 0-12 (see toy_logic.h)
+  Toy,         // n = toy mode number (see toy::Mode in toy_logic.h)
   ToyNext, ToyStop,
   ToyLight,    // step which light the toy plays on: light 1, 2, ..., all (same picture), all (one long strip)
   Sleep,       // n = minutes: every WLED light fades out and turns off (WLED nightlight); press again to cancel

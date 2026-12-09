@@ -3,6 +3,7 @@ name: Build firmware and install page
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']   # docs-only pushes don't rebuild (pads would see a pointless "update")
   workflow_dispatch:
 
 permissions:

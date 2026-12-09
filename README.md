@@ -127,6 +127,12 @@ The toy physics, settings, actions, Improv and WebSocket code live in header fil
 | `web/` | Installer page (ESP Web Tools) |
 | `tests/` | PC unit tests |
 
+## Changing the code
+
+- [How it works](docs/HOW-IT-WORKS.md): a tour of the code, with checklists for adding a toy mode, a key action or a board.
+- [Contributing](CONTRIBUTING.md): how to build, test and send changes.
+- [AGENTS.md](AGENTS.md): build commands and known pitfalls, written for AI coding assistants.
+
 ## License
 
 MIT. See `LICENSE`.
