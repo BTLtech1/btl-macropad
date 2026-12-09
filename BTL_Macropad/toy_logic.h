@@ -27,6 +27,7 @@ enum class Mode : uint8_t {
   Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials fire more
   Fusion,   // plays by itself: balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
+  Pong,     // a bouncy ball between two paddles: flick your dial to swing as it arrives; the harder the swing the faster it flies back. Miss and the other side scores
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -120,6 +121,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float beamMul = 1;         // Beams: speed, set by the dial
   float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
   uint32_t pinSeed = 1;      // Pinball: which LEDs sparkle in which colour as the explosion dissolves
+  // Pong: pos / pos2 are the paddles (how far each has swung out from its end)
+  float pongX = 0, pongV = 0;                // the ball: where it is, LEDs per second (it slows as it rolls, like a real ball)
+  float pongSwing[2] = {0, 0};               // how hard each paddle was just swung (LEDs per second, fades quickly)
+  uint8_t pongScore[2] = {0, 0};             // near end, far end
+  int pongWho = 0;                           // who scored last
+  float pongPause = 0, pongWin = 0, pongClock = 0;   // seconds left: between points / winner's celebration
+  uint8_t pongAi = 0; float pongAiAt = 0;    // the computer plays the far end until someone turns the second dial: 0 undecided, 1 will hit (at pongAiAt), 2 will miss
+  static const int PONG_WIN = 5;
   float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle; }   // modes where a click switches the second dial's job
@@ -154,6 +163,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
     if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 6; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
+    if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0; }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
@@ -178,6 +188,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       }
       case Mode::Fusion: fusionFire(false, len * (0.15f + 0.05f * ac)); return;  // a new ball from the near end
+      case Mode::Pong:                          // swing the near paddle: a flick either way sends it out from its end
+        target += ac * stride() * 1.5f;
+        if (target > pongZone()) target = pongZone();
+        return;
       case Mode::Pinball:                       // the near paddle
         target += clicks * stride();
         if (target > target2 - 2) target = target2 - 2;
@@ -278,6 +292,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (rate > 4.0f) rate = 4.0f;
         return;
       case Mode::Fusion: fusionFire(true, len * (0.15f + 0.05f * ac)); return;
+      case Mode::Pong:                          // a second player takes over the far paddle from the computer
+        two = true;
+        target2 -= ac * stride() * 1.5f;
+        if (target2 < hi - pongZone()) target2 = hi - pongZone();
+        return;
       case Mode::Pinball:                       // the far paddle: turning "up" pushes it in toward the middle
         target2 -= clicks * stride();
         if (target2 < target + 2) target2 = target + 2;
@@ -524,6 +543,74 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       float out = (k - (n - 1) * 0.5f) / (n * 0.5f);   // -1..1 across the fragments
       Part* q = fusionAdd(at + out * 2, v0 * 0.3f + out * len * 0.35f, base + k * 256.0f / n, 1);
       if (q) { q->kind = 25; q->decay = 2; }           // they fly through each other for half a second
+    }
+  }
+
+  // ---------- Pong ----------
+  // One strip, a paddle at each end. A paddle rests at its end LED and that's an open goal: you have to
+  // swing it out (flick the dial) to meet the ball. The ball leaves with the swing's speed added, then
+  // slows as it rolls, so every rally has a different pace. First to PONG_WIN.
+  float pongZone() const {                                                       // how far a paddle can reach
+    float z = len * 0.22f, most = hiEnd() * 0.45f;
+    if (z < 4) z = 4;
+    return z > most ? most : z;
+  }
+  float pongSlow() const { float v = len * 0.14f; return v < 3 ? 3 : v; }        // the ball never rolls slower than this
+  void pongServe() {                              // from the middle, gently, toward whoever lost the point
+    pongX = center(); pongV = (pongWho == 0 ? 1.0f : -1.0f) * len * 0.30f; pongAi = 0;
+  }
+  void stepPong(float dt) {
+    float hi = hiEnd(), zone = pongZone();
+    pongClock += dt;
+    flashGlow *= powf(0.05f, dt);
+    if (pongWin > 0) {                            // someone won: celebrate, then a fresh game
+      pongWin -= dt;
+      if (pongWin <= 0) { pongWin = 0; pongScore[0] = pongScore[1] = 0; pongPause = 0.8f; pongX = center(); pongV = 0; }
+      return;
+    }
+    // paddles: swung out by the dial, and they fall back to their end by themselves
+    float back = zone / 0.45f * dt;
+    target -= back; if (target < 0) target = 0;
+    target2 += back; if (target2 > hi) target2 = hi;
+    float k = dt * 25.0f; if (k > 1) k = 1;
+    float oldA = pos, oldB = pos2;
+    pos += (target - pos) * k; pos2 += (target2 - pos2) * k;
+    float fade = powf(0.01f, dt);
+    float vA = (pos - oldA) / dt, vB = (oldB - pos2) / dt;     // outward speed of each
+    pongSwing[0] *= fade; if (vA > pongSwing[0]) pongSwing[0] = vA;
+    pongSwing[1] *= fade; if (vB > pongSwing[1]) pongSwing[1] = vB;
+    if (pongPause > 0) {                          // between points
+      pongPause -= dt;
+      if (pongPause <= 0) { pongPause = 0; pongServe(); }
+      return;
+    }
+    float top = len * 1.8f, slow = pongSlow();
+    // the computer on the far end, until a second player turns up
+    if (!two) {
+      if (pongV > 0 && pongX > hi - zone) {
+        if (pongAi == 0) {                        // decide once per approach; fast balls are harder to get
+          float miss = 0.10f + 0.30f * (pongV / top);
+          pongAi = rand01() < miss ? 2 : 1;
+          pongAiAt = hi - zone * (0.15f + rand01() * 0.6f);
+        }
+        if (pongAi == 1 && pongX >= pongAiAt) { target2 = pos2 = pongX + 1; pongSwing[1] = len * (0.25f + rand01() * 0.7f); pongAi = 0; }
+      } else if (pongV < 0) pongAi = 0;
+    }
+    // the ball rolls, losing speed, but never quite stops
+    pongV *= powf(0.80f, dt);
+    if (pongV > top) pongV = top;
+    if (pongV < -top) pongV = -top;
+    if (fabsf(pongV) < slow) pongV = pongV < 0 ? -slow : slow;
+    pongX += pongV * dt;
+    // a paddle that's out from its end is a wall: the ball comes back with the swing added
+    if (pos > 0.8f && pongV < 0 && pongX <= pos + 1) { pongX = pos + 1; pongV = -pongV * 0.6f + pongSwing[0] * 0.9f; flashGlow = 0.6f; }
+    if (pos2 < hi - 0.8f && pongV > 0 && pongX >= pos2 - 1) { pongX = pos2 - 1; pongV = -(pongV * 0.6f + pongSwing[1] * 0.9f); flashGlow = 0.6f; }
+    // past a resting paddle: a point
+    int w = -1;
+    if (pongX < 0) w = 1; else if (pongX > hi) w = 0;
+    if (w >= 0) {
+      pongScore[w]++; pongWho = w; pongV = 0; pongX = center(); pongAi = 0;
+      if (pongScore[w] >= PONG_WIN) pongWin = 3.5f; else pongPause = 1.6f;
     }
   }
 
@@ -846,6 +933,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Toggle:     stepToggle(dt); return;
       case Mode::Pacman:     stepPacman(dt); return;
       case Mode::Beams:      stepBeams(dt); return;
+      case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -901,6 +989,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         int c = 0; for (auto& q : parts) if (q.live) { c++; if (q.vel != 0) return true; }
         return c == 0;                                       // waiting for the next serve
       }
+      case Mode::Pong:     return sinceInput < 20.0f || pongWin > 0;                 // the game waits a while for you, then the toy ends
       case Mode::Pacman:   return sinceInput < 12.0f || pmDead > 0 || pmWin > 0;   // the ghosts play on a while after you stop
       default: break;
     }
@@ -1134,6 +1223,41 @@ inline void renderPinball(const Toy& t, uint8_t* px) {
   }
 }
 
+inline void renderPong(const Toy& t, uint8_t* px) {
+  int n = t.len, hi = n - 1;
+  memset(px, 0, (size_t)n * 3);
+  static const RGB SIDE[2] = {{0, 110, 255}, {255, 70, 0}};   // near player blue, far player orange
+  auto set = [&](int i, RGB c) { if (i >= 0 && i < n) { px[i * 3] = c.r; px[i * 3 + 1] = c.g; px[i * 3 + 2] = c.b; } };
+  auto dim = [](RGB c, float f) { return RGB{(uint8_t)(c.r * f), (uint8_t)(c.g * f), (uint8_t)(c.b * f)}; };
+  if (t.pongWin > 0) {                             // the winner's colour ripples over the whole strip
+    RGB c = SIDE[t.pongWho];
+    for (int i = 0; i < n; i++) { float v = 0.5f + 0.5f * sinf(i * 0.6f + t.pongClock * (t.pongWho ? -12.0f : 12.0f)); set(i, dim(c, v * v)); }
+    return;
+  }
+  int zone = (int)(t.pongZone() + 0.5f);
+  set(zone, dim(SIDE[0], 0.06f)); set(hi - zone, dim(SIDE[1], 0.06f));   // faint marks: how far each paddle reaches
+  if (t.pongPause > 0) {                           // between points: the score, as pips counted in from each end
+    int gap = n >= 60 ? 3 : 2;
+    for (int sd = 0; sd < 2; sd++)
+      for (int j = 0; j < t.pongScore[sd]; j++) {
+        int at = 2 + j * gap; bool fresh = sd == t.pongWho && j == t.pongScore[sd] - 1 && ((int)(t.pongClock * 6)) % 2;   // the new point blinks
+        RGB c = fresh ? RGB{255, 255, 255} : SIDE[sd];
+        set(sd ? hi - at : at, c); if (gap == 3) set(sd ? hi - at - 1 : at + 1, c);
+      }
+    if (t.pongPause < 0.5f) set((int)(t.pongX + 0.5f), {120, 120, 120});   // the ball shows up just before the serve
+    return;
+  }
+  int pw = n >= 100 ? 2 : (n >= 40 ? 1 : 0);        // paddles: a bar in the player's colour, dim while resting (open goal)
+  int a = (int)(t.pos + 0.5f), b = (int)(t.pos2 + 0.5f);
+  bool outA = t.pos > 0.8f, outB = t.pos2 < hi - 0.8f;
+  for (int i = a - pw; i <= a; i++) set(i < 0 ? 0 : i, dim(SIDE[0], outA ? 1.0f : 0.25f));
+  for (int i = b; i <= b + pw; i++) set(i > hi ? hi : i, dim(SIDE[1], outB ? 1.0f : 0.25f));
+  int x = (int)(t.pongX + 0.5f);                    // the ball: white, with a short tail that grows with its speed
+  int tail = (int)(fabsf(t.pongV) / (n * 0.25f)); if (tail > 6) tail = 6;
+  for (int j = tail; j >= 1; j--) { uint8_t v = (uint8_t)(110 / j); int i = t.pongV > 0 ? x - j : x + j; if (i > a && i < b) set(i, {v, v, v}); }
+  set(x, {255, 255, 255});
+}
+
 inline void renderPacman(const Toy& t, uint8_t* px) {
   int n = t.len;
   memset(px, 0, (size_t)n * 3);
@@ -1184,6 +1308,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Pacman:     renderPacman(t, px); return;
     case Mode::Beams:      renderBeams(t, px); return;
     case Mode::Pinball:    renderPinball(t, px); return;
+    case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else
       memset(px, 0, (size_t)n * 3);

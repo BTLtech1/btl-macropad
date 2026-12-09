@@ -313,6 +313,48 @@ int main() {
     for (int f = 0; f < 50 * 6; f++) z.step(0.02f);
     CHECK(count(z) == 5 && z.pos < 1 && z.pos2 > 298); }
 
+  // Pong: swing to return, harder swing = faster ball, a resting paddle is an open goal
+  { Toy t; t.begin(N); t.setSeed(3); t.setMode(Mode::Pong);
+    CHECK(t.pos == 0 && t.pos2 == 299 && t.pongScore[0] == 0 && t.pongScore[1] == 0);
+    run(t, 60); CHECK(t.pongPause == 0 && t.pongV < 0);         // first serve comes at the near player
+    // never swing: it rolls past the resting paddle and the far side scores
+    bool pt = false; for (int f = 0; f < 50 * 20 && !pt; f++) { t.step(0.02f); pt = t.pongScore[1] == 1; }
+    CHECK(pt && t.pongPause > 0 && t.pongScore[0] == 0);
+    render(t, px.data(), 0.02f); CHECK(px[(299-2)*3] > 0);      // a score pip at the far end
+    // a swing meets the ball and sends it back; a hard swing sends it back faster than a soft one
+    float out[2];
+    for (int hard = 0; hard < 2; hard++) {
+      Toy h; h.begin(N); h.setMode(Mode::Pong); h.pongPause = 0; h.pongX = 40; h.pongV = -80;
+      bool hit = false;
+      for (int f = 0; f < 100 && !hit; f++) { if (hard) h.input(4); else if (f % 3 == 0) h.input(1); h.step(0.02f); hit = h.pongV > 0; }
+      CHECK(hit && h.pongScore[1] == 0); out[hard] = h.pongV; }
+    printf("Pong return speed: soft %.0f, hard %.0f LEDs/s\n", out[0], out[1]);
+    CHECK(out[1] > out[0] * 1.5f && out[0] >= 40);
+    // the ball slows as it rolls, but never stops
+    { Toy d; d.begin(N); d.setMode(Mode::Pong); d.pongPause = 0; d.pongX = 10; d.pongV = 500; d.two = true;
+      d.step(0.02f); float v1 = d.pongV; for (int f = 0; f < 20; f++) d.step(0.02f);
+      CHECK(d.pongV < v1 && d.pongV > 0);
+      d.pongX = 10; d.pongV = 1; d.step(0.02f); CHECK(d.pongV >= d.pongSlow()); }
+    // the paddle falls back to its end by itself
+    { Toy b; b.begin(N); b.setMode(Mode::Pong); b.input(5); run(b, 5); CHECK(b.pos > 5); run(b, 60); CHECK(b.pos < 0.1f);
+      b.input(999); CHECK(b.target <= b.pongZone() + 0.01f); }
+    // the computer returns most balls until a second player takes the far paddle; with a human who never swings it always scores
+    { Toy a; a.begin(N); a.setSeed(11); a.setMode(Mode::Pong); int hits = 0, tries = 0;
+      for (int r = 0; r < 40; r++) { a.pongPause = 0; a.pongWin = 0; a.pongScore[0] = a.pongScore[1] = 0; a.pongX = 150; a.pongV = 120; a.pongAi = 0;
+        bool done = false; for (int f = 0; f < 400 && !done; f++) { a.step(0.02f); if (a.pongV < 0) { hits++; done = true; } else if (a.pongScore[0]) done = true; }
+        tries++; }
+      printf("Pong computer returned %d of %d\n", hits, tries); CHECK(hits > tries * 0.6 && hits < tries);
+      Toy u; u.begin(N); u.setMode(Mode::Pong); u.input2(1); CHECK(u.two); u.pongPause = 0; u.pongX = 150; u.pongV = 120;
+      for (int f = 0; f < 400; f++) u.step(0.02f); CHECK(u.pongScore[0] >= 1 && u.pongScore[1] == 0); }
+    // first to 5 wins: celebration, then a fresh game
+    { Toy w; w.begin(N); w.setMode(Mode::Pong); w.pongScore[0] = 4; w.two = true; w.pongPause = 0; w.pongX = 290; w.pongV = 200;
+      for (int f = 0; f < 20; f++) w.step(0.02f); CHECK(w.pongWin > 0 && w.pongScore[0] == 5 && w.moving());
+      render(w, px.data(), 0.02f); int blue = 0; for (int i = 0; i < N; i++) blue += px[i*3+2] > px[i*3] && px[i*3+2] > 40; CHECK(blue > N / 4);
+      for (int f = 0; f < 50 * 5; f++) w.step(0.02f); CHECK(w.pongWin == 0 && w.pongScore[0] == 0 && w.pongScore[1] == 0); }
+    // tiny strips and long idle: nothing breaks, and the toy can end once you stop
+    { Toy s2; s2.begin(12); s2.setMode(Mode::Pong); for (int f = 0; f < 4000; f++) { if (f % 9 == 0) s2.input(1); if (f % 13 == 0) s2.input2(-1); s2.step(0.02f); render(s2, px.data(), 0.02f); }
+      Toy q; q.begin(N); q.setMode(Mode::Pong); for (int f = 0; f < 50 * 30; f++) q.step(0.02f); CHECK(!q.moving() || q.pongWin > 0); } }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }
