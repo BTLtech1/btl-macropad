@@ -16,13 +16,15 @@ A small Windows app that listens to whatever the computer is playing, works out 
 
 ## Use it
 
-Download `BTL-Music.exe` from the [install page](https://btltech1.github.io/btl-macropad/#music), open it, and play music. Without a pad: under **Play on your lights** press **Find my lights** and tick the box; the lights are taken over while music plays and go back to normal a few seconds after it stops. The same card can also play the modes that run by themselves (Beams, Fusion, Pac-Man, Swarm, Rain, Rain vs Fire). With a pad: pick the **Music** mode on it. A page opens in your browser with a lamp for each kind of sound, a "how much it picks up" slider, and a delay for Bluetooth speakers.
+Download `BTL-Music.exe` from the [install page](https://btltech1.github.io/btl-macropad/#music), open it, and play music. Without a pad: under **Play on your lights** press **Find my lights** and tick the box; the lights are taken over while music plays and go back to normal a few seconds after it stops. **Music bars** draws the sound as level bars instead: the strip split into sections with dark gaps, one bar per pitch range from bass to treble. The same card can also play the modes that run by themselves (Beams, Fusion, Pac-Man, Swarm, Rain, Rain vs Fire). With a pad: pick the **Music** mode on it. A page opens in your browser with a lamp for each kind of sound, a "how much it picks up" slider, and a delay for Bluetooth speakers.
+
+The page shows the app's version and says when a newer one is out (it checks the install page a few times a day).
 
 ## How it's built
 
 - `btl_music/dsp.py`: the detector. Plain numpy, no audio device, so it's tested on made-up tracks.
 - `btl_music/beat.py`: the beat tracker (classical: autocorrelation for tempo, a nudged clock for phase; no neural network).
-- `btl_music/link.py`: the 21-byte message broadcast on UDP port 21555 about 47 times a second. The pad's side is `BTL_Macropad/music_link.h`; keep the two in step.
+- `btl_music/link.py`: the 27-byte message broadcast on UDP port 21555 about 47 times a second. The pad's side is `BTL_Macropad/music_link.h`; keep the two in step.
 - `btl_music/app.py`: capture (the default speaker's loopback, via the `soundcard` package), sending (out of every network the computer is on, so a VPN can't swallow it), and the control page on `http://127.0.0.1:8777`.
 - `btl_music/lights.py` and `native/`: playing on the lights directly. `native/btl_toy.cpp` wraps the pad's own `BTL_Macropad/toy_logic.h` into a small library (`python native/build.py`, needs g++), so the app draws exactly what the pad would; frames go to WLED's realtime UDP port.
 - `btl_music/synth.py`: the made-up test tracks, also used by `--demo`.

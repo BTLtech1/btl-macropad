@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cmath>
 #include <vector>
+#include <algorithm>
+#include <cstdlib>
 using namespace toy;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -174,6 +176,48 @@ int main() {
     for (int f = 0; f < 2000; f++) { fl.musicLevels(1, 1, 1, (uint8_t)f); fl.musicHit(1, 1, 1, 1, f % 50 == 0 ? 1.0f : 0); fl.step(0.02f); render(fl, px.data(), 0.02f); }
     for (int len : {1, 2, 5, 12}) { Toy s; s.begin(len); s.setMode(Mode::Music); std::vector<uint8_t> p(len * 3 + 3, 0); p[len*3] = 0xAB;
       for (int f = 0; f < 300; f++) { s.musicLevels(0.7f, 0.7f, 0.2f, (uint8_t)(f * 3)); if (f % 5 == 0) s.musicHit(1, 1, 1, 1, f % 40 == 0 ? 1.0f : 0); s.step(0.02f); render(s, p.data(), 0.02f); }
+      CHECK(p[len*3] == 0xAB); } }
+
+  // Music bars: six bands in the message (app 0.4.0 on); an older app's bass/mid/high are spread over the six
+  { uint8_t d[27] = {'B','T','L','M', 1, 7, 3, 0, 0, 0, 0, 0, 128, 255, 51, 0, 200, 128, 9, 128, 120, 255, 204, 153, 102, 51, 0};
+    music::Msg m; CHECK(music::parse(d, 27, m) && m.bands[0] == 1.0f && fabsf(m.bands[2] - 0.6f) < 0.01f && m.bands[5] == 0 && m.bpm == 120);
+    CHECK(music::parse(d, 21, m) && m.bands[0] == 1.0f && fabsf(m.bands[1] - 0.6f) < 0.01f && fabsf(m.bands[2] - 0.2f) < 0.01f && m.bands[5] == 0); }
+  { Toy t; t.begin(N); t.setMode(Mode::MusicBars); CHECK(t.wantsMusic() && t.moving());
+    std::vector<uint8_t> px(N * 3);
+    auto lit = [&](int a, int b) { int c = 0; for (int i = a; i < b; i++) c += px[i*3] + px[i*3+1] + px[i*3+2] > 60; return c; };
+    // nothing from the app: just each bar's first LED, dimly
+    for (int f = 0; f < 50; f++) { t.step(0.02f); render(t, px.data(), 0.02f); }
+    { int on = 0; for (int i = 0; i < N; i++) on += px[i*3] + px[i*3+1] + px[i*3+2] > 0; CHECK(on == 6); }
+    // bass full, treble silent: the first section fills (but for its dark gap), the last stays empty
+    float bands[6] = {1, 0.5f, 0.5f, 0.5f, 0.5f, 0};
+    int W = N / 6; int worst = 0; std::vector<uint8_t> prev(N * 3);
+    for (int f = 0; f < 50; f++) { t.musicLevels(0.5f, 1, 0, 0); t.musicBands(bands); prev = px; t.step(0.02f); render(t, px.data(), 0.02f);
+      if (f) for (int i = 0; i < N * 3; i++) worst = std::max(worst, abs(px[i] - prev[i])); }
+    int gap = W / 6;
+    CHECK(lit(0, W) == W - gap && lit(W - gap, W) == 0);                       // full bar, dark gap before the next
+    CHECK(lit(W, 2 * W) > (W - gap) / 2 - 3 && lit(W, 2 * W) < (W - gap) / 2 + 3);   // a half bar is half lit
+    CHECK(lit(5 * W, N) == 0);                                                 // the silent band: only its dim base LED
+    { int white = 0; for (int i = 0; i < N; i++) white += px[i*3] > 120 && px[i*3+1] > 120 && px[i*3+2] > 120; CHECK(white == 0); }
+    // the bass stops: its bar sinks over about a second, and the peak marker hangs above it for a while
+    bands[0] = 0;
+    for (int f = 0; f < 20; f++) { t.musicLevels(0.5f, 0, 0, 0); t.musicBands(bands); t.step(0.02f); }
+    CHECK(t.musBar[0] < 0.6f && t.musBar[0] > 0.3f && t.musPeak[0] > 0.9f);
+    for (int f = 0; f < 200; f++) { t.musicLevels(0.5f, 0, 0, 0); t.musicBands(bands); t.step(0.02f); }
+    CHECK(t.musBar[0] == 0 && t.musPeak[0] == 0);
+    // the second dial sets how many bars (2 to 8); the toy dial how tall they reach
+    t.input2(2); CHECK(t.musBars == 8); t.input2(99); CHECK(t.musBars == 8); t.input2(-99); CHECK(t.musBars == 2);
+    for (int f = 0; f < 150; f++) { t.musicLevels(0.5f, 0, 0, 0); t.musicBands(bands); t.step(0.02f); } render(t, px.data(), 0.02f);
+    CHECK(lit(0, N / 2) == 0 && lit(N / 2, N) == 0);                           // bands 0 and 5 are both silent
+    bands[5] = 0.5f; t.input(7);                                               // turned up: a half-level band now reaches the top
+    for (int f = 0; f < 50; f++) { t.musicLevels(0.5f, 0, 0, 0); t.musicBands(bands); t.step(0.02f); } render(t, px.data(), 0.02f);
+    CHECK(t.musBar[1] > 0.95f && lit(N / 2, N) > N / 2 * 0.75f);
+    // the app goes away: the bars drop
+    for (int f = 0; f < 50 * 4; f++) t.step(0.02f);
+    CHECK(t.musBar[1] == 0);
+    // any strip length is safe
+    for (int len : {1, 2, 5, 12, 1200}) { Toy s; s.begin(len); s.setMode(Mode::MusicBars); std::vector<uint8_t> p(len * 3 + 3, 0); p[len*3] = 0xAB;
+      float full[6] = {1, 1, 1, 1, 1, 1};
+      for (int f = 0; f < 60; f++) { s.musicLevels(1, 1, 0, 0); s.musicBands(full); s.input2(f % 5 - 2); s.step(0.02f); render(s, p.data(), 0.02f); }
       CHECK(p[len*3] == 0xAB); } }
 
   if (fails) { printf("%d FAILED\n", fails); return 1; }

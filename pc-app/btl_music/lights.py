@@ -16,7 +16,8 @@ DNRGB_MAX = 489
 RT_TIMEOUT_S = 2                    # the light goes back to normal this long after the last frame
 MODE_MUSIC = 19
 # the modes that play by themselves (numbers are the pad's toy::Mode)
-MODES = {19: "Music (follows what's playing)", 15: "Beams", 16: "Fusion", 14: "Pac-Man", 10: "Swarm (fireflies)", 9: "Rain", 11: "Rain vs Fire"}
+MUSIC_MODES = (19, 20)             # these follow the sound; the rest play by themselves
+MODES = {19: "Music (follows what's playing)", 20: "Music bars (level bars, bass to treble)", 15: "Beams", 16: "Fusion", 14: "Pac-Man", 10: "Swarm (fireflies)", 9: "Rain", 11: "Rain vs Fire"}
 QUIET_AFTER = 6.0                   # seconds of silence before Music lets go of the lights
 MAX_LIGHTS = 8
 
@@ -226,7 +227,7 @@ class Show(threading.Thread):
 
     def wanted(self, now):
         if not self.on or engine() is None: return False
-        return self.mode != MODE_MUSIC or now - self.last_sound < QUIET_AFTER
+        return self.mode not in MUSIC_MODES or now - self.last_sound < QUIET_AFTER
 
     def run(self):
         last = time.monotonic()
@@ -266,4 +267,4 @@ class Show(threading.Thread):
     def state(self):
         return {"on": self.on, "mode": self.mode, "playing": self.playing, "frames": self.frames, "scanning": self.scanning,
                 "engine": engine() is not None, "engine_error": engine_error, "lights": [L.info() for L in self.lights],
-                "waiting": self.on and self.mode == MODE_MUSIC and not self.wanted(time.monotonic())}
+                "waiting": self.on and self.mode in MUSIC_MODES and not self.wanted(time.monotonic())}

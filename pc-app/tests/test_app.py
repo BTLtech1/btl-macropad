@@ -22,6 +22,25 @@ def test_settings_are_cleaned_and_saved(tmp=None):
     assert app.load_settings(p) == app.DEFAULTS                                    # a damaged file doesn't stop it starting
 
 
+def test_update_check():
+    assert app.newer("0.4.1", "0.4.0") and app.newer("0.10.0", "0.9.9") and app.newer("1.0", "0.9.9")
+    assert not app.newer("0.4.0", "0.4.0") and not app.newer("0.3.9", "0.4.0") and not app.newer("", "0.4.0") and not app.newer("junk", "0.4.0")
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    body = [b'{"version": "9.9.9"}']
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(body[0])
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/x.json"
+    assert app.fetch_latest(url) == "9.9.9"
+    body[0] = b"<html>not json"; assert app.fetch_latest(url) == ""
+    body[0] = b'{"version": "rm -rf"}'; assert app.fetch_latest(url) == ""
+    assert app.fetch_latest("http://127.0.0.1:9/x.json", timeout=1) == ""             # offline: no fuss
+    core = app.Core(app.Sender(["127.0.0.1"]), dict(app.DEFAULTS))
+    assert core.state()["update"] is False and core.state()["version"] == app.__version__
+    core.latest = "99.0.0"; st = core.state(); assert st["update"] is True and st["latest"] == "99.0.0" and st["download"].startswith("https://")
+
+
 def test_demo_track_reaches_the_network_and_the_page():
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", PORT)); rx.settimeout(0.5)
     sender = app.Sender(["127.0.0.1"]); sender.start()

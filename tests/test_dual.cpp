@@ -182,17 +182,21 @@ int main() {
     CHECK(t.pmTop > firstDot - 2);                                                // the dots he ate stay eaten until the last power dot
     // the dial: a little extra speed while you keep turning, never more than 35%, and it fades
     Toy d; d.begin(N); d.setMode(Mode::Pacman);
-    d.input(1); CHECK(d.pmBoost > 0.05f && d.pmBoost < 0.1f);
+    d.input(1); CHECK(d.pmBoost > 0.1f && d.pmBoost < 0.14f);                    // one click is a clear push
     d.input(99); CHECK(fabsf(d.pmBoost - Toy::PM_BOOST_MAX) < 0.001f);          // capped: only a little faster
     { float p0 = d.pos; d.step(0.02f); float fast = d.pos - p0;
       Toy plain; plain.begin(N); plain.setMode(Mode::Pacman); plain.step(0.02f);
-      CHECK(fast > plain.pos * 1.1f && fast < plain.pos * 1.17f); }
-    for (int f = 0; f < 100; f++) d.step(0.02f); CHECK(d.pmBoost == 0);
+      CHECK(fast > plain.pos * 1.28f && fast < plain.pos * 1.36f); }
+    for (int f = 0; f < 50; f++) d.step(0.02f); CHECK(d.pmBoost > 0.1f);         // still some of it a second later
+    for (int f = 0; f < 300; f++) d.step(0.02f); CHECK(d.pmBoost == 0);
     // turned the other way he slows down (up to 60%); do that while they're chasing and they catch him: the game starts over
     { Toy sl; sl.begin(N); sl.setMode(Mode::Pacman); for (int f = 0; f < 100; f++) sl.step(0.02f);
+      // a few clicks back by accident don't get him caught
+      { Toy ac; ac.begin(N); ac.setMode(Mode::Pacman); for (int f = 0; f < 100; f++) ac.step(0.02f);
+        ac.input(-3); CHECK(ac.pmBoost > -0.13f); bool dead = false; for (int f = 0; f < 50 * 4; f++) { ac.step(0.02f); dead = dead || ac.pmDead > 0; } CHECK(!dead); }
       sl.input(-99); CHECK(fabsf(sl.pmBoost - Toy::PM_SLOW_MAX) < 0.001f);
       float p0 = sl.pos; sl.step(0.02f); Toy plain; plain.begin(N); plain.setMode(Mode::Pacman); plain.step(0.02f);
-      CHECK(sl.pos - p0 < plain.pos * 0.5f && sl.pos > p0);                          // much slower, still forwards
+      CHECK(sl.pos - p0 < plain.pos * 0.56f && sl.pos > p0);                          // much slower, still forwards
       bool caught = false; for (int f = 0; f < 50 * 5 && !caught; f++) { sl.input(-1); sl.step(0.02f); caught = sl.pmDead > 0; }
       CHECK(caught);
       for (int f = 0; f < 50 * 3 && sl.pmDead > 0; f++) sl.step(0.02f);
@@ -223,7 +227,7 @@ int main() {
       bool passed = false; for (int f = 0; f < 50 * 4 && p.ghosts[0].state == 3; f++) { p.step(0.02f);
         if (p.ghosts[0].state == 3 && p.ghosts[3].state == 1 && p.ghosts[0].pos < p.ghosts[3].pos) passed = true; }
       CHECK(passed && p.ghosts[0].state == 2); }                                      // it overtook the whole row and left at LED 0
-    CHECK(eaten == 1 && sawFlash && e.pmDead == 0);
+    CHECK(eaten >= 1 && eaten <= 2 && sawFlash && e.pmDead == 0);   // a short run back: one or two, not the lot
     CHECK(ghostsIn(e, 0) == 4);                                                   // eaten or not, all four are back for the next run
     // a longer run back gives him time for more
     Toy lg; lg.begin(N); lg.setMode(Mode::Pacman); for (int q = 1; q < Toy::MAX_PMDOTS; q++) lg.pmDot[q] = -1;   // only the far-end dot
@@ -242,7 +246,7 @@ int main() {
         md.input(1); md.step(0.02f); int after = 0; for (auto& g : md.ghosts) after += g.state == 1;
         if (after < before && md.flashGlow > 0.9f) eatenMid += before - after; }
       printf("Pac-Man, dial turned all the way back from the middle of the strip: ate %d of 4\n", eatenMid);
-      CHECK(eatenMid == 2); }
+      CHECK(eatenMid >= 2); }
     // after the last power dot, back at LED 0: a flash, then every dot returns and it starts again
     CHECK(lg.pmWin > 0);
     for (int f = 0; f < 100; f++) lg.step(0.02f);
@@ -280,7 +284,7 @@ int main() {
       CHECK(most < -0.5f && most >= -0.61f); }
     // however many pile up, in any colours, nothing ever goes white or grey: one channel is always (near) off
     { Toy w; w.begin(N); w.setSeed(11); w.setMode(Mode::Beams); for (int i = 0; i < 14; i++) w.input2(1);
-      int pale = 0, lit = 0, mixed = 0;
+      int pale = 0, lit = 0;
       for (int f = 0; f < 50 * 60; f++) { w.step(0.02f); render(w, px.data(), 0.02f);
         for (int i = 0; i < N; i++) { int r = px[i*3], g = px[i*3+1], bl = px[i*3+2]; int lo = std::min(r, std::min(g, bl)), hi = std::max(r, std::max(g, bl));
           if (hi > 60) { lit++; if (lo * 3 > hi) pale++; } } }

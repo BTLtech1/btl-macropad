@@ -128,7 +128,7 @@ jobs:
           cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
           cp web/index.html web/wiring-esp32.png site/
           mkdir -p site/downloads
-          if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi
+          if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; echo "{\"version\": \"$(sed -n 's/^__version__ = "\(.*\)"/\1/p' pc-app/btl_music/__init__.py)\"}" > site/downloads/btl-music.json; cat site/downloads/btl-music.json; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi
           FW=$(grep -oP '^#define FW_VERSION "\K[^"]+' BTL_Macropad/BTL_Macropad.ino | head -1)
           BUILD="$(date -u +%Y-%m-%d) · ${GITHUB_SHA::7}"
           echo "{\"version\":\"$FW\",\"build\":\"$BUILD\",\"build_id\":\"${GITHUB_SHA::7}\"}" > site/version.json

@@ -9,7 +9,9 @@ def test_packet_layout_and_event_counter():
     assert p.pack() is None                                        # nothing analysed yet
     p.add(Frame(volume=0.5, bass=1.0, mid=0.25, high=0.0, hue=200, swell=0.5, silent=False))
     a = p.pack()
-    assert len(a) == SIZE == 21 and a[:4] == MAGIC
+    assert len(a) == SIZE == 27 and a[:4] == MAGIC
+    assert unpack(a)["bands"] == [0] * 6 and unpack(a[:21])["bpm"] == 0 and "bands" not in unpack(a[:21])   # an older, shorter message still reads
+    p2 = Packer(); p2.add(Frame(bands=(1.0, 0.8, 0.6, 0.4, 0.2, 0.0))); assert unpack(p2.pack())["bands"] == [255, 204, 153, 102, 51, 0]
     d = unpack(a)
     assert d["volume"] == 128 and d["bass"] == 255 and d["mid"] == 64 and d["high"] == 0 and d["hue"] == 200
     assert 60 <= d["swell"] <= 66 and d["evseq"] == 0 and d["kick"] == 0

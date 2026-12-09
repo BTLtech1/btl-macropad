@@ -41,6 +41,7 @@ class Frame:
     bass: float = 0.0
     mid: float = 0.0
     high: float = 0.0
+    bands: tuple = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)   # six levels 0-1 from bass to treble, each against its own recent loudest (for level bars)
     hue: int = 0
     silent: bool = True
     beat: bool = False        # a beat lands now (called slightly ahead of time by the beat tracker)
@@ -104,6 +105,10 @@ class Analyzer:
         self.i_kick, self.i_low = band(35, 115), band(35, 250)
         self.i_mid, self.i_clap = band(250, 2000), band(1500, 6000)
         self.i_hat, self.i_high = band(7000, 16000), band(2000, 16000)
+        # the six level bars: sub-bass, bass, low mids, mids, presence, treble
+        self.i_bars = [band(lo, hi) for lo, hi in ((35, 90), (90, 250), (250, 700), (700, 2000), (2000, 6000), (6000, 16000))]
+        self.bar_ref = np.full(6, 1e-9)            # each bar's own recent loudest moment
+        self.bars = np.zeros(6)
         # the beat tracker's rhythm signal: rises in four wide bands, the low end counting most (so hi-hats on the
         # off-beats can't pass for the beat)
         # (24 bands from 50 Hz to 12 kHz, evenly spaced by pitch. A real clip showed why a few fixed bands leaning on
@@ -167,12 +172,13 @@ class Analyzer:
             self.quiet_hops += 1
             self.vol_fast *= 0.9
             self.lv *= 0.9
+            self.bars *= 0.9; fr.bands = tuple(float(v) for v in self.bars)
             # the beat clock keeps running through a gap between sounds: a beat due now is still a beat
             fr.beat, fr.beat_pos = self.beat.step(0.0, 0.0); fr.bpm = self.beat.bpm
             self.beat_prev[:] = 0
             if self.quiet_hops > self.hps * 3:      # a long silence: forget the old levels, and warm up again when sound returns
                 self.beat.reset(); fr.beat = False; fr.bpm = 0.0
-                self.ref = 1e-7; self.band_ref[:] = 1e-9; self.warm = 0
+                self.ref = 1e-7; self.band_ref[:] = 1e-9; self.bar_ref[:] = 1e-9; self.warm = 0
             fr.volume = float(self.vol_fast); fr.hue = int(self.hue) & 255
             for o in (self.on_kick, self.on_hat): o.step(0.0)
             self.on_clap.pick(0.0); self.clap_prev = [np.zeros_like(self.clap_prev[0]), np.zeros_like(self.clap_prev[0])]
@@ -225,6 +231,14 @@ class Analyzer:
         fall = 1 - 1 / (self.hps * 0.25)
         self.lv = np.maximum(lv, self.lv * fall)
         fr.bass, fr.mid, fr.high = (float(v) for v in self.lv)
+        # The six bars. Each is measured against its own loudest moment of the last several seconds, so the treble
+        # bar moves as much as the bass bar even though it carries a fraction of the energy. That loudest moment
+        # can't sink below a small share of the whole sound's level, or a band with nothing in it would show hiss.
+        be6 = np.sqrt(np.array([pw[i].sum() for i in self.i_bars]))
+        self.bar_ref = np.maximum(np.maximum(be6, self.bar_ref * (1 - 1 / (self.hps * 8))), 0.04 * np.sqrt(self.ref))
+        b6 = np.minimum(1.0, be6 / self.bar_ref) ** 1.3          # a little contrast: quiet stays low
+        self.bars = np.maximum(b6, self.bars * fall)
+        fr.bands = tuple(float(v) for v in self.bars)
         vol = min(1.0, float(np.sqrt(total / self.ref)))
         self.vol_fast += (vol - self.vol_fast) * (1 / (self.hps * 0.15))
         fr.volume = float(self.vol_fast)

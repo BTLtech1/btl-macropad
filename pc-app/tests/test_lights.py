@@ -40,10 +40,19 @@ def test_engine_draws_the_music():
     assert t.music(b"junk") == 0
     # the modes that play by themselves do so with no input at all
     for mode in lights.MODES:
-        if mode == lights.MODE_MUSIC: continue
+        if mode in lights.MUSIC_MODES: continue
         t = lights.Toy(60, mode, seed=3); lit = 0
         for _ in range(400): lit += any(t.frame(0.02))
         assert lit > 100, (mode, lit)
+    # Music bars: six sections with dark LEDs between; with drums and bass playing, the bass end moves
+    t = lights.Toy(120, 20, seed=1); low = high = 0; gaps = 0
+    for p in pk:
+        t.music(p); px = t.frame(1 / 47.0)
+        lit = [sum(px[i * 3:i * 3 + 3]) > 60 for i in range(120)]
+        low = max(low, sum(lit[0:20])); high = max(high, sum(lit[100:120]))
+        gaps += sum(lit[k * 20 + 17:k * 20 + 20] != [False] * 3 for k in range(6))
+    print("music bars on 120 LEDs: tallest bass bar", low, "tallest treble bar", high, "of 17")
+    assert low >= 12 and high >= 6 and gaps == 0
     assert lights.Toy(99999).leds == lights.engine().btl_max_leds()
 
 

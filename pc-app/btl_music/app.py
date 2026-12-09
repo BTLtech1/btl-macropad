@@ -20,6 +20,41 @@ UI_PORT = 8777
 CLIP_SECONDS = 20
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "BTL Music"
+UPDATE_URL = "https://btltech1.github.io/btl-macropad/downloads/btl-music.json"     # {"version": "0.4.0"}, written when the app is built
+DOWNLOAD_URL = "https://btltech1.github.io/btl-macropad/#music"
+
+
+# ---------- is there a newer version? ----------
+def version_tuple(v):
+    try: return tuple(int(x) for x in str(v).strip().split(".")[:4])
+    except Exception: return ()
+
+
+def newer(latest, mine=__version__):
+    a, b = version_tuple(latest), version_tuple(mine)
+    return bool(a) and bool(b) and a > b
+
+
+def fetch_latest(url=UPDATE_URL, timeout=6):
+    """The newest published version, or "" if it can't be found out (offline, say)."""
+    try:
+        import urllib.request
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=timeout) as r:
+            v = str(json.loads(r.read(4000)).get("version", ""))
+        return v if version_tuple(v) else ""
+    except Exception:
+        return ""
+
+
+def update_loop(core, every=6 * 3600):
+    while not core.quit:
+        v = fetch_latest()
+        if v: core.latest = v
+        core.checked = True
+        for _ in range(int(every)):
+            if core.quit or core.check_now: break
+            time.sleep(1)
+        core.check_now = False
 
 
 # ---------- settings ----------
@@ -183,6 +218,8 @@ class Core:
         self.quit = False
         self.recent = deque()                      # the last CLIP_SECONDS of sound, for "save a clip for tuning"
         self.recent_n = 0
+        self.latest = ""                           # the newest published version, once known
+        self.checked = False; self.check_now = False
         self.found = -1                            # how many lights the last search found (-1 = not searched yet)
         self.apply_settings()
 
@@ -242,7 +279,8 @@ class Core:
         return path
 
     def state(self):
-        return {"version": __version__, "status": self.status, "error": self.error or self.sender.error, "device": self.device,
+        return {"version": __version__, "latest": self.latest, "update": newer(self.latest), "checked": self.checked, "download": DOWNLOAD_URL,
+                "status": self.status, "error": self.error or self.sender.error, "device": self.device,
                 "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent, "bpm": round(self.bpm, 1),
                 "networks": local_addresses() if self.sender.targets is None else self.sender.targets,
                 "settings": self.settings, "autostart": autostart_get(),
@@ -311,6 +349,9 @@ def make_handler(core):
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
                 return self._send(200, json.dumps(core.state()))
+            if self.path == "/check":
+                core.checked = False; core.check_now = True
+                return self._send(200, "{}")
             if self.path == "/find":
                 core.found = -1
                 threading.Thread(target=core.find_lights, daemon=True).start()
@@ -354,6 +395,7 @@ def main(argv=None):
     core = Core(sender, load_settings(), show)
     srv = ThreadingHTTPServer(("127.0.0.1", UI_PORT), make_handler(core))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=update_loop, args=(core,), daemon=True).start()
     if not background: webbrowser.open(url)
     if "--demo" in argv: demo_loop(core)
     else: capture_loop(core)

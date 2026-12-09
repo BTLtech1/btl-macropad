@@ -129,6 +129,23 @@ def test_sensitivity_and_odd_block_sizes():
     assert len(hi["hat"]) >= len(lo["hat"])
 
 
+def test_six_bars_follow_where_the_sound_is():
+    """A low tone lifts the bass bars and leaves the treble ones down, a high one the other way; silence drops them all."""
+    sr = synth.SR; t = np.arange(sr * 3) / sr
+    for freq, hot, cold in ((60.0, 0, 5), (150.0, 1, 5), (1000.0, 3, 0), (9000.0, 5, 0)):
+        x = (0.4 * np.sin(2 * np.pi * freq * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 2 * t))).astype(np.float32)
+        an = Analyzer(sr); frames = an.feed(x)
+        peak = np.max([f.bands for f in frames[len(frames) // 3:]], axis=0)
+        assert peak[hot] > 0.8 and peak[cold] < 0.25, (freq, peak)
+        tail = an.feed(np.zeros(sr, np.float32))
+        assert max(tail[-1].bands) < 0.05
+    x, _ = synth.drum_track(seconds=8)
+    frames = Analyzer(sr).feed(x.astype(np.float32))
+    b = np.array([f.bands for f in frames[len(frames) // 4:]])
+    print("six bars on the drum track: average", np.round(b.mean(axis=0), 2), "peak", np.round(b.max(axis=0), 2))
+    assert (b.max(axis=0) > 0.6).all() and (b.mean(axis=0) < 0.85).all() and b.min() >= 0 and b.max() <= 1     # every bar moves, none sits at the top
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"): fn(); print("ok", name)

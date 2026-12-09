@@ -1,6 +1,6 @@
 """The message BTL Music sends to the pad, about 47 times a second, as a UDP broadcast on port 21555.
 
-21 bytes:
+27 bytes:
    0-3  "BTLM"
    4    version (1)
    5    packet counter (wraps)
@@ -12,8 +12,9 @@
   18    beat counter: goes up by one on every beat (wraps)
   19    the latest beat's place in the bar (0 = the "one", 1-3), plus 128 while a steady beat is being followed
   20    tempo in beats per minute (0 = none)
+  21-26 six levels 0-255 from bass to treble, each against its own recent loudest (for the Music bars mode)
 
-Bytes 18-20 were added in app 0.2.0; a pad that only knows the first 18 ignores them.
+Bytes 18-20 were added in app 0.2.0 and 21-26 in 0.4.0; a pad that only knows the earlier ones ignores the rest.
 
 The latest event is repeated in every packet until the next one, and the pad acts only when the event counter
 changes. So a lost packet can't lose a hit, and a repeated one can't play it twice.
@@ -23,7 +24,8 @@ import struct
 PORT = 21555
 MAGIC = b"BTLM"
 VERSION = 1
-SIZE = 21
+SIZE = 27
+SIZE_BEAT = 21       # before the six bands
 SIZE_V0 = 18            # before the beat fields
 EVENTS = ("kick", "clap", "hat", "note", "change")
 
@@ -61,9 +63,9 @@ class Packer:
         self.seq = (self.seq + 1) & 255
         swell = max(0, min(255, int(round(128 + f.swell * 127))))
         bpm = max(0, min(255, int(round(f.bpm))))
-        return MAGIC + struct.pack("<BBB5B4BBB3B", VERSION, self.seq, self.evseq, *self.last_event,
+        return MAGIC + struct.pack("<BBB5B4BBB3B6B", VERSION, self.seq, self.evseq, *self.last_event,
                                    _b(f.volume), _b(f.bass), _b(f.mid), _b(f.high), f.hue & 255, swell,
-                                   self.beatseq, self.beat_pos | (128 if bpm else 0), bpm)
+                                   self.beatseq, self.beat_pos | (128 if bpm else 0), bpm, *(_b(v) for v in f.bands))
 
 
 def unpack(data):
@@ -72,5 +74,6 @@ def unpack(data):
     v = struct.unpack("<BBB5B4BBB", data[4:SIZE_V0])
     d = {"seq": v[1], "evseq": v[2], "volume": v[8], "bass": v[9], "mid": v[10], "high": v[11], "hue": v[12], "swell": v[13] - 128}
     d.update({k: v[3 + i] for i, k in enumerate(EVENTS)})
-    if len(data) >= SIZE: d.update({"beatseq": data[18], "beat_pos": data[19] & 3, "beat_on": bool(data[19] & 128), "bpm": data[20]})
+    if len(data) >= SIZE: d["bands"] = list(data[21:27])
+    if len(data) >= SIZE_BEAT: d.update({"beatseq": data[18], "beat_pos": data[19] & 3, "beat_on": bool(data[19] & 128), "bpm": data[20]})
     return d

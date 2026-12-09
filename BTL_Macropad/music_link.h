@@ -10,6 +10,7 @@ namespace music {
 const uint16_t PORT = 21555;
 const int SIZE = 18;        // the part every version of the app sends
 const int SIZE_BEAT = 21;   // with the beat fields (app 0.2.0 on)
+const int SIZE_BANDS = 27;  // with six level bands, bass to treble (app 0.4.0 on)
 
 struct Msg {
   uint8_t seq = 0, evseq = 0;
@@ -21,6 +22,7 @@ struct Msg {
   uint8_t beatSeq = 0, beatPos = 0;                           // counts the beats; the latest one's place in the bar (0 = the "one")
   bool beatOn = false;                                        // a steady beat is being followed right now
   uint8_t bpm = 0;
+  float bands[6] = {0, 0, 0, 0, 0, 0};                        // six levels 0-1, bass to treble (made up from bass/mid/high for an older app)
 };
 
 inline bool parse(const uint8_t* d, int len, Msg& m) {
@@ -34,6 +36,8 @@ inline bool parse(const uint8_t* d, int len, Msg& m) {
   m.hasBeat = len >= SIZE_BEAT;
   if (m.hasBeat) { m.beatSeq = d[18]; m.beatPos = d[19] & 3; m.beatOn = (d[19] & 128) != 0; m.bpm = d[20]; }
   else { m.beatSeq = 0; m.beatPos = 0; m.beatOn = false; m.bpm = 0; }
+  if (len >= SIZE_BANDS) for (int i = 0; i < 6; i++) m.bands[i] = d[21 + i] / 255.0f;
+  else { m.bands[0] = m.bass; m.bands[1] = (m.bass + m.mid) / 2; m.bands[2] = m.bands[3] = m.mid; m.bands[4] = (m.mid + m.high) / 2; m.bands[5] = m.high; }
   return true;
 }
 

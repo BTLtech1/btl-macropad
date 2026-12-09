@@ -29,6 +29,7 @@ enum class Mode : uint8_t {
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
   Pong,     // a bouncy ball between two paddles: flick your dial to swing as it arrives; the harder the swing the faster it flies back. Miss and the other side scores
   Music,    // driven by the BTL Music app on a computer: bass hits, claps, hi-hats, soft notes and chord changes each get their own light
+  MusicBars,// the BTL Music app again, as a row of level bars: the strip is split into sections with dark gaps, one bar per pitch range, bass to treble
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -134,6 +135,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float musAge = 99;                             // seconds since the app was last heard from
   float musPunch = 1, musGlow = 1;               // the dials: how big the hits are drawn, how bright the glow between them
   float musClock = 0;
+  float musBandIn[6] = {0, 0, 0, 0, 0, 0};       // Music bars: the six levels as last told, bass to treble
+  float musBar[8] = {}, musPeak[8] = {}, musHold[8] = {};   // each bar's height 0-1, its peak marker, and how long that has hung
+  int musBars = 6;                               // how many bars (the second dial)
   bool musBeatOn = false;                        // the app is following a steady beat
   float musSince[4] = {9, 9, 9, 9};              // seconds since the last bass hit, clap, hi-hat, note was drawn (rate limits)
   float musBeatSec = 0.5f, musSinceBeat = 9;     // the beat's length, and how long ago the last one was
@@ -146,7 +150,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   static const int PONG_WIN = 5;
   int pmDir = 1;                                              // +1 running up the strip, -1 chasing the blue ghosts back
   float pmBoost = 0;                                          // extra speed from the dial, as a fraction of his normal speed; fades in under a second
-  static constexpr float PM_BOOST_MAX = 0.15f, PM_SLOW_MAX = -0.6f;
+  static constexpr float PM_BOOST_MAX = 0.35f, PM_SLOW_MAX = -0.5f;
+  static constexpr float PM_UP_CLICK = 0.12f, PM_DOWN_CLICK = 0.04f;   // a click speeds him up three times as much as a click back slows him
   float pmPause = 0;                                          // seconds everything stands still after he eats a ghost
   float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
@@ -182,6 +187,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
     if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
+    if (m == Mode::MusicBars) { musVol = 0; musAge = 99; musPunch = 1; musClock = 0; musBars = 6; for (int i = 0; i < 8; i++) musBar[i] = musPeak[i] = musHold[i] = 0; for (float& v : musBandIn) v = 0; }
     if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; for (float& v : musSince) v = 9; }
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0; }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -208,6 +214,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       }
       case Mode::Fusion: fusionSteer(clicks); return;   // you take over one ball: flick it at the others
+      case Mode::MusicBars:                     // how tall the bars reach for the same sound
       case Mode::Music:                         // how big the hits are drawn
         musPunch *= powf(1.12f, (float)clicks);
         if (musPunch < 0.3f) musPunch = 0.3f;
@@ -228,7 +235,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         }
         return;
       case Mode::Pacman:                        // he runs by himself; turning the dial one way speeds him up a little, the other way slows him down
-        pmBoost += clicks * 0.07f;
+        pmBoost += clicks * (clicks > 0 ? PM_UP_CLICK : PM_DOWN_CLICK);
         if (pmBoost > PM_BOOST_MAX) pmBoost = PM_BOOST_MAX;
         if (pmBoost < PM_SLOW_MAX) pmBoost = PM_SLOW_MAX;
         return;
@@ -324,6 +331,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         rate *= powf(1.15f, (float)clicks);
         if (rate < 0.2f) rate = 0.2f;
         if (rate > 3.0f) rate = 3.0f;
+        return;
+      case Mode::MusicBars:                     // how many bars: one click, one bar
+        musBars += clicks;
+        if (musBars < 2) musBars = 2;
+        if (musBars > 8) musBars = 8;
         return;
       case Mode::Music:                         // how bright the glow between the hits is (all the way down = hits only)
         musGlow += clicks * 0.1f;
@@ -665,6 +677,33 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   // Part fields here: pos, vel, life (1 -> 0), decay (life lost per second), phase (half-width in LEDs), hue, kind.
   void musicLevels(float volume, float bass, float swell, uint8_t hue) {
     musVol = volume; musBass = bass; musSwell = swell; musHueTo = hue; musAge = 0;
+  }
+  bool wantsMusic() const { return mode == Mode::Music || mode == Mode::MusicBars; }
+  // ---------- Music bars ----------
+  // The same app, drawn as a row of level meters. The strip is cut into musBars equal sections with dark LEDs
+  // between them; each section is one bar that fills from its low end with how loud its pitch range is, bass in
+  // the first section, treble in the last, red through to violet. A brighter LED hangs at each bar's recent peak
+  // and sinks slowly. Bars rise quickly and fall gently; nothing flashes.
+  void musicBands(const float* six) { for (int i = 0; i < 6; i++) musBandIn[i] = six[i] < 0 ? 0 : (six[i] > 1 ? 1 : six[i]); }
+  int barCount() const { int nb = musBars; if (nb > len / 3) nb = len / 3; return nb < 1 ? 1 : nb; }
+  void stepBars(float dt) {
+    musClock += dt; musAge += dt;
+    bool gone = musAge > 1.5f;
+    if (gone) musVol *= powf(0.2f, dt);
+    int nb = barCount();
+    float up = dt * 20; if (up > 1) up = 1;
+    for (int k = 0; k < 8; k++) {
+      float want = 0;
+      if (k < nb && !gone) {                       // this bar's level: its place between the six the app sends
+        float at = nb > 1 ? k * 5.0f / (nb - 1) : 0.0f; int i0 = (int)at; if (i0 > 4) i0 = 4;
+        want = (musBandIn[i0] + (musBandIn[i0 + 1] - musBandIn[i0]) * (at - i0)) * musPunch;
+        if (want > 1) want = 1;
+      }
+      if (want > musBar[k]) musBar[k] += (want - musBar[k]) * up;
+      else { musBar[k] -= dt * 1.4f; if (musBar[k] < want) musBar[k] = want; }
+      if (musBar[k] >= musPeak[k]) { musPeak[k] = musBar[k]; musHold[k] = 0; }
+      else { musHold[k] += dt; if (musHold[k] > 0.35f) { musPeak[k] -= dt * 0.45f; if (musPeak[k] < musBar[k]) musPeak[k] = musBar[k]; } }
+    }
   }
   Part* musAdd(uint8_t kind, float at, float v, float decay, float halfWidth, uint8_t hue) {
     Part* q = freePart();
@@ -1030,7 +1069,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     flashGlow *= powf(0.02f, dt);
     if (pmPause > 0) { pmPause -= dt; if (pmPause < 0) pmPause = 0; return; }   // he's just eaten one: everything holds still
     float hi = hiEnd(), speed = pmSpeed();
-    pmBoost *= powf(0.02f, dt);                   // the dial's push (or pull) fades within a second unless you keep turning
+    pmBoost *= powf(0.3f, dt);                    // the dial's push (or pull) fades over a couple of seconds unless you keep turning
     if (fabsf(pmBoost) < 0.005f) pmBoost = 0;
     float old = pos;
     pos += pmDir * speed * (1.0f + pmBoost) * dt;
@@ -1247,6 +1286,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Pacman:     stepPacman(dt); return;
       case Mode::Beams:      stepBeams(dt); return;
       case Mode::Music:      stepMusic(dt); return;
+      case Mode::MusicBars:  stepBars(dt); return;
       case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
@@ -1292,7 +1332,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
     switch (mode) {
-      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::Pacman:
+      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
@@ -1569,6 +1609,32 @@ inline void renderPinball(const Toy& t, uint8_t* px) {
   }
 }
 
+inline void renderBars(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  int nb = t.barCount();
+  bool idle = t.musAge > 1.5f;
+  for (int k = 0; k < nb; k++) {
+    int a = (int)((long)k * n / nb), b = (int)((long)(k + 1) * n / nb);      // this section: LEDs a..b-1
+    int gap = (b - a) / 6; if (gap < 1 && b - a > 2) gap = 1;                // dark LEDs at its top end
+    int room = b - a - gap; if (room < 1) room = 1;
+    uint8_t hue = (uint8_t)(nb > 1 ? k * 200 / (nb - 1) : 0);                // red (bass) round to violet (treble)
+    float fill = t.musBar[k] * room;
+    for (int j = 0; j < room; j++) {
+      float v = fill - j; if (v <= 0) break;
+      if (v > 1) v = 1;
+      RGB c = hsv(hue, (uint8_t)(150 * v));
+      uint8_t* o = px + (a + j) * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b;
+    }
+    int pk = (int)(t.musPeak[k] * room); if (pk >= room) pk = room - 1;      // the peak marker
+    if (t.musPeak[k] > 0.03f && pk >= 0) { RGB c = hsv(hue, 255); uint8_t* o = px + (a + pk) * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+    if (a < n) {                                                             // each bar's first LED always glows a little: you can see where the bars are
+      uint8_t base = (uint8_t)(idle ? 14 + 8 * sinf(t.musClock * 2.0f + k) : 26);
+      RGB c = hsv(hue, base); uint8_t* o = px + a * 3;
+      if (o[0] + o[1] + o[2] < c.r + c.g + c.b) { o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+    }
+  }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -1726,6 +1792,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Beams:      renderBeams(t, px); return;
     case Mode::Pinball:    renderPinball(t, px); return;
     case Mode::Music:      renderMusic(t, px); return;
+    case Mode::MusicBars:  renderBars(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
     case Mode::Laser:                               // one red LED, nothing else

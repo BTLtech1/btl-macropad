@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.21.4"
+#define FW_VERSION "1.22.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -521,8 +521,11 @@ void startToy() {
   lastFrameUs = micros();
   lastToyInput = millis();
 }
-void stopToy(bool resumePlaylist = true) {
+// why and when the toy last ended, for /api/debug (so a toy that "drops out" can be explained)
+const char* toyStopWhy = ""; uint32_t toyStopMs = 0; uint16_t toyStops = 0;
+void stopToy(bool resumePlaylist = true, const char* why = "other") {
   if (!toyActive) return;
+  toyStopWhy = why; toyStopMs = millis(); toyStops++;
   toyActive = false;
   for (int i = 0; i < conf.lightCount; i++) {
     if (inToy[i] && savedPl[i] >= 0 && resumePlaylist) { char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPl[i]); sendTo(i, buf); }
@@ -532,7 +535,7 @@ void stopToy(bool resumePlaylist = true) {
 void saveToyTarget() { Preferences p; p.begin("btl", false); p.putChar("tgt", (int8_t)toyTarget); p.end(); }
 // Switch the toy to another light (or all). Blinks: light number, then lights+1 = all same, lights+2 = one strip.
 void setToyTarget(int t, bool blink) {
-  stopToy(true);                                // let go of the current light(s)
+  stopToy(true, "toy moved to another light");   // let go of the current light(s)
   toyTarget = cfg::validTarget(t, conf.lightCount);
   conf.toyTarget = toyTarget;
   saveToyTarget();
@@ -544,7 +547,7 @@ void pollMusic(uint32_t now) {
   for (int guard = 0; guard < 6; guard++) {                  // a few per pass: never hold up the dials
     int len = musicUdp.parsePacket();
     if (len <= 0) return;
-    uint8_t buf[32];
+    uint8_t buf[48];
     int got = musicUdp.read(buf, sizeof(buf));
     musicUdp.flush();
     music::Msg m;
@@ -552,8 +555,9 @@ void pollMusic(uint32_t now) {
     musicSeenMs = now ? now : 1;
     bool fresh = musicLink.fresh(m), beat = musicLink.freshBeat(m);
     musicBpm = m.beatOn ? m.bpm : 0;
-    if (!toyActive || paused || game.mode != toy::Mode::Music) continue;
+    if (!toyActive || paused || !game.wantsMusic()) continue;
     game.musicLevels(m.volume, m.bass, m.swell, m.hue);
+    game.musicBands(m.bands);
     game.musicTempo(m.beatOn, m.bpm);
     if (beat && m.beatOn) game.musicBeat(m.beatPos);
     if (fresh) game.musicHit(m.kick, m.clap, m.hat, m.note, m.change);
@@ -573,7 +577,7 @@ void runToy() {
   toy::render(game, frame, dt);
   sendFrame();
   framesSent++; lastFrameMs = millis();
-  if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy();
+  if (millis() - lastToyInput > TOY_IDLE_MS && !game.moving()) stopToy(true, "left alone (nothing moving for 8 s)");
 }
 // ---- Notepad: looks worth remembering, kept in /looks.json (survives unplugging) ----
 // Each entry is what the main light was showing (effect, palette, speed, intensity, colours, brightness)
@@ -623,7 +627,7 @@ bool showLook(int i) {
   JsonVariantConst e = looks[i];
   if (e.isNull()) return false;
   if (!e["toy"].isNull()) { setToyMode((toy::Mode)(e["toy"] | 0), false); return true; }
-  stopToy(false);
+  stopToy(false, "a remembered look was shown");
   JsonDocument out;
   out["on"] = true; out["bri"] = e["bri"] | 128;
   JsonObject seg = out["seg"][0].to<JsonObject>();
@@ -688,7 +692,7 @@ bool setMusic(bool on, int fx) {
     musicOn = false;
     return true;
   }
-  stopToy(false);
+  stopToy(false, "WLED music effect switched on");
   musicCount = 0;
   for (int i = 0; i < conf.lightCount; i++) {
     if (!musicPrepare(i)) continue;
@@ -730,7 +734,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
     }
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(nextInOrder(game.mode), true); return true;
-    case Act::ToyStop: stopToy(); flash(1); return true;
+    case Act::ToyStop: stopToy(true, "stop-toy action"); flash(1); return true;
     case Act::ToyLight: setToyTarget(cfg::nextTarget(curTarget(), conf.lightCount), true); return true;
     case Act::Sleep: {
       bool on = !(sleepUntilMs && (int32_t)(sleepUntilMs - millis()) > 0);   // press again to cancel
@@ -741,7 +745,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       return ok;
     }
     case Act::AllToggle: {
-      stopToy(false);
+      stopToy(false, "a key or push: all lights on/off");
       refreshState();
       bool on = !st.on;
       snprintf(buf, sizeof(buf), "{\"on\":%s}", on ? "true" : "false");
@@ -758,7 +762,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       int next = cfg::cycleNext(a.text, cycle ? *cycle : 0);
       if (next < 0) return false;
       if (cycle) *cycle = next;
-      stopToy(false);
+      stopToy(false, "a key or push: cycle action");
       panel::payloadPreset(buf, sizeof(buf), next);
       return postMine(buf);
     }
@@ -775,7 +779,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
     }
     default:
       if (!cfg::wledBody(a, buf, sizeof(buf), to)) { flash(3); return false; }
-      if (a.a != Act::Brightness && a.a != Act::SavePreset) stopToy(false);
+      if (a.a != Act::Brightness && a.a != Act::SavePreset) stopToy(false, "a key or push: light action");
       if (a.a == Act::Brightness) st.bri = a.n;
       return to == cfg::Target::Everywhere ? postEverywhere(buf) : postMine(buf);
   }
@@ -930,7 +934,7 @@ void sendPending(uint32_t now) {
     bool fwd = pendingSteps[i] > 0;
     const char* key = conf.dial[i].role == cfg::Role::Palette ? "pal" : "fx";
     snprintf(buf, sizeof(buf), "{\"seg\":{\"%s\":\"%s\"}}", key, fwd ? "~" : "~-");
-    stopToy(false);
+    stopToy(false, "the effect/palette dial was turned");
     postMine(buf);
     pendingSteps[i] += fwd ? -1 : 1;           // one step per send, so fast turns don't flood WLED
   }
@@ -1069,7 +1073,7 @@ void updTaskFn(void*) {
 }
 bool startUpd(uint8_t job) {
   if (updTask || WiFi.status() != WL_CONNECTED) return false;
-  if (job == 2) stopToy(false);
+  if (job == 2) stopToy(false, "firmware update");
   updJob = job;
   if (xTaskCreate(updTaskFn, "update", 16384, nullptr, 1, &updTask) != pdPASS) { updTask = nullptr; updJob = 0; return false; }
   return true;
@@ -1126,7 +1130,7 @@ void setupWeb() {
     txBoost = false;
     applyTxPower();
     readLedCounts();
-    { bool was = toyActive; stopToy(true);                 // move the toy to the chosen light(s), but don't start it
+    { bool was = toyActive; stopToy(true, "settings saved");                 // move the toy to the chosen light(s), but don't start it
       toyTarget = cfg::validTarget(conf.toyTarget, conf.lightCount); saveToyTarget();
       if (was) startToy(); }
     sendOk(true, nullptr, restart);
@@ -1249,6 +1253,8 @@ void setupWeb() {
     t["inputs"] = toyInputs; t["frames"] = framesSent;
     t["sinceFrameMs"] = lastFrameMs ? (long)(millis() - lastFrameMs) : -1L;
     t["sinceInputMs"] = (long)(millis() - lastToyInput);
+    t["stops"] = toyStops; t["lastStop"] = toyStopWhy; t["lastStopAgoS"] = toyStops ? (long)((millis() - toyStopMs) / 1000) : -1L;
+    d["resetReason"] = (int)esp_reset_reason();   // 1 power-on, 3 software restart (update/settings), 4 crash, 5-7 watchdog, 9 brown-out
     d["loopMaxMs"] = max(loopMaxUs, loopMaxPrevUs) / 1000.0;
     d["heap"] = ESP.getFreeHeap(); d["live"] = live.up; d["uptime"] = millis() / 1000;
     sendJson(d);

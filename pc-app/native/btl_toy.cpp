@@ -34,8 +34,9 @@ API int btl_music(void* h, const unsigned char* d, int len) {
   Show* s = (Show*)h; music::Msg m;
   if (!music::parse(d, len, m)) return 0;
   bool fresh = s->link.fresh(m), beat = s->link.freshBeat(m);
-  if (s->t.mode != toy::Mode::Music) return 1;
+  if (!s->t.wantsMusic()) return 1;
   s->t.musicLevels(m.volume, m.bass, m.swell, m.hue);
+  s->t.musicBands(m.bands);
   s->t.musicTempo(m.beatOn, m.bpm);
   if (beat && m.beatOn) s->t.musicBeat(m.beatPos);
   if (fresh) s->t.musicHit(m.kick, m.clap, m.hat, m.note, m.change);
