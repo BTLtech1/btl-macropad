@@ -246,6 +246,39 @@ int main() {
     for (int f = 0; f < 15; f++) t.step(0.02f);
     int small = 0; for (auto& q : t.parts) if (q.live) small += q.life == 1;
     CHECK(count(t) == 5 && small == 5);
+    // bumps and merges throw sparks, so you can see the rule at work
+    for (auto& q : t.parts) q.live = false; for (auto& sp : t.sparks) sp.live = false;
+    t.fusionAdd(100, 60, 0, 1); t.fusionAdd(140, -60, 120, 1);
+    for (int f = 0; f < 30; f++) t.step(0.02f);
+    CHECK(count(t) == 2 && t.anySpark());
+    // the toy dial takes over the ball nearest the near end: white core, goes where you flick it, rolls to a stop
+    { Toy m; m.begin(N); m.setMode(Mode::Fusion); for (auto& q : m.parts) q.live = false; m.spawnAcc[0] = 999;
+      Toy::Part* mine = m.fusionAdd(40, 20, 0, 1); Toy::Part* far = m.fusionAdd(200, 0.1f, 100, 1);
+      CHECK(m.fusionMine() == nullptr);
+      m.input(5); CHECK(m.fusionMine() == mine && mine->vel > 60 && far->hue == 0);
+      render(m, px.data(), 0.02f); int c = (int)(mine->pos + 0.5f); CHECK(px[c*3] == 255 && px[c*3+1] == 255 && px[c*3+2] == 255);
+      m.input(-10); CHECK(mine->vel < 0);                          // and back the other way
+      mine->vel = 0; mine->pos = 40; for (int f = 0; f < 50; f++) m.step(0.02f);
+      CHECK(fabsf(mine->vel) < 0.01f && fabsf(mine->pos - 40) < 0.5f);   // yours waits for you; the others keep drifting
+      CHECK(fabsf(far->vel) > 5);
+      // yours absorbs at a colour gap that makes two ordinary balls bounce (100 apart is too far even for yours: it takes two rams)
+      Toy r; r.begin(N); r.setMode(Mode::Fusion); for (auto& q : r.parts) q.live = false; r.spawnAcc[0] = 999;
+      Toy::Part* me = r.fusionAdd(40, 0, 0, 1); r.fusionAdd(120, -0.1f, 50, 1);
+      r.input(16); for (int f = 0; f < 60 && count(r) == 2; f++) r.step(0.02f);
+      CHECK(count(r) == 1 && r.fusionMine() != nullptr && r.fusionMine()->life == 2 && me->live);
+      Toy o; o.begin(N); o.setMode(Mode::Fusion); for (auto& q : o.parts) q.live = false; o.spawnAcc[0] = 999;
+      o.fusionAdd(40, 150, 0, 1); o.fusionAdd(120, -0.1f, 50, 1);
+      for (int f = 0; f < 60; f++) o.step(0.02f); CHECK(count(o) == 2);
+      // leave the dial alone for 6 s and your ball is released
+      for (int f = 0; f < 50 * 7; f++) r.step(0.02f); CHECK(r.fusionMine() == nullptr && r.fusHold == 0);
+      // the second dial sets how fast the rest drift
+      Toy v; v.begin(N); v.setMode(Mode::Fusion); v.input2(-99); CHECK(fabsf(v.rate - 0.2f) < 0.001f); v.input2(99); CHECK(fabsf(v.rate - 3.0f) < 0.001f);
+      float avg[2];
+      for (int fast = 0; fast < 2; fast++) { Toy sl; sl.begin(N); sl.setSeed(4); sl.setMode(Mode::Fusion); sl.input2(fast ? 99 : -99); double sum = 0; int cnt = 0;
+        for (int f = 0; f < 50 * 30; f++) { sl.step(0.02f); if (f > 250) for (auto& q : sl.parts) if (q.live) { sum += fabsf(q.vel); cnt++; } }
+        avg[fast] = (float)(sum / cnt); }
+      printf("Fusion drift speed: slowest %.0f, fastest %.0f LEDs/s\n", avg[0], avg[1]);
+      CHECK(avg[0] > 0 && avg[0] < avg[1] * 0.4f); }
     // by itself, over 3 minutes: always some balls, never too many, all on the strip, and things do merge and burst
     Toy z; z.begin(N); z.setSeed(9); z.setMode(Mode::Fusion); int lo = 99, hi2 = 0; bool grew = false, burst = false; int prev = count(z);
     for (int f = 0; f < 50 * 180; f++) { z.step(0.02f); int c = count(z); if (c < lo) lo = c; if (c > hi2) hi2 = c;

@@ -24,8 +24,8 @@ enum class Mode : uint8_t {
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
   Pacman,   // a game: dial Pac-Man up the strip ahead of the row of ghosts; a power dot turns them blue and he chases them back
-  Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials fire more
-  Fusion,   // plays by itself: balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts
+  Beams,    // plays by itself: beams in random colours cross the strip from both ends and mix where they overlap; the dials set speed and how many
+  Fusion,   // balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts. The dial takes over one ball to ram the rest
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
   Pong,     // a bouncy ball between two paddles: flick your dial to swing as it arrives; the harder the swing the faster it flies back. Miss and the other side scores
   Count
@@ -118,6 +118,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   int pmDot[MAX_PMDOTS] = {-1, -1, -1, -1};                   // LED of each power dot still on the strip (-1 = eaten / unused)
   float pmTop = 0;                                            // the farthest he's got: the dots below it are eaten
   bool pmBlue = false, pmFinal = false;                       // ghosts are blue; the last power dot (at the far end) started it
+  float fusHold = 0;         // Fusion: seconds your ball stays yours after the last turn of the dial
   float beamMul = 1;         // Beams: speed, set by the dial
   int beamWant = 6;          // Beams: how many to keep on the strip, set by the second dial
   float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
@@ -158,14 +159,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = beamMul = 1; beamWant = 6; pinCharge = 0; pinLock = pinGrow = 0; pinPlunge[0] = pinPlunge[1] = pinPlungeT[0] = pinPlungeT[1] = pinLaunch[0] = pinLaunch[1] = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
+    anchor = center(); trailMul = gravMul = rate = beamMul = 1; beamWant = 6; fusHold = 0; pinCharge = 0; pinLock = pinGrow = 0; pinPlunge[0] = pinPlunge[1] = pinPlungeT[0] = pinPlungeT[1] = pinLaunch[0] = pinLaunch[1] = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
     if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
     if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
-    if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 6; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
+    if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0; }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
@@ -190,7 +191,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         for (auto& q : parts) if (q.live) q.vel *= beamMul / was;
         return;
       }
-      case Mode::Fusion: fusionFire(false, len * (0.15f + 0.05f * ac)); return;  // a new ball from the near end
+      case Mode::Fusion: fusionSteer(clicks); return;   // you take over one ball: flick it at the others
       case Mode::Pong:                          // swing the near paddle: a flick either way sends it out from its end
         target += ac * stride() * 1.5f;
         if (target > pongZone()) target = pongZone();
@@ -298,7 +299,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (beamWant < 1) beamWant = 1;
         if (beamWant > 20) beamWant = 20;
         return;
-      case Mode::Fusion: fusionFire(true, len * (0.15f + 0.05f * ac)); return;
+      case Mode::Fusion:                        // how fast the other balls drift
+        rate *= powf(1.15f, (float)clicks);
+        if (rate < 0.2f) rate = 0.2f;
+        if (rate > 3.0f) rate = 3.0f;
+        return;
       case Mode::Pong:                          // a second player takes over the far paddle from the computer
         two = true;
         target2 -= ac * stride() * 1.5f;
@@ -474,12 +479,17 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // ---------- Fusion ----------
   // A ball is a Part: life = its size (1 = small), phase = its colour (0-256 round the colour wheel),
-  // decay = how brightly it's flashing from a bump, kind = frames left during which it passes through others.
-  // The rule: when two balls meet they bounce like pinballs and each takes on some of the other's colour.
-  // Once two balls are close enough in colour when they meet, they merge into one bigger ball instead.
-  // A ball that reaches size 5 is unstable and bursts back into small balls of fresh colours.
+  // decay = how brightly it's flashing from a bump, kind = frames left during which it passes through others,
+  // hue = 1 on the ball the player is steering (it has a white core).
+  // The rule: when two balls meet they bounce like pinballs and each takes on some of the other's colour
+  // (sparks in the colour they're heading for fly off the bump, so you can see it happen).
+  // Once two balls are close enough in colour when they meet, they merge into one bigger ball instead,
+  // with a ring of sparks. A ball that reaches size 5 is unstable and bursts back into small balls of fresh colours.
+  // Turn the toy dial and the nearest ball becomes yours: flick it into the others. Yours merges twice as
+  // easily (FUSION_MINE vs FUSION_NEAR apart in colour), so ramming something once or twice absorbs it.
+  static constexpr float FUSION_NEAR = 34.0f, FUSION_MINE = 68.0f;
   static const int FUSION_MAX = 12;
-  float fusionRadius(float size) const { float b = len * 0.012f; if (b < 1.5f) b = 1.5f; return b * sqrtf(size); }
+  float fusionRadius(float size) const { float b = len * 0.018f; if (b < 2.0f) b = 2.0f; return b * sqrtf(size); }
   int fusionCount() const { int n = 0; for (auto& q : parts) n += q.live; return n; }
   Part* fusionAdd(float at, float v, float hue, float size) {
     for (auto& q : parts) if (!q.live) {
@@ -498,15 +508,33 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
     fusionAdd(fromTop ? hiEnd() - 1 : 1, fromTop ? -speed : speed, rand01() * 256, 1);
   }
+  Part* fusionMine() { for (auto& q : parts) if (q.live && q.hue == 1) return &q; return nullptr; }
+  void fusionSteer(int clicks) {
+    Part* me = fusionMine();
+    if (!me) {                                         // none yet: the ball nearest the near end becomes yours
+      for (auto& q : parts) if (q.live && (!me || q.pos < me->pos)) me = &q;
+      if (!me) return;
+      me->hue = 1; me->decay = 1;
+    }
+    fusHold = 6.0f;
+    float top = len * 1.2f;
+    me->vel += clicks * len * 0.05f;
+    if (me->vel > top) me->vel = top;
+    if (me->vel < -top) me->vel = -top;
+  }
   void stepFusion(float dt) {
-    float hi = hiEnd(), vmin = len * 0.07f, vmax = len * 0.5f;
+    float hi = hiEnd(), vmin = len * 0.07f * rate, vmax = len * 0.5f * rate;
+    if (fusHold > 0) { fusHold -= dt; if (fusHold <= 0) { fusHold = 0; for (auto& q : parts) q.hue = 0; } }   // left alone: your ball goes back to drifting
     for (auto& q : parts) {
       if (!q.live) continue;
       if (q.kind) q.kind--;
       q.decay *= powf(0.03f, dt);
-      float sp = fabsf(q.vel);                         // keep everything moving, but not crazily fast
-      if (sp < vmin) q.vel = (q.vel < 0 ? -1 : 1) * (sp + (vmin - sp) * dt * 2 + 0.01f);
-      if (sp > vmax) q.vel *= vmax / sp;
+      float sp = fabsf(q.vel);
+      if (q.hue == 1) q.vel *= powf(0.25f, dt);        // yours: goes where you flick it and rolls to a stop
+      else {                                           // the rest: kept moving, but not crazily fast
+        if (sp < vmin) q.vel = (q.vel < 0 ? -1 : 1) * (sp + (vmin - sp) * dt * 2 + 0.01f);
+        if (sp > vmax) q.vel -= (q.vel - (q.vel < 0 ? -vmax : vmax)) * (dt * 3 > 1 ? 1 : dt * 3);   // a ball you've smacked eases back to cruising speed
+      }
       q.pos += q.vel * dt;
       float r = fusionRadius(q.life);
       if (q.pos < r && q.vel < 0) { q.pos = r; q.vel = -q.vel; }           // off the ends
@@ -526,11 +554,15 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (closing <= 0) continue;
         float d = fmodf(b.phase - a.phase + 384.0f, 256.0f) - 128.0f;      // colour difference, -128..128 round the wheel
         float m = a.life + b.life;
-        if (fabsf(d) < 34.0f) {                                             // close in colour: merge
+        bool mine = a.hue == 1 || b.hue == 1;
+        float meet = a.pos + gap * fusionRadius(a.life) / reach;            // where they touch
+        if (fabsf(d) < (mine ? FUSION_MINE : FUSION_NEAR)) {                // close in colour: merge
           a.pos = (a.pos * a.life + b.pos * b.life) / m;
           a.vel = (a.vel * a.life + b.vel * b.life) / m;
           a.phase = fmodf(a.phase + d * b.life / m + 256.0f, 256.0f);
           a.life = m; a.decay = 1.5f; b.live = false;
+          if (mine) a.hue = 1;
+          for (int k2 = 0; k2 < 10; k2++) addSpark(a.pos, (k2 < 5 ? -1 : 1) * len * (0.15f + 0.07f * (k2 % 5)), 0.6f, (uint8_t)a.phase);   // a ring in the new colour
           if (a.life >= 5.0f) fusionBurst(a);
         } else {                                                            // different: bounce, and trade some colour
           float va = ((a.life - b.life) * a.vel + 2 * b.life * b.vel) / m;
@@ -538,7 +570,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
           a.vel = va; b.vel = vb;
           a.phase = fmodf(a.phase + d * 0.3f + 256.0f, 256.0f);
           b.phase = fmodf(b.phase - d * 0.3f + 256.0f, 256.0f);
-          a.decay = b.decay = 1;
+          a.decay = b.decay = 0.5f;
+          for (int k2 = 0; k2 < 4; k2++) addSpark(meet, (rand01() - 0.5f) * len * 0.5f, 0.45f, (uint8_t)fmodf(a.phase + d * 0.5f + 256.0f, 256.0f));   // sparks in the colour they're both heading for
           float over = (reach - fabsf(gap)) * 0.5f * (gap >= 0 ? 1 : -1);  // nudge apart so they don't stick
           a.pos -= over; b.pos += over;
         }
@@ -546,12 +579,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
     // never let it run dry
     spawnAcc[0] -= dt;
-    if (fusionCount() < (len < 40 ? 2 : 4) && spawnAcc[0] <= 0) { spawnAcc[0] = 1.5f; fusionFire(rand01() < 0.5f, len * (0.15f + rand01() * 0.2f)); }
+    if (fusionCount() < (len < 40 ? 2 : 3) && spawnAcc[0] <= 0) { spawnAcc[0] = 1.5f; fusionFire(rand01() < 0.5f, len * (0.15f + rand01() * 0.2f)); }
   }
   void fusionBurst(Part& big) {                        // too big: back into small balls, colours spread round the wheel
     int n = (int)(big.life + 0.5f);
     float at = big.pos, v0 = big.vel, base = rand01() * 256;
-    big.live = false;
+    big.live = false; big.hue = 0;
+    for (int k = 0; k < 12; k++) addSpark(at, (rand01() - 0.5f) * len * 1.2f, 0.5f + rand01() * 0.4f, (uint8_t)(rand01() * 255));
     for (int k = 0; k < n; k++) {
       float out = (k - (n - 1) * 0.5f) / (n * 0.5f);   // -1..1 across the fragments
       Part* q = fusionAdd(at + out * 2, v0 * 0.3f + out * len * 0.35f, base + k * 256.0f / n, 1);
@@ -1019,7 +1053,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Beams:      stepBeams(dt); return;
       case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
-      case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); return;   // two half-steps, so fast balls can't pass through each other
+      case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
     }
 
@@ -1242,6 +1276,7 @@ inline void renderBeams(const Toy& t, uint8_t* px) {
   }
 }
 
+inline void drawSparks(const Toy& t, uint8_t* px);
 inline void renderFusion(const Toy& t, uint8_t* px) {
   int n = t.len;
   memset(px, 0, (size_t)n * 3);
@@ -1261,6 +1296,11 @@ inline void renderFusion(const Toy& t, uint8_t* px) {
       int rr = c[0] + (int)((col.r + (255 - col.r) * white) * v), gg = c[1] + (int)((col.g + (255 - col.g) * white) * v), bb = c[2] + (int)((col.b + (255 - col.b) * white) * v);
       c[0] = (uint8_t)(rr > 255 ? 255 : rr); c[1] = (uint8_t)(gg > 255 ? 255 : gg); c[2] = (uint8_t)(bb > 255 ? 255 : bb);
     }
+  }
+  drawSparks(t, px);
+  for (auto& q : t.parts) if (q.live && q.hue == 1) {   // your ball: a white core
+    int c = (int)(q.pos + 0.5f);
+    if (c >= 0 && c < n) { px[c * 3] = 255; px[c * 3 + 1] = 255; px[c * 3 + 2] = 255; }
   }
 }
 
