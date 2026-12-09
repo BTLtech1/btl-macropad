@@ -39,7 +39,7 @@
 #include "updater.h"
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.7.0"
+#define FW_VERSION "1.7.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -377,7 +377,9 @@ void addNames(JsonDocument& d) {
   JsonObject n = d["names"].to<JsonObject>(), c = d["ledCounts"].to<JsonObject>();
   for (int k = 0; k < knownCount; k++) { if (known[k].name.length()) n[known[k].ip] = known[k].name; c[known[k].ip] = known[k].leds; }
 }
+uint32_t lastLedReadMs = 0;
 void readLedCounts() {
+  lastLedReadMs = millis();
   for (int i = 0; i < conf.lightCount; i++) {
     int n = fetchInfo(conf.lights[i]);
     if (n > 0) lightLeds[i] = n > MAX_LEDS ? MAX_LEDS : n;
@@ -468,6 +470,8 @@ void startToy() {
   if (toyActive || !conf.lightCount) return;
   dualOff = false;
   memset(frame, 0, sizeof(frame));
+  // a strip lengthened or shortened in the WLED app is picked up here (asked at most every 30 s)
+  if (millis() - lastLedReadMs > 30000) readLedCounts();
   int len = toyLength();
   float keep = game.pos;
   bool fresh = (game.len != len);

@@ -13,10 +13,24 @@ ol,ul{padding-left:22px}li{margin:5px 0}code{font-family:ui-monospace,Consolas,m
 .install{text-align:center;padding:24px 16px}
 esp-web-install-button button{font:inherit;font-weight:600;font-size:17px;padding:12px 26px;border:0;border-radius:5px;background:var(--acc);color:#fff;cursor:pointer}
 img{max-width:100%;border:1px solid var(--line);border-radius:6px;background:#fff}a{color:var(--acc)}
+.have{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.have[hidden]{display:none}.have b{font-size:17px}
+.have input{font:inherit;width:200px;padding:7px 9px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink)}
+.have button,.have a.btn{font:inherit;font-weight:600;padding:7px 14px;border:0;border-radius:5px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none}
+.have .alt{background:none;color:var(--acc);padding:7px 4px;font-weight:400}
 table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left}
 </style></head><body><main>
 <h1>BTL Macropad</h1>
 <div class="sub">A Wi-Fi knob-and-button pad for WLED lights, with a built-in light toy. Set every button from your phone.</div>
+
+<section id="have">
+  <div class="have"><b>Already installed?</b><span class="sub">Buttons, the light toy and updates are on your pad's own settings page.</span></div>
+  <div class="have" id="haveSaved" hidden style="margin-top:10px"><a class="btn" id="haveLink" href="#">Open my pad</a><button class="alt" id="haveChange" type="button">Different pad</button></div>
+  <form class="have" id="haveForm" style="margin-top:10px">
+    <input id="haveCode" placeholder="ec94 or 192.168.1.160" autocomplete="off" aria-label="Your pad's 4 letters or IP address">
+    <button type="submit">Open settings page</button>
+  </form>
+  <div class="sub" style="margin-top:8px;font-size:14px">Type the 4 letters at the end of your pad's name (<code>btl-macropad-xxxx</code>, shown when you installed it and in its Wi-Fi name), or its IP address. This page remembers it. Your computer or phone has to be on the same Wi-Fi as the pad; if the name doesn't open (some Android phones), use the IP address.</div>
+</section>
 
 <section class="install">
   <esp-web-install-button manifest="manifest.json">
@@ -45,8 +59,27 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
   <li><b>Pause:</b> hold Dial 1 to freeze all motion on every light; hold again to carry on.</li>
   <li><b>Light toy:</b> turn a dial and play with your strip in real time. 12 modes: Ball, Follow, Paint, Fireworks, Swing, Spring, Bounce, Campfire, Rain, Swarm, Rain vs Fire, and Draw &amp; erase. Play on one light, on all of them at once, or across all of them as one long strip.</li>
   <li><b>Wiring checker</b> on the settings page shows which pin each button is really connected to, so a wire on the wrong pin is a setting, not a resolder.</li>
+  <li><b>Play with your mouse:</b> no dial yet? Click the box on the settings page and your mouse wheel drives the light toy.</li>
   <li><b>Updates over Wi-Fi</b> from the settings page. Hold both dials for 10 seconds to erase everything.</li>
 </ul>
+
+<script>
+// "Already installed?": open the pad's settings page from its 4 letters (btl-macropad-xxxx.local) or its IP address
+(function(){
+  const f=document.getElementById("haveForm"),inp=document.getElementById("haveCode"),saved=document.getElementById("haveSaved"),link=document.getElementById("haveLink");
+  const urlFor=v=>{v=v.trim().toLowerCase().replace(/^https?:\/\//,"").replace(/\/.*$/,"");
+    if(/^\d{1,3}(\.\d{1,3}){3}$/.test(v))return"http://"+v;
+    v=v.replace(/^btl-macropad-/,"").replace(/\.local$/,"");
+    return /^[0-9a-f]{4}$/.test(v)?"http://btl-macropad-"+v+".local":null};
+  const show=u=>{if(!u){saved.hidden=true;f.hidden=false;return}link.href=u;link.textContent="Open my pad ("+u.replace("http://","")+")";saved.hidden=false;f.hidden=true};
+  let u=null;try{u=localStorage.getItem("btlPad")}catch(e){}show(u);
+  f.addEventListener("submit",e=>{e.preventDefault();const u=urlFor(inp.value);
+    if(!u){inp.setCustomValidity("Type the 4 letters (like ec94) or the IP address (like 192.168.1.160)");inp.reportValidity();return}
+    try{localStorage.setItem("btlPad",u)}catch(e){}show(u);location.href=u});
+  inp.addEventListener("input",()=>inp.setCustomValidity(""));
+  document.getElementById("haveChange").addEventListener("click",()=>{show(null);inp.focus()});
+})();
+</script>
 
 <h2>Wiring (ESP32 DevKit default)</h2>
 <p>Every key and dial connects to one pin plus a shared ground wire. No resistors needed. You can change any pin later on the settings page.</p>
