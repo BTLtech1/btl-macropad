@@ -129,7 +129,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub" style="margin:8px 0">Choose a BTL Macropad update file (.bin). Your settings are kept.</div>
 <input type="file" id="fw" accept=".bin"><div class="row" style="margin-top:8px"><button class="sm" onclick="upload()">Upload update</button></div><div id="upst" class="sub"></div></details></details>
 <details><summary>Factory reset</summary>
-<div class="sub" style="margin:8px 0">Erases Wi-Fi and all button settings. You can also hold both dials down for 10 seconds.</div>
+<div class="sub" style="margin:8px 0">Erases Wi-Fi and all button settings. Can't open this page? Push both dials in at the same time and keep them in for 10 seconds. No dials on your pad? Plug it into a computer and reinstall from the install page, choosing to erase the device.</div>
 <button class="sm bad" onclick="factory()">Erase everything</button></details>
 </section>
 </main>
@@ -218,7 +218,7 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   loadLooks();renderOrder();renderModes();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
-  $("#wifiPower").value=String(C.wifiPower||0);$("#wifiPower").onchange=e=>{C.wifiPower=+e.target.value;touch()};
+  $("#wifiPower").value=String(C.wifiPower||0);$("#wifiPower").onchange=e=>{C.wifiPower=+e.target.value;touch();wifiLine()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down
 function allModes(){return TOYS.map((n,i)=>n?i:null).filter(x=>x!==null)}
@@ -329,7 +329,11 @@ async function loadLooks(){const box=$("#looks");try{const L=await api("/api/loo
   }catch(e){box.textContent="Couldn't load the notes"}}
 async function lookAdd(){try{const r=await post("/api/looks",{add:true});if(r.ok){msg("Noted","ok");loadLooks()}else msg(r.err,"err")}catch(e){msg(e.message,"err")}}
 setInterval(()=>{if(!document.hidden)loadLooks()},15000);
-async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;
+let savedWifi=0;
+function wifiLine(){const s=lastSt;if(!s||s.txPower===undefined||!C)return;const pending=(C.wifiPower||0)!=savedWifi;
+  const w=$("#wifiNow");w.className=pending?"sub err":"sub";
+  w.textContent=(pending?"Not applied yet: press Save to switch. ":"")+"Sending at "+s.txPower+" dBm now"+((C.wifiPower||0)==1&&!pending?" (automatic: it steps down every 10 s while the signal is strong)":"")+". Router signal here: "+s.rssi+" dBm ("+(s.rssi>-55?"strong":s.rssi>-68?"good":s.rssi>-78?"weak":"very weak")+"). "+(s.txBoost?"The pad lost Wi-Fi on the lower setting, so it went back to full power by itself. Pick a higher setting, or move it closer to the router.":"If the signal ever gets too weak on a low setting, the pad goes back to full power by itself.")}
+async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;savedWifi=C.wifiPower||0;setTimeout(status,600);
   if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
 async function saveWifi(){const s=$("#wssid").value.trim();if(!s){msg("Enter a Wi-Fi name","err");return}
   if(!confirm("The pad will restart and join "+s+". If the password is wrong it opens its setup network again."))return;
@@ -348,7 +352,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
 async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
-  if(s.txPower!==undefined)$("#wifiNow").textContent="Sending at "+s.txPower+" dBm now. Router signal here: "+s.rssi+" dBm ("+(s.rssi>-55?"strong":s.rssi>-68?"good":s.rssi>-78?"weak":"very weak")+"). If the pad drops off Wi-Fi on a low setting, hold both dials 10 s to reset, or move it closer.";
+  wifiLine();
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
   clearTimeout(stTimer);stTimer=setTimeout(status,fast?1000:8000)}
@@ -378,7 +382,7 @@ async function updRun(){if(!confirm("Install the newer firmware now? The pad res
   try{const r=await post("/api/update/run",{});if(!r.ok){msg(r.err,"err");return}updating=true;$("#updbanner").hidden=true;$("#updbox").open=true;$("#updbox").scrollIntoView({behavior:"smooth"});msg("Updating… leave the pad plugged in","ok");status()}catch(e){msg(e.message,"err")}}
 function updLater(){try{localStorage.setItem("updLater",lastSt?lastSt.updLatest:"")}catch(e){}$("#updbanner").hidden=true}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
-(async()=>{try{M=await api("/api/meta");C=await api("/api/config");renderAll();status();
+(async()=>{try{M=await api("/api/meta");C=await api("/api/config");savedWifi=C.wifiPower||0;renderAll();status();
   const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);
   if(fx.status=="fulfilled"&&Array.isArray(fx.value))FX=fx.value;if(pal.status=="fulfilled"&&Array.isArray(pal.value))PAL=pal.value;
   if(pre.status=="fulfilled"&&typeof pre.value=="object"){for(const[i,o]of Object.entries(pre.value))if(+i>0&&o&&o.n!==undefined)PRE[i]=o.n||("Preset "+i)}

@@ -41,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.13.2"
+#define FW_VERSION "1.13.3"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -171,14 +171,16 @@ const int TX_MAX_STEP = cfg::TX_STEP_COUNT - 1;
 #endif
 int txStep = TX_MAX_STEP;
 uint32_t txCheckMs = 0;
+bool txBoost = false;                          // safety net: Wi-Fi was lost on a lowered power, so full power until restart or Save
 void applyTxPower() {
-  if (conf.wifiPower != 1) txStep = cfg::txFixedStep(conf.wifiPower, TX_MAX_STEP);
+  if (txBoost) txStep = TX_MAX_STEP;
+  else if (conf.wifiPower != 1) txStep = cfg::txFixedStep(conf.wifiPower, TX_MAX_STEP);
   if (txStep > TX_MAX_STEP) txStep = TX_MAX_STEP;
   WiFi.setTxPower((wifi_power_t)cfg::TX_STEPS[txStep]);
 }
 // Automatic: every 10 s, nudge the power one step toward what the signal needs (not while the toy plays)
 void txLoop(uint32_t now) {
-  if (conf.wifiPower != 1 || now - txCheckMs < 10000 || WiFi.status() != WL_CONNECTED || toyActive) return;
+  if (conf.wifiPower != 1 || txBoost || now - txCheckMs < 10000 || WiFi.status() != WL_CONNECTED || toyActive) return;
   txCheckMs = now;
   int next = cfg::txAutoStep(txStep, WiFi.RSSI(), TX_MAX_STEP);
   if (next != txStep) { txStep = next; applyTxPower(); }
@@ -1020,6 +1022,7 @@ void setupWeb() {
     conf.toyMode = (uint8_t)toy::usable((toy::Mode)conf.toyMode);
     game.mode = (toy::Mode)conf.toyMode; saveToyMode();
     if (mainChanged) { live.c.stop(); live.up = false; live.lastTry = 0; }
+    txBoost = false;
     applyTxPower();
     readLedCounts();
     { bool was = toyActive; stopToy(true);                 // move the toy to the chosen light(s), but don't start it
@@ -1093,7 +1096,7 @@ void setupWeb() {
     JsonDocument d;
     d["name"] = devName; d["host"] = hostName; d["ip"] = WiFi.localIP().toString();
     d["version"] = FW_VERSION; d["boardName"] = BOARD.name; d["rssi"] = WiFi.RSSI();
-    d["txPower"] = cfg::TX_STEPS[txStep] / 4.0;
+    d["txPower"] = cfg::TX_STEPS[txStep] / 4.0; d["txBoost"] = txBoost;
     d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = game.len; d["live"] = live.up;
     d["toyTarget"] = curTarget();
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
@@ -1215,6 +1218,8 @@ bool connectWiFi() {
   WiFi.setSleep(false);                      // low latency for the toy
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) {
+    // not connecting on a lowered Wi-Fi power: give it full power for the rest of the wait
+    if (!txBoost && txStep < TX_MAX_STEP && millis() - t0 > 7000) { txBoost = true; applyTxPower(); }
     led(((millis() / 250) % 2) == 0);
     improvLoop();
     delay(20);
@@ -1312,6 +1317,8 @@ void loop() {
   // Wi-Fi watchdog: reconnect, and restart if it stays down
   if (WiFi.status() != WL_CONNECTED) {
     if (!wifiLostSince) wifiLostSince = now;
+    // lost Wi-Fi on a lowered power for 10 s: back to full power by itself (until the next restart or Save)
+    if (!txBoost && txStep < TX_MAX_STEP && now - wifiLostSince > 10000) { txBoost = true; applyTxPower(); WiFi.reconnect(); lastReconnectMs = now; }
     if (now - wifiLostSince > 20000 && now - lastReconnectMs > 20000) { WiFi.reconnect(); lastReconnectMs = now; }
     if (now - wifiLostSince > 120000) ESP.restart();
   } else wifiLostSince = 0;
