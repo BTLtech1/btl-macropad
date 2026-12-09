@@ -103,7 +103,7 @@ function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent=""
   if(Date.now()-touched>1500){m.value=w.mode;$("#lflip").checked=w.flip}
   showDials(w);
   const use=w.lights.filter(l=>l.use);
-  $("#lstat").textContent=!w.engine?w.engine_error:!w.on?"":!use.length?"No lights ticked yet. Press Find my lights.":w.playing?"Playing on "+use.filter(l=>l.state=="on").length+" light"+(use.filter(l=>l.state=="on").length==1?"":"s")+".":w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
+  $("#lstat").textContent=!w.engine?w.engine_error:!w.on?(use.length?"Off. Tick the box above to start playing on your lights.":"Press Find my lights to get started."):!use.length?"No lights ticked yet. Press Find my lights.":w.playing?"Playing on "+use.filter(l=>l.state=="on").length+" light"+(use.filter(l=>l.state=="on").length==1?"":"s")+".":w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
   $("#lstat").style.color=!w.engine?"var(--bad)":w.playing?"var(--ok)":"";
   const key=JSON.stringify(w.lights);if(key==lkey)return;lkey=key;box.textContent="";
   for(const l of w.lights){const row=document.createElement("label");row.className="chk";row.style.marginTop="6px";
@@ -118,7 +118,7 @@ $("#lmode").addEventListener("change",e=>{touched=Date.now();post("/set",{light_
 let finding=false;
 $("#find").addEventListener("click",async()=>{finding=true;$("#findmsg").textContent="Looking… (a few seconds)";await post("/find")});
 $("#add").addEventListener("click",async()=>{const r=await post("/light",{addr:$("#addr").value});$("#findmsg").textContent=!r?"Couldn't add it.":r.error||"Added.";if(r&&r.ok)$("#addr").value=""});
-function findDone(s){if(finding&&s.show&&!s.show.scanning&&s.show.found>=0){finding=false;$("#findmsg").textContent=s.show.found?"Found "+s.show.found+" light"+(s.show.found==1?"":"s")+".":"Didn't find any. Are they on, and on the same Wi-Fi as this computer? You can type an address instead."}}
+function findDone(s){if(finding&&s.show&&!s.show.scanning&&s.show.found>=0){finding=false;$("#findmsg").textContent=s.show.found?"Found "+s.show.found+" light"+(s.show.found==1?"":"s")+"."+(s.show.on?"":" Tick the box at the top of this card to start."):"Didn't find any. Are they on, and on the same Wi-Fi as this computer? You can type an address instead."}}
 async function tick(){try{const s=await (await fetch("/state")).json();gone=0;show(s);findDone(s)}catch(e){if(++gone>3){$("#status").textContent="BTL Music isn't running. Start it again.";$("#status").className="bad"}}}
 setInterval(tick,100);tick();
 let pend=null;function send(){touched=Date.now();$("#delayv").textContent=(+$("#delay").value)+" ms";clearTimeout(pend);pend=setTimeout(()=>post("/set",{sensitivity:+$("#sens").value,delay_ms:+$("#delay").value}),150)}

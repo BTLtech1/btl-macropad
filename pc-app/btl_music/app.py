@@ -240,6 +240,7 @@ class Core:
             new = [{"addr": f["addr"], "name": f["name"], "use": True} for f in found if f["addr"] not in have]
             if new:
                 merged = dict(self.settings); merged["lights"] = self.settings["lights"] + new
+                if not have: merged["lights_on"] = True          # the first lights found: start playing on them straight away
                 self.settings = clean_settings(merged); self.apply_settings(); save_settings(self.settings)
             self.found = len(found)
         finally:
