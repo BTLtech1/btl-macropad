@@ -41,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.12.0"
+#define FW_VERSION "1.13.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -163,10 +163,25 @@ int watchCount = 0;
 // ---------- Wi-Fi power ----------
 // ESP32-C3 SuperMini boards have a weak chip antenna: at full power many won't connect (or run hot).
 // 8.5 dBm is plenty for a room and fixes it. Call after every WiFi.begin / softAP.
-void applyTxPower() {
+// On other boards the Wi-Fi power setting chooses: full, a fixed lower level, or automatic.
 #if CONFIG_IDF_TARGET_ESP32C3
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+const int TX_MAX_STEP = 2;                     // 8.5 dBm
+#else
+const int TX_MAX_STEP = cfg::TX_STEP_COUNT - 1;
 #endif
+int txStep = TX_MAX_STEP;
+uint32_t txCheckMs = 0;
+void applyTxPower() {
+  if (conf.wifiPower != 1) txStep = cfg::txFixedStep(conf.wifiPower, TX_MAX_STEP);
+  if (txStep > TX_MAX_STEP) txStep = TX_MAX_STEP;
+  WiFi.setTxPower((wifi_power_t)cfg::TX_STEPS[txStep]);
+}
+// Automatic: every 10 s, nudge the power one step toward what the signal needs (not while the toy plays)
+void txLoop(uint32_t now) {
+  if (conf.wifiPower != 1 || now - txCheckMs < 10000 || WiFi.status() != WL_CONNECTED || toyActive) return;
+  txCheckMs = now;
+  int next = cfg::txAutoStep(txStep, WiFi.RSSI(), TX_MAX_STEP);
+  if (next != txStep) { txStep = next; applyTxPower(); }
 }
 
 // ---------- Status LED ----------
@@ -1005,6 +1020,7 @@ void setupWeb() {
     conf.toyMode = (uint8_t)toy::usable((toy::Mode)conf.toyMode);
     game.mode = (toy::Mode)conf.toyMode; saveToyMode();
     if (mainChanged) { live.c.stop(); live.up = false; live.lastTry = 0; }
+    applyTxPower();
     readLedCounts();
     { bool was = toyActive; stopToy(true);                 // move the toy to the chosen light(s), but don't start it
       toyTarget = cfg::validTarget(conf.toyTarget, conf.lightCount); saveToyTarget();
@@ -1077,6 +1093,7 @@ void setupWeb() {
     JsonDocument d;
     d["name"] = devName; d["host"] = hostName; d["ip"] = WiFi.localIP().toString();
     d["version"] = FW_VERSION; d["boardName"] = BOARD.name; d["rssi"] = WiFi.RSSI();
+    d["txPower"] = cfg::TX_STEPS[txStep] / 4.0;
     d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = game.len; d["live"] = live.up;
     d["toyTarget"] = curTarget();
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
@@ -1273,6 +1290,7 @@ void loop() {
   live.poll();
   watchPins();
   checkDialType(now);
+  txLoop(now);
   static uint32_t nameCheckMs = 0;           // keep btl-macropad.local pointing here if the IP changes
   if (now - nameCheckMs > 5000) { nameCheckMs = now; if (WiFi.status() == WL_CONNECTED) genericName(); }
   ledLoop(now);

@@ -58,6 +58,18 @@ int main() {
     JsonDocument sd; deserializeJson(sd, "{\"presetSave\":2}"); fromJson(sd, sv);
     JsonDocument sb; toJson(sv, sb); Config sv2; fromJson(sb, sv2); CHECK(sv2.presetSave == 2);
     JsonDocument sx; deserializeJson(sx, "{\"presetSave\":9}"); fromJson(sx, sv2); CHECK(sv2.presetSave == 1); }
+  { Config wp; CHECK(wp.wifiPower == 0);                                      // Wi-Fi power: full unless changed
+    JsonDocument wd; deserializeJson(wd, "{\"wifiPower\":1}"); fromJson(wd, wp);
+    JsonDocument wb; toJson(wp, wb); Config wp2; fromJson(wb, wp2); CHECK(wp2.wifiPower == 1);
+    JsonDocument wx; deserializeJson(wx, "{\"wifiPower\":9}"); fromJson(wx, wp2); CHECK(wp2.wifiPower == 0);
+    CHECK(txFixedStep(0, 5) == 5 && txFixedStep(2, 5) == 3 && txFixedStep(3, 5) == 1 && txFixedStep(4, 5) == 0);
+    CHECK(txFixedStep(0, 2) == 2 && txFixedStep(2, 2) == 2);                    // never above the board's limit
+    int st = 5;
+    for (int i = 0; i < 10; i++) st = txAutoStep(st, -35, 5);
+    CHECK(st == 0);                                                             // strong signal: all the way down
+    for (int i = 0; i < 10; i++) st = txAutoStep(st, -75, 5);
+    CHECK(st == 5);                                                             // weak: back up
+    CHECK(txAutoStep(3, -60, 5) == 3 && txAutoStep(2, -80, 2) == 2); }          // in between: stays; capped
   { Config pc; CHECK(pc.padCols == 3 && !pc.dial1Right);                      // settings page diagram layout
     JsonDocument pd2; deserializeJson(pd2, "{\"padCols\":4,\"dial1Right\":true}"); fromJson(pd2, pc);
     JsonDocument b2; toJson(pc, b2); Config pc2; fromJson(b2, pc2); CHECK(pc2.padCols == 4 && pc2.dial1Right);

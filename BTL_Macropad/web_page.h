@@ -111,6 +111,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 </section>
 
 <section><h2>Settings</h2>
+<label>Wi-Fi power</label><select id="wifiPower"><option value="0">Full (longest range)</option><option value="1">Automatic (as low as the signal allows)</option><option value="2">Medium</option><option value="3">Low (same room as the router)</option><option value="4">Lowest (right next to the router)</option></select>
+<div class="sub" id="wifiNow"></div>
 <label>Settings page password (optional; user name "btl")</label><input type="password" id="pagePass" placeholder="No password">
 <details><summary>Change Wi-Fi network</summary>
 <label>Wi-Fi name</label><input type="text" id="wssid"><label>Wi-Fi password</label><input type="password" id="wpass">
@@ -212,6 +214,7 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   loadLooks();renderOrder();renderModes();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
+  $("#wifiPower").value=String(C.wifiPower||0);$("#wifiPower").onchange=e=>{C.wifiPower=+e.target.value;touch()};
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down
 function allModes(){return TOYS.map((n,i)=>n?i:null).filter(x=>x!==null)}
@@ -332,6 +335,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
 async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
+  if(s.txPower!==undefined)$("#wifiNow").textContent="Sending at "+s.txPower+" dBm now. Router signal here: "+s.rssi+" dBm ("+(s.rssi>-55?"strong":s.rssi>-68?"good":s.rssi>-78?"weak":"very weak")+"). If the pad drops off Wi-Fi on a low setting, hold both dials 10 s to reset, or move it closer.";
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
   clearTimeout(stTimer);stTimer=setTimeout(status,fast?1000:8000)}

@@ -240,6 +240,7 @@ struct Config {
   uint8_t toyResetClicks = 3;   // 0 = off; 2 or 3 quick pushes of the toy dial = back to the first mode, fresh
   uint8_t toyLightClicks = 2;   // 0 = off; 2 or 3 quick pushes of the toy dial = play on the next light (or all)
   uint8_t presetSave = 1;       // "Save to preset" by holding a key: 0 = never, 1 = only while Dial 1 is pushed in, 2 = always
+  uint8_t wifiPower = 0;        // Wi-Fi transmit power: 0 = full, 1 = automatic (as low as the signal allows), 2 = medium, 3 = low, 4 = lowest
   uint8_t padCols = 3;          // settings page diagram: keys per row, as seen from the front
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
   char pagePass[33] = "";       // optional password for the settings page
@@ -247,6 +248,23 @@ struct Config {
   uint8_t lightCount = 0;
   Config() { for (auto& l : lights) l[0] = 0; memset(toyOrder, 0, sizeof(toyOrder)); }
 };
+
+// ---------------- Wi-Fi transmit power ----------------
+// Power steps in quarter-dBm (the unit the ESP32 uses): 2, 5, 8.5, 11, 15, 19.5 dBm.
+static const int8_t TX_STEPS[] = {8, 20, 34, 44, 60, 78};
+const int TX_STEP_COUNT = 6;
+// The step for a fixed setting (0 full, 2 medium, 3 low, 4 lowest), never above the board's limit.
+inline int txFixedStep(uint8_t setting, int maxStep) {
+  int s = setting == 2 ? 3 : setting == 3 ? 1 : setting == 4 ? 0 : TX_STEP_COUNT - 1;
+  return s > maxStep ? maxStep : s;
+}
+// Automatic: one step down while the signal is strong, one step up when it gets weak.
+// rssi is the router's signal as the pad hears it (dBm, e.g. -40 strong, -75 weak).
+inline int txAutoStep(int step, int rssi, int maxStep) {
+  if (rssi < -68 && step < maxStep) step++;
+  else if (rssi > -55 && step > 0) step--;
+  return step > maxStep ? maxStep : step;
+}
 
 // ---------------- Boards ----------------
 struct Board {
@@ -315,6 +333,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyResetClicks"] = c.toyResetClicks;
   doc["toyLightClicks"] = c.toyLightClicks;
   doc["padCols"] = c.padCols;
+  doc["wifiPower"] = c.wifiPower;
   doc["presetSave"] = c.presetSave;
   doc["dial1Right"] = c.dial1Right;
   if (c.toyOrderCount) { JsonArray o = doc["toyOrder"].to<JsonArray>(); for (int i = 0; i < c.toyOrderCount; i++) o.add(c.toyOrder[i]); }
@@ -354,6 +373,8 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   if (c.toyLightClicks != 0 && c.toyLightClicks != 2 && c.toyLightClicks != 3) c.toyLightClicks = 2;
   if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
   c.padCols = doc["padCols"] | c.padCols;
+  c.wifiPower = doc["wifiPower"] | c.wifiPower;
+  if (c.wifiPower > 4) c.wifiPower = 0;
   c.presetSave = doc["presetSave"] | c.presetSave;
   if (c.presetSave > 2) c.presetSave = 1;
   if (c.padCols < 1 || c.padCols > 8) c.padCols = 3;
