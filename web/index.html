@@ -63,11 +63,22 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
   <li><b>Finds your WLED lights</b> on the network by itself.</li>
   <li><b>Sleep timer:</b> one press and every light fades off after 45 minutes (or any time you set).</li>
   <li><b>Pause:</b> hold Dial 1 to freeze all motion on every light; hold again to carry on.</li>
-  <li><b>Light toy:</b> turn a dial and play with your strip in real time. 18 modes: Ball, Follow, Paint, Fireworks, Swing, Spring, Bounce, Campfire, Rain, Swarm, Rain vs Fire, Draw &amp; erase, a laser pointer for cats, a Pac-Man game, two-paddle Pinball, one-strip Pong, and two that play by themselves: colour-mixing Beams, and Fusion, where balls bounce, blend and burst. Play on one light, on all of them at once, or across all of them as one long strip.</li>
+  <li><b>Light toy:</b> turn a dial and play with your strip in real time. 19 modes: Ball, Follow, Paint, Fireworks, Swing, Spring, Bounce, Campfire, Rain, Swarm, Rain vs Fire, Draw &amp; erase, a laser pointer for cats, a Pac-Man game, two-paddle Pinball, one-strip Pong, a Music mode that follows what your computer is playing, and two that play by themselves: colour-mixing Beams, and Fusion, where balls bounce, blend and burst. Play on one light, on all of them at once, or across all of them as one long strip.</li>
   <li><b>Wiring checker</b> on the settings page shows which pin each button is really connected to, so a wire on the wrong pin is a setting, not a resolder.</li>
   <li><b>Play with your mouse:</b> no dial yet? Click the box on the settings page and your mouse wheel drives the light toy.</li>
   <li><b>Updates over Wi-Fi</b> from the settings page. Hold both dials for 10 seconds to erase everything.</li>
 </ul>
+
+<section id="music" style="margin-top:28px">
+  <h2>BTL Music: lights that follow your music</h2>
+  <div class="sub">A small Windows app for the pad's <b>Music</b> toy mode. It listens to whatever your computer is playing (any app, any speaker, Bluetooth included) and tells the pad what it hears, so bass hits, claps, hi-hats, soft notes and chord changes each get their own light.</div>
+  <ol>
+    <li><a class="btn" href="downloads/BTL-Music.exe" download>Download BTL Music for Windows</a></li>
+    <li>Open it. Windows may say "Windows protected your PC" because the app is new and unsigned: choose <b>More info</b>, then <b>Run anyway</b>. A page opens in your browser showing what it hears.</li>
+    <li>Play some music. On the pad, start the light toy and pick the <b>Music</b> mode.</li>
+  </ol>
+  <div class="sub">The computer and the pad have to be on the same Wi-Fi. Nothing to install and nothing to set up on the lights. The source is in the <code>pc-app</code> folder of the project.</div>
+</section>
 
 <script>
 // "Already installed?": open the pad's settings page from its 4 letters (btl-macropad-xxxx.local) or its IP address

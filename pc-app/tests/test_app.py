@@ -1,0 +1,76 @@
+"""The app end to end, with a made-up track instead of a sound card: packets really go out over UDP."""
+import json, os, socket, sys, threading, time, urllib.request
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from btl_music import app
+from btl_music.link import unpack, PORT
+
+
+def test_settings_are_cleaned_and_saved(tmp=None):
+    import tempfile
+    d = tempfile.mkdtemp(); p = os.path.join(d, "x", "settings.json")
+    assert app.load_settings(p) == app.DEFAULTS                                    # no file yet
+    app.save_settings({"sensitivity": 2.0, "delay_ms": 120}, p)
+    assert app.load_settings(p) == {"sensitivity": 2.0, "delay_ms": 120}
+    assert app.clean_settings({"sensitivity": 99, "delay_ms": -5}) == {"sensitivity": 3.0, "delay_ms": 0}
+    assert app.clean_settings({"sensitivity": "junk", "delay_ms": None, "extra": 1}) == app.DEFAULTS
+    with open(p, "w") as f: f.write("{not json")
+    assert app.load_settings(p) == app.DEFAULTS                                    # a damaged file doesn't stop it starting
+
+
+def test_demo_track_reaches_the_network_and_the_page():
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", PORT)); rx.settimeout(0.5)
+    sender = app.Sender(["127.0.0.1"]); sender.start()
+    core = app.Core(sender, dict(app.DEFAULTS))
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(core)); port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=app.demo_loop, args=(core, 5.0), daemon=True).start()
+    got, t0 = [], time.time()
+    while time.time() - t0 < 5.2:
+        try: got.append((time.time() - t0, unpack(rx.recv(64))))
+        except socket.timeout: pass
+    pk = [p for _, p in got if p]
+    rate = len(pk) / 5.0
+    print(f"packets per second: {rate:.1f}")
+    assert 40 <= rate <= 52
+    evs = {}
+    for p in pk: evs[p["evseq"]] = p
+    kicks = sum(1 for p in evs.values() if p["kick"]); hats = sum(1 for p in evs.values() if p["hat"]); claps = sum(1 for p in evs.values() if p["clap"])
+    print("events in 5 s of the demo track: kicks", kicks, "claps", claps, "hats", hats)
+    assert 6 <= kicks <= 10 and 2 <= claps <= 5 and 6 <= hats <= 10               # 120 bpm from 1.0 s: about 8 kicks, 4 claps, 8 hats
+    assert max(p["bass"] for p in pk) > 100
+    seqs = [p["seq"] for p in pk]
+    assert sum(1 for a, b in zip(seqs, seqs[1:]) if (b - a) & 255 != 1) <= 2       # none lost on the way (it's this machine)
+    # the page and its state
+    get = lambda path: urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2).read()
+    assert b"BTL Music" in get("/") and b"How much it picks up" in get("/")
+    st = json.loads(get("/state"))
+    assert st["status"] == "listening" and st["counts"]["kick"] >= 6 and st["sent"] > 150 and "demo" in st["device"]
+    post = lambda path, body, host=None: urllib.request.urlopen(urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", json.dumps(body).encode(), {"Content-Type": "application/json", **({"Host": host} if host else {})}), timeout=2)
+    orig = app.save_settings; saved = []; app.save_settings = lambda s, path=None: saved.append(dict(s))
+    try:
+        st = json.loads(post("/set", {"sensitivity": 2.2, "delay_ms": 250, "bogus": 1}).read())
+        assert st["settings"] == {"sensitivity": 2.2, "delay_ms": 250} and saved[-1] == st["settings"]
+        assert core.an.sens == 2.2 and abs(sender.delay - 0.25) < 1e-9
+        try: post("/set", {"delay_ms": 0}, host="evil.example"); assert False, "a page on another site could change settings"
+        except urllib.error.HTTPError as e: assert e.code == 403
+        assert core.settings["delay_ms"] == 250
+    finally:
+        app.save_settings = orig
+    core.quit = True; sender.stop = True; srv.shutdown(); rx.close()
+
+
+def test_delay_holds_packets_back():
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", PORT)); rx.settimeout(1.0)
+    s = app.Sender(["127.0.0.1"]); s.delay = 0.3; s.start()
+    t0 = time.monotonic(); s.push(b"BTLM" + bytes(14)); rx.recv(64); took = time.monotonic() - t0
+    print(f"a 300 ms delay took {took * 1000:.0f} ms")
+    assert 0.28 <= took <= 0.45
+    s.stop = True; rx.close()
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"): fn(); print("ok", name)
+    print("ALL APP TESTS PASSED")

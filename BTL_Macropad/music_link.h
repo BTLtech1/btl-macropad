@@ -1,0 +1,46 @@
+// The message the BTL Music app (pc-app/) broadcasts on the network about 47 times a second, describing
+// the music the computer is playing. Pure parsing, no Arduino: tested on a PC (tests/test_music.cpp).
+// The format is documented in pc-app/btl_music/link.py: keep the two in step.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+namespace music {
+
+const uint16_t PORT = 21555;
+const int SIZE = 18;
+
+struct Msg {
+  uint8_t seq = 0, evseq = 0;
+  float kick = 0, clap = 0, hat = 0, note = 0, change = 0;   // the latest event: strength 0-1 of each kind (0 = not in it)
+  float volume = 0, bass = 0, mid = 0, high = 0;             // levels 0-1
+  uint8_t hue = 0;                                            // a colour for the current chord
+  float swell = 0;                                            // -1..1: getting quieter / louder
+};
+
+inline bool parse(const uint8_t* d, int len, Msg& m) {
+  if (!d || len < SIZE || memcmp(d, "BTLM", 4) != 0 || d[4] != 1) return false;
+  m.seq = d[5]; m.evseq = d[6];
+  m.kick = d[7] / 255.0f; m.clap = d[8] / 255.0f; m.hat = d[9] / 255.0f; m.note = d[10] / 255.0f; m.change = d[11] / 255.0f;
+  m.volume = d[12] / 255.0f; m.bass = d[13] / 255.0f; m.mid = d[14] / 255.0f; m.high = d[15] / 255.0f;
+  m.hue = d[16];
+  m.swell = ((int)d[17] - 128) / 127.0f;
+  if (m.swell < -1) m.swell = -1;
+  return true;
+}
+
+// Events are repeated in every packet until the next one; act only when the counter moves.
+struct Link {
+  bool seen = false;
+  uint8_t lastEv = 0;
+  // true if m carries an event that hasn't been acted on yet
+  bool fresh(const Msg& m) {
+    if (!seen) { seen = true; lastEv = m.evseq; return false; }   // joined mid-stream: that event is already old
+    if (m.evseq == lastEv) return false;
+    lastEv = m.evseq;
+    return true;
+  }
+  void reset() { seen = false; }
+};
+
+}  // namespace music

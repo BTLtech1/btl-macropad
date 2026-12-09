@@ -16,10 +16,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # BTL Music (pc-app/): the Windows app that listens to the computer's sound for the pad's Music mode.
+  # Built here because it needs Windows to package; the install page offers it as a download.
+  music-app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install what it needs
+        run: pip install numpy==1.26.4 soundcard pyinstaller
+      - name: Tests (detector on made-up tracks, message format, the app end to end in demo mode)
+        working-directory: pc-app
+        run: |
+          python tests/test_dsp.py
+          python tests/test_link.py
+          python tests/test_app.py
+      - name: Package BTL-Music.exe
+        working-directory: pc-app
+        run: pyinstaller --onefile --noconsole --name BTL-Music --collect-all soundcard run.py
+      - name: The packaged app starts and plays the demo track
+        working-directory: pc-app
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\BTL-Music.exe -ArgumentList '--demo','--background','--target=127.0.0.1' -PassThru
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep -Milliseconds 500
+            try { $s = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2; if ($s.sent -gt 50 -and $s.counts.kick -gt 2) { $ok = $true; break } } catch {}
+          }
+          if ($s) { $s | ConvertTo-Json -Depth 4 }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "BTL-Music.exe did not start sending" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-app
+          path: pc-app/dist/BTL-Music.exe
+
   build:
+    needs: music-app
+    if: ${{ !cancelled() }}        # the firmware still ships if the Windows app fails to build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Fetch BTL-Music.exe (if it built)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: music-app
+          path: music-app
 
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
@@ -72,6 +119,8 @@ jobs:
           cp build/esp32/BTL_Macropad.ino.bin site/firmware/btl-macropad-esp32-update.bin
           cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
           cp web/index.html web/wiring-esp32.png site/
+          mkdir -p site/downloads
+          if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi
           FW=$(grep -oP '^#define FW_VERSION "\K[^"]+' BTL_Macropad/BTL_Macropad.ino | head -1)
           BUILD="$(date -u +%Y-%m-%d) · ${GITHUB_SHA::7}"
           echo "{\"version\":\"$FW\",\"build\":\"$BUILD\",\"build_id\":\"${GITHUB_SHA::7}\"}" > site/version.json
@@ -86,6 +135,7 @@ jobs:
 
   deploy:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

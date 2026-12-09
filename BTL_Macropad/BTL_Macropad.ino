@@ -32,6 +32,7 @@
 #include "driver/gpio.h"
 #include "panel_logic.h"
 #include "toy_logic.h"
+#include "music_link.h"
 #include "config.h"
 #include "improv.h"
 #include "ws_proto.h"
@@ -41,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.19.0"
+#define FW_VERSION "1.20.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -84,6 +85,9 @@ String devId, hostName, apName, devName;
 WebServer server(80);
 WiFiClient wifiClient;
 WiFiUDP udp;
+WiFiUDP musicUdp;                               // listens for the BTL Music app (pc-app/), see music_link.h
+music::Link musicLink;
+uint32_t musicSeenMs = 0;                        // when the app was last heard (0 = never)
 panel::LightState st;
 
 // Encoders
@@ -533,6 +537,23 @@ void setToyTarget(int t, bool blink) {
   saveToyTarget();
   startToy();                                   // and show it on the new one right away
   if (blink) flash(toyTarget >= 0 ? toyTarget + 1 : conf.lightCount + (toyTarget == cfg::TARGET_ALL_SAME ? 1 : 2));
+}
+// The BTL Music app's broadcasts: levels go to the Music toy mode all the time, hits once each.
+void pollMusic(uint32_t now) {
+  for (int guard = 0; guard < 6; guard++) {                  // a few per pass: never hold up the dials
+    int len = musicUdp.parsePacket();
+    if (len <= 0) return;
+    uint8_t buf[32];
+    int got = musicUdp.read(buf, sizeof(buf));
+    musicUdp.flush();
+    music::Msg m;
+    if (!music::parse(buf, got, m)) continue;
+    musicSeenMs = now ? now : 1;
+    bool fresh = musicLink.fresh(m);
+    if (!toyActive || paused || game.mode != toy::Mode::Music) continue;
+    game.musicLevels(m.volume, m.bass, m.swell, m.hue);
+    if (fresh) game.musicHit(m.kick, m.clap, m.hat, m.note, m.change);
+  }
 }
 void runToy() {
   if (!toyActive) return;
@@ -1179,6 +1200,7 @@ void setupWeb() {
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
     d["music"] = musicOn; d["musicLights"] = musicCount;
+    d["musicApp"] = musicSeenMs != 0 && millis() - musicSeenMs < 2000;   // the BTL Music app is broadcasting right now
     d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
     d["alt"] = game.alt2;
     d["fwBuild"] = FW_BUILD; d["uptime"] = millis() / 1000;
@@ -1339,6 +1361,7 @@ void setup() {
   if (!connectWiFi()) runPortal();
 
   udp.begin(WLED_UDP_PORT + 1);
+  musicUdp.begin(music::PORT);
   if (MDNS.begin(hostName.c_str())) {
     MDNS.addService("http", "tcp", 80);
     genericName();
@@ -1368,6 +1391,7 @@ void loop() {
   handleDials(now);
   handleButtons(now);
   sendPending(now);
+  pollMusic(now);
   runToy();
   live.poll();
   watchPins();

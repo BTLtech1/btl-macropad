@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 AJ="${1:-$HOME/Arduino/libraries/ArduinoJson/src}"
-for t in test_logic test_toy test_config test_improv test_ws test_fw test_modes test_dual; do
+for t in test_logic test_toy test_config test_improv test_ws test_fw test_modes test_dual test_music; do
   g++ -std=c++17 -O1 -Wall -fsanitize=address,undefined -isystem "$AJ" -Wno-maybe-uninitialized -o "$t.out" "$t.cpp"
   ./"$t.out"
 done

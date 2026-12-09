@@ -3,3 +3,9 @@ build/
 *.map
 tests/*.out
 tests/*.ppm
+__pycache__/
+*.pyc
+*.out
+pc-app/build/
+pc-app/dist/
+*.spec

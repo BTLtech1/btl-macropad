@@ -1,0 +1,103 @@
+// The Music toy mode and the message from the BTL Music app (music_link.h).
+#include "../BTL_Macropad/toy_logic.h"
+#include "../BTL_Macropad/music_link.h"
+#include <cstdio>
+#include <cmath>
+#include <vector>
+using namespace toy;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+int main() {
+  const int N = 300;
+  std::vector<uint8_t> px(N * 3);
+  auto parts = [](Toy& t, int kind) { int n = 0; for (auto& q : t.parts) n += q.live && q.kind == kind; return n; };
+  auto lit = [&](int lo, int hi) { int n = 0; for (int i = lo; i < hi; i++) n += px[i*3] + px[i*3+1] + px[i*3+2] > 0; return n; };
+
+  // the message: same bytes as pc-app/btl_music/link.py packs
+  { uint8_t d[18] = {'B','T','L','M', 1, 7, 3, 204, 1, 0, 0, 255, 128, 255, 64, 0, 200, 191};
+    music::Msg m; CHECK(music::parse(d, 18, m));
+    CHECK(m.seq == 7 && m.evseq == 3 && fabsf(m.kick - 0.8f) < 0.01f && m.clap > 0 && m.hat == 0 && m.note == 0 && m.change == 1.0f);
+    CHECK(fabsf(m.volume - 0.502f) < 0.01f && m.bass == 1.0f && fabsf(m.mid - 0.25f) < 0.01f && m.high == 0 && m.hue == 200);
+    CHECK(fabsf(m.swell - 0.496f) < 0.01f);
+    d[17] = 0; CHECK(music::parse(d, 18, m) && m.swell == -1.0f); d[17] = 128; CHECK(music::parse(d, 18, m) && m.swell == 0);
+    CHECK(!music::parse(d, 17, m) && !music::parse(nullptr, 18, m));                 // too short, missing
+    d[0] = 'X'; CHECK(!music::parse(d, 18, m)); d[0] = 'B'; d[4] = 2; CHECK(!music::parse(d, 18, m));   // not ours, a future version
+    // an event is acted on once, however many packets repeat it; joining mid-stream doesn't replay the old one
+    music::Link L; music::Msg a; a.evseq = 9;
+    CHECK(!L.fresh(a) && !L.fresh(a)); a.evseq = 10; CHECK(L.fresh(a) && !L.fresh(a) && !L.fresh(a));
+    a.evseq = 255; CHECK(L.fresh(a)); a.evseq = 0; CHECK(L.fresh(a) && !L.fresh(a));   // the counter wraps
+    L.reset(); CHECK(!L.fresh(a)); }
+
+  // no app: one dim breathing dot in the middle, nothing else, and the mode keeps running
+  { Toy t; t.begin(N); t.setMode(Mode::Music);
+    for (int f = 0; f < 100; f++) { t.step(0.02f); render(t, px.data(), 0.02f); }
+    CHECK(lit(0, N) == 3 && px[150*3] > 0 && px[150*3] < 40 && t.moving()); }
+
+  // with the app: the strip glows in the chord colour, brighter with the volume
+  { Toy t; t.begin(N); t.setMode(Mode::Music);
+    for (int f = 0; f < 150; f++) { t.musicLevels(0.2f, 0.2f, 0, 0); t.step(0.02f); }       // hue 0 = red
+    render(t, px.data(), 0.02f); int quiet = px[10*3];
+    CHECK(lit(0, N) == N && px[10*3] > px[10*3+2] && quiet > 0 && quiet < 80);
+    for (int f = 0; f < 50; f++) { t.musicLevels(1.0f, 1.0f, 0.8f, 0); t.step(0.02f); }
+    render(t, px.data(), 0.02f); CHECK(px[10*3] > quiet + 30);
+    // the second dial takes the glow right down: hits only
+    t.input2(-99); CHECK(t.musGlow == 0); render(t, px.data(), 0.02f); CHECK(lit(0, N) == 0);
+    t.input2(99); CHECK(fabsf(t.musGlow - 2.0f) < 0.001f);
+    // the app stops: it fades back to the waiting dot
+    for (int f = 0; f < 50 * 6; f++) t.step(0.02f);
+    render(t, px.data(), 0.02f); CHECK(lit(0, N) == 3); }
+
+  // each kind of event gets its own light
+  { Toy t; t.begin(N); t.setMode(Mode::Music); t.input2(-99);                                // no glow: only the hits show
+    t.musicLevels(0.5f, 0.5f, 0, 100);
+    t.musicHit(1.0f, 0, 0, 0, 0); CHECK(parts(t, 1) == 2);                                  // kick: two pulses from the middle
+    t.step(0.02f); render(t, px.data(), 0.02f);
+    CHECK(lit(120, 180) > 6 && lit(0, 100) == 0 && lit(200, N) == 0);
+    for (int f = 0; f < 10; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); }
+    render(t, px.data(), 0.02f); CHECK(lit(0, 100) > 0 && lit(200, N) > 0 && lit(145, 155) == 0);   // they've run outward
+    for (int f = 0; f < 60; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); }
+    CHECK(parts(t, 1) == 0);                                                                 // and gone
+    t.musicHit(0, 1.0f, 0, 0, 0); CHECK(parts(t, 2) >= 5);                                  // clap: white blocks
+    t.step(0.02f); render(t, px.data(), 0.02f);
+    { int white = 0; for (int i = 0; i < N; i++) white += px[i*3] > 150 && px[i*3] == px[i*3+1] && px[i*3] == px[i*3+2]; CHECK(white >= 10); }
+    for (int f = 0; f < 20; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 2) == 0);   // over in a blink
+    t.musicHit(0, 0, 1.0f, 0, 0); CHECK(parts(t, 3) >= 4);                                  // hat: single LEDs
+    t.step(0.02f); render(t, px.data(), 0.02f); CHECK(lit(0, N) >= 2 && lit(0, N) <= 10);
+    for (int f = 0; f < 12; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 3) == 0);
+    t.musicHit(0, 0, 0, 1.0f, 0); CHECK(parts(t, 4) == 1);                                  // note: one slow bloom
+    for (int f = 0; f < 25; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 4) == 1);   // still fading after half a second
+    for (int f = 0; f < 40; f++) { t.musicLevels(0.5f, 0.5f, 0, 100); t.step(0.02f); } CHECK(parts(t, 4) == 0);
+    // a weak hit is drawn smaller than a strong one; the toy dial scales them all
+    t.musicHit(0, 0.05f, 0, 0, 0); int weak = parts(t, 2); for (auto& q : t.parts) q.live = false;
+    t.musicHit(0, 1.0f, 0, 0, 0); int strong = parts(t, 2); for (auto& q : t.parts) q.live = false;
+    CHECK(weak < strong);
+    t.input(99); CHECK(fabsf(t.musPunch - 2.5f) < 0.001f); t.musicHit(0, 1.0f, 0, 0, 0); CHECK(parts(t, 2) > strong);
+    t.input(-99); CHECK(fabsf(t.musPunch - 0.3f) < 0.001f); }
+
+  // a chord change sweeps the new colour along the strip
+  { Toy t; t.begin(N); t.setMode(Mode::Music);
+    for (int f = 0; f < 200; f++) { t.musicLevels(0.6f, 0.3f, 0, 0); t.step(0.02f); }       // settled on red
+    for (int f = 0; f < 3; f++) { t.musicLevels(0.6f, 0.3f, 0, 170); t.step(0.02f); }       // the chord is now blue
+    t.musicHit(0, 0, 0, 0, 1.0f); CHECK(t.musWipe == 0);
+    bool mixed = false;
+    for (int f = 0; f < 70; f++) { t.musicLevels(0.6f, 0.3f, 0, 170); t.step(0.02f); render(t, px.data(), 0.02f);
+      bool redSomewhere = false, blueSomewhere = false;
+      for (int i = 0; i < N; i++) { if (px[i*3] > px[i*3+2] + 10) redSomewhere = true; if (px[i*3+2] > px[i*3] + 10) blueSomewhere = true; }
+      mixed = mixed || (redSomewhere && blueSomewhere); }
+    CHECK(mixed && t.musWipe == 1);
+    for (int f = 0; f < 150; f++) { t.musicLevels(0.6f, 0.3f, 0, 170); t.step(0.02f); }
+    render(t, px.data(), 0.02f); CHECK(px[150*3+2] > px[150*3]); }                          // all blue in the end
+
+  // events outside Music mode do nothing; a flood of hits never overflows; tiny strips are fine
+  { Toy t; t.begin(N); t.setMode(Mode::Ball); t.musicHit(1, 1, 1, 1, 1); CHECK(parts(t, 1) + parts(t, 2) + parts(t, 3) + parts(t, 4) == 0);
+    Toy fl; fl.begin(N); fl.setMode(Mode::Music);
+    for (int f = 0; f < 2000; f++) { fl.musicLevels(1, 1, 1, (uint8_t)f); fl.musicHit(1, 1, 1, 1, f % 50 == 0 ? 1.0f : 0); fl.step(0.02f); render(fl, px.data(), 0.02f); }
+    for (int len : {1, 2, 5, 12}) { Toy s; s.begin(len); s.setMode(Mode::Music); std::vector<uint8_t> p(len * 3 + 3, 0); p[len*3] = 0xAB;
+      for (int f = 0; f < 300; f++) { s.musicLevels(0.7f, 0.7f, 0.2f, (uint8_t)(f * 3)); if (f % 5 == 0) s.musicHit(1, 1, 1, 1, f % 40 == 0 ? 1.0f : 0); s.step(0.02f); render(s, p.data(), 0.02f); }
+      CHECK(p[len*3] == 0xAB); } }
+
+  if (fails) { printf("%d FAILED\n", fails); return 1; }
+  printf("all music tests passed\n");
+  return 0;
+}

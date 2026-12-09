@@ -1,0 +1,76 @@
+"""The control page (one self-contained HTML file, served to your own browser only)."""
+PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTL Music</title>
+<style>
+:root{--bg:#f4f3ef;--card:#fff;--ink:#1c1b19;--mute:#6b675f;--line:#d9d5cb;--acc:#c2410c;--ok:#15803d;--bad:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#141311;--card:#1e1c19;--ink:#f1eee7;--mute:#a39e93;--line:#38342e;--acc:#fb923c;--ok:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0 0 2px}.sub{color:var(--mute);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:14px}
+.card h2{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+#status{font-weight:600}#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
+.lamps{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.lamp{border:1px solid var(--line);border-radius:8px;padding:12px 4px 8px;text-align:center;font-size:13px;color:var(--mute);transition:background .35s,color .35s,border-color .35s}
+.lamp i{display:block;width:22px;height:22px;border-radius:50%;margin:0 auto 6px;background:var(--line);transition:background .35s,box-shadow .35s}
+.lamp.on{color:var(--ink);border-color:var(--c);transition:none}.lamp.on i{background:var(--c);box-shadow:0 0 14px var(--c);transition:none}
+.bars{display:grid;grid-template-columns:70px 1fr;gap:6px 10px;align-items:center;margin-top:14px;font-size:13px;color:var(--mute)}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.bar b{display:block;height:100%;width:0;background:var(--acc);border-radius:5px}
+label{display:block;font-weight:600;margin-top:12px}label:first-of-type{margin-top:0}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin-top:8px;white-space:pre-wrap}
+.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px}
+</style></head><body><main>
+<h1>BTL Music</h1><div class="sub">Listens to what this computer is playing and tells your BTL Macropad what's in it.</div>
+
+<div class="card"><h2>Listening</h2>
+<div id="status">Starting…</div><div class="sub" id="device"></div><div id="err"></div></div>
+
+<div class="card"><h2>What it hears</h2>
+<div class="lamps">
+<div class="lamp" id="l_kick" style="--c:#ef4444"><i></i>Bass hit</div>
+<div class="lamp" id="l_clap" style="--c:#e5e5e5"><i></i>Clap / snare</div>
+<div class="lamp" id="l_hat" style="--c:#eab308"><i></i>Hi-hat</div>
+<div class="lamp" id="l_note" style="--c:#38bdf8"><i></i>Soft note</div>
+<div class="lamp" id="l_change" style="--c:#a855f7"><i></i>Chord change</div>
+</div>
+<div class="bars"><span>Volume</span><div class="bar"><b id="b_volume"></b></div><span>Bass</span><div class="bar"><b id="b_bass"></b></div>
+<span>Middle</span><div class="bar"><b id="b_mid"></b></div><span>Treble</span><div class="bar"><b id="b_high"></b></div></div>
+<div class="sub" style="margin-top:10px">Each lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div></div>
+
+<div class="card"><h2>Settings</h2>
+<label for="sens">How much it picks up</label><input type="range" id="sens" min="0.3" max="3" step="0.05">
+<div class="ends"><span>Only the obvious hits</span><span>Every little sound</span></div>
+<label for="delay">Delay the lights: <span id="delayv"></span></label><input type="range" id="delay" min="0" max="600" step="10">
+<div class="sub">For a Bluetooth speaker. It plays a moment late, so the lights run ahead of the sound; slide this up until they land together. Leave at 0 for wired speakers and headphones.</div>
+<label class="chk"><input type="checkbox" id="auto"> Start with Windows (stays in the background; open BTL Music again to see this page)</label></div>
+
+<div class="card"><div class="row"><div class="sub" id="foot"></div><button id="quit">Quit BTL Music</button></div>
+<div class="sub" style="margin-top:8px">On the pad: start the light toy and pick the <b>Music</b> mode. The pad's own page says whether it can hear this app.</div></div>
+</main><script>
+const $=s=>document.querySelector(s),KINDS=["kick","clap","hat","note","change"];
+let last=null,touched=0,gone=0;
+async function post(path,body){try{return await (await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})})).json()}catch(e){return null}}
+function flash(k){const e=$("#l_"+k);e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),k=="change"?600:120)}
+function show(s){
+  const ok=s.status=="listening";
+  $("#status").textContent=!ok?s.status:s.silent?"Listening, but nothing is playing":"Listening";
+  $("#status").className=ok?"ok":"bad";
+  $("#device").textContent=s.device?"Sound from: "+s.device:"";
+  $("#err").textContent=s.error||"";
+  if(last)for(const k of KINDS)if(s.counts[k]!=last.counts[k])flash(k);
+  for(const k of["volume","bass","mid","high"])$("#b_"+k).style.width=Math.round(Math.min(1,s.levels[k])*100)+"%";
+  if(Date.now()-touched>1500){$("#sens").value=s.settings.sensitivity;$("#delay").value=s.settings.delay_ms;$("#auto").checked=s.autostart}
+  $("#delayv").textContent=(+$("#delay").value)+" ms";
+  $("#foot").textContent="Version "+s.version+" · "+s.sent+" messages sent · sending on "+(s.networks.length?s.networks.join(", "):"no network");
+  last=s}
+async function tick(){try{const s=await (await fetch("/state")).json();gone=0;show(s)}catch(e){if(++gone>3){$("#status").textContent="BTL Music isn't running. Start it again.";$("#status").className="bad"}}}
+setInterval(tick,100);tick();
+let pend=null;function send(){touched=Date.now();$("#delayv").textContent=(+$("#delay").value)+" ms";clearTimeout(pend);pend=setTimeout(()=>post("/set",{sensitivity:+$("#sens").value,delay_ms:+$("#delay").value}),150)}
+$("#sens").addEventListener("input",send);$("#delay").addEventListener("input",send);
+$("#auto").addEventListener("change",e=>{touched=Date.now();post("/set",{autostart:e.target.checked})});
+$("#quit").addEventListener("click",async()=>{await post("/quit");$("#status").textContent="BTL Music has quit. You can close this tab.";$("#status").className="bad"});
+</script></body></html>"""

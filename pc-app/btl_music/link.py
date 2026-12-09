@@ -1,0 +1,63 @@
+"""The message BTL Music sends to the pad, about 47 times a second, as a UDP broadcast on port 21555.
+
+18 bytes:
+   0-3  "BTLM"
+   4    version (1)
+   5    packet counter (wraps)
+   6    event counter: goes up by one each time a new hit/note/change is reported (wraps)
+   7-11 kick, clap, hat, note, change: strengths 1-255 of the hits in the LATEST event (0 = that kind didn't happen)
+  12-15 volume, bass, mid, high: levels 0-255
+  16    hue: 0-255, a colour for the current chord
+  17    swell: 128 = steady, above = getting louder, below = getting quieter
+
+The latest event is repeated in every packet until the next one, and the pad acts only when the event counter
+changes. So a lost packet can't lose a hit, and a repeated one can't play it twice.
+"""
+import struct
+
+PORT = 21555
+MAGIC = b"BTLM"
+VERSION = 1
+SIZE = 18
+EVENTS = ("kick", "clap", "hat", "note", "change")
+
+
+def _b(v):
+    return max(0, min(255, int(round(v * 255))))
+
+
+class Packer:
+    """Folds analysis frames into packets. Call add() for every frame, pack() whenever a packet is due."""
+
+    def __init__(self):
+        self.seq = 0
+        self.evseq = 0
+        self.last_event = [0, 0, 0, 0, 0]
+        self.pending = [0.0] * 5          # strongest of each kind since the last packet
+        self.frame = None
+
+    def add(self, frame):
+        self.frame = frame
+        for i, k in enumerate(EVENTS):
+            self.pending[i] = max(self.pending[i], getattr(frame, k))
+
+    def pack(self):
+        f = self.frame
+        if f is None: return None
+        if any(v > 0 for v in self.pending):
+            self.evseq = (self.evseq + 1) & 255
+            self.last_event = [max(1, _b(v)) if v > 0 else 0 for v in self.pending]
+            self.pending = [0.0] * 5
+        self.seq = (self.seq + 1) & 255
+        swell = max(0, min(255, int(round(128 + f.swell * 127))))
+        return MAGIC + struct.pack("<BBB5B4BBB", VERSION, self.seq, self.evseq, *self.last_event,
+                                   _b(f.volume), _b(f.bass), _b(f.mid), _b(f.high), f.hue & 255, swell)
+
+
+def unpack(data):
+    """For tests and tools: the packet as a dict, or None if it isn't one of ours."""
+    if len(data) < SIZE or data[:4] != MAGIC or data[4] != VERSION: return None
+    v = struct.unpack("<BBB5B4BBB", data[4:SIZE])
+    d = {"seq": v[1], "evseq": v[2], "volume": v[8], "bass": v[9], "mid": v[10], "high": v[11], "hue": v[12], "swell": v[13] - 128}
+    d.update({k: v[3 + i] for i, k in enumerate(EVENTS)})
+    return d
