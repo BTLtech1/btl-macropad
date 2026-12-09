@@ -64,6 +64,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub">Seen from the front: what each dial and key does and which pin it's wired to. Press a key or turn a dial and it lights up here.</div>
 <div class="pad" id="pad" style="margin-top:12px"></div>
 <div class="row" style="margin-top:10px"><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="dial1Right"> Dial 1 is on the right</label><label style="margin:0;flex:0 0 auto">Keys per row</label><select id="padCols" style="flex:0 0 70px"></select></div>
+<div class="row" style="margin-top:8px"><button class="sm" onclick="padFlip(true)">Mirror keys left ↔ right</button><button class="sm" onclick="padFlip(false)">Flip keys top ↔ bottom</button></div>
+<div class="sub" style="margin-top:6px">Keys numbered backwards (wired from the back)? Set <b>Keys per row</b>, then mirror them: Key 1 should be the top-left key from the front. Press a key to check: its box lights up. Nothing is rewired; only which pin belongs to which key number changes. Then <b>Save</b>.</div>
 <div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a href="https://btltech1.github.io/btl-macropad/wiring-esp32.png" target="_blank" rel="noopener">Full wiring diagram</a></div>
 </section>
 
@@ -252,6 +254,10 @@ function renderPad(){const box=$("#pad");if(!box||!C)return;box.innerHTML="";pad
       el("div",{},actText(k.press)),k.hold&&k.hold.t&&k.hold.t!="none"?el("div",{},"hold: "+actText(k.hold)):null,el("div",{class:"pn"},pinShort(k.pin)));
     reg(k.pin,b);keys.append(b)});
   box.append(dials,keys)}
+// Renumber the keys by swapping their pins row by row (actions and names stay with the key numbers)
+function padFlip(mirror){const n=C.padCols||3,rows=[];for(let i=0;i<C.keys.length;i+=n)rows.push(C.keys.slice(i,i+n).map(k=>k.pin));
+  if(mirror)rows.forEach(r=>r.reverse());else rows.reverse();
+  rows.flat().forEach((p,i)=>C.keys[i].pin=p);renderKeys();touch();msg("Keys renumbered. Press a key to check, then Save.","")}
 function pinShort(n){n=+n;if(n<0)return"—";if(M&&M.board=="esp32"){if(n==16)return"RX2";if(n==17)return"TX2";return"D"+n}return"G"+n}
 async function pollPad(){if(document.hidden||!padSeen)return;try{const r=await api("/api/pins");for(const p of r.pins){const els=padEls[p.g]||[];
   const hit=padPrev[p.g]!==undefined&&p.c!=padPrev[p.g];padPrev[p.g]=p.c;
