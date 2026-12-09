@@ -41,6 +41,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .pad .hit{background:var(--hi)}.pad .low{border-color:var(--acc)}
 .mbox{border:2px dashed var(--line);border-radius:10px;padding:26px 14px;text-align:center;cursor:pointer;user-select:none;touch-action:none;color:var(--mute);background:var(--bg);transition:border-color .2s,background .2s}
 .mbox:focus{outline:none}.mbox.on{border:2px solid var(--acc);color:var(--ink);background:var(--card)}.mbox b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
+.mrows{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:12px 0 8px}.mrow{font-size:20px;font-weight:600;padding:8px 14px;border:1px solid var(--line);border-radius:8px;color:var(--ink);transition:background .15s,border-color .15s}
+.mrow kbd{font:inherit;font-size:15px;padding:1px 8px;border:1px solid currentColor;border-radius:5px;margin-right:2px}.mrow.act{background:var(--acc);border-color:var(--acc);color:#fff}.mrow span{font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button.cur{background:var(--acc);border-color:var(--acc);color:#fff}.chips button.skip{opacity:.6}
 .ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -65,10 +67,12 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 
 <section><h2>Play with your mouse</h2>
 <div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
-<div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b><span id="mhint">Then scroll to play the light toy</span></div>
+<div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b>
+<div class="mrows"><div class="mrow" id="mr1"><kbd>Scroll</kbd> toy dial</div><div class="mrow" id="mr2"><kbd>Shift</kbd> + <kbd>Scroll</kbd> 2nd dial<span id="m2what"></span></div></div>
+<span id="mhint">Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go</span></div>
 <div class="chips" id="mmodes" style="margin-top:10px"></div>
-<div class="row mbtns" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the other dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
-<div class="sub" style="margin-top:6px"><b>Scroll</b> = toy dial · <b>Shift + scroll</b> = the other dial (second player, tail length, eraser…) · <b>click in the box</b> = next mode · <b>right-click</b> = click the other dial · <b>Esc</b> or click outside = let go. Arrow keys work too.</div>
+<div class="row mbtns" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the 2nd dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
+<div class="sub" style="margin-top:6px">Arrow keys work too (Shift + arrows = 2nd dial). Esc or a click outside the box lets go.</div>
 </section>
 
 <section><h2>Dials</h2><div class="grid" id="dials"></div></section>
@@ -87,7 +91,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub" style="margin-top:4px">"Same picture" scales the toy to each light. "One long strip" joins your lights end to end, in the order of the Lights list, so the light travels from one to the next. Give a key the <b>Toy: next light (or all)</b> action to switch while you play.</div>
 <label class="chk" style="margin-top:12px"><input type="checkbox" id="toyDual"> While the toy plays, the other dial plays too</label>
 <div class="sub">Follow: a second player from the far end. Draw &amp; erase: an eraser head from the far end (click the dial to switch to trail length and back). Paint: how long the paint lasts (turn down for a fading tail, all the way up = forever). Swarm: a second swarm. Fireworks: a second launcher at the far end. Campfire: douses the fire. Spring: moves where it's tied. Ball, Swing: tail length. Bounce: gravity. Rain, Rain vs Fire: how much. When the toy stops it's back to its normal job (brightness); while playing, double-click it to switch (1 blink = normal job, 2 = toy).</div>
-<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn one way to throw the ball up, the other way to slam it down so it bounces higher. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it.</div>
+<div class="sub" style="margin-top:6px">Turn the toy dial to play; push it to step to the next mode. <b>Ball</b>: flick it and it flies and bounces. <b>Follow</b>: tracks the dial. <b>Paint</b>: leaves a trail. <b>Fireworks</b>: flick to launch (harder = higher), turn to steer. <b>Swing</b>: turn in rhythm to pump it higher. <b>Spring</b>: turn to stretch, stop to let it snap back. <b>Bounce</b>: turn one way to throw the ball up, the other way to slam it down so it bounces higher. <b>Campfire</b>: turn to stoke the fire. <b>Rain</b>: the dial blows the wind. <b>Swarm</b>: fireflies chase the dial. <b>Rain vs Fire</b>: the dial moves where they clash; near the ends it explodes. <b>Draw &amp; erase</b>: every LED you pass flips on or off, so going back over your trail erases it. <b>Laser pointer</b>: one red dot, no trail; flick to make it dart (cats chase it).</div>
 </section>
 
 <section><h2>Wiring checker</h2>
@@ -118,7 +122,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 const $=s=>document.querySelector(s);
 const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
-const TOYS=["Ball (flick it)","Follow","Paint",null,"Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up, slam it down)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase"];
+const TOYS=["Ball (flick it)","Follow","Paint",null,"Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up, slam it down)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase","Laser pointer (one red dot)"];
 let C=null,M=null,FX=[],PAL=[],PRE={},FOUND=[],NAMES={},LEDS={},dirty=false;
 const lname=h=>NAMES[h]||h;
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x=="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(x in e&&x!="list")e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
@@ -250,11 +254,18 @@ function renderModes(){const box=$("#mmodes");if(!box||!C)return;box.innerHTML="
   const all=allModes(),ord=(C.toyOrder&&C.toyOrder.length)?C.toyOrder.filter(i=>TOYS[i]):all,rest=all.filter(i=>!ord.includes(i));
   for(const m of[...ord,...rest])box.append(el("button",{class:"sm"+(m==curMode&&toyOn?" cur":"")+(ord.includes(m)?"":" skip"),"data-m":m,title:TOYS[m],
     on:{click:async e=>{e.stopPropagation();curMode=m;toyOn=true;markMode();try{await post("/api/test",{t:"toy",n:m})}catch(err){msg(err.message,"err")}}}},shortMode(m)))}
+// what the 2nd dial does in each mode (Draw & erase: eraser, or trail length after a click)
+const SECOND={0:"tail length",1:"second player",2:"how long the paint lasts",4:"launcher at the far end",5:"tail length",6:"where it's tied",7:"gravity",8:"douses the fire",9:"how much rain",10:"second swarm",11:"how much rain and fire",12:"eraser",13:"fine moves"};
+let shiftHeld=false;
 function markMode(){document.querySelectorAll("#mmodes button").forEach(b=>b.classList.toggle("cur",toyOn&&+b.dataset.m==curMode));
-  if(mOn)$("#mtitle").textContent="Your mouse wheel is the toy dial"+(toyOn&&curMode>=0?" · "+shortMode(curMode):"")}
+  if(mOn)$("#mtitle").textContent="Your mouse wheel is the toy dial"+(toyOn&&curMode>=0?" · "+shortMode(curMode):"");
+  let w="";if(lastSt&&toyOn){if(!lastSt.dual){const o=C&&C.dials[otherDial()];w=o?ROLES.find(r=>r[0]==o.role)?.[1]||"":""}else w=curMode==12&&lastSt.alt?"trail length":(SECOND[curMode]||"")}
+  $("#m2what").textContent=w?": "+w.replace(" (move the light)","").toLowerCase():"";
+  $("#mr1").classList.toggle("act",mOn&&!shiftHeld);$("#mr2").classList.toggle("act",mOn&&shiftHeld)}
 function mSet(on){mOn=on;const b=$("#mbox");b.classList.toggle("on",on);
   $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";if(on)markMode();
-  $("#mhint").textContent=on?"Scroll to play · Shift + scroll for the other dial · Esc to let go":"Then scroll to play the light toy";if(on)b.focus()}
+  $("#mhint").textContent=on?"Click = next mode · right-click = click the 2nd dial · Esc = let go":"Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go";
+  markMode();if(on)b.focus()}
 function mAdd(d,px){mPx[d]+=px;const n=Math.trunc(mPx[d]/50);if(n){mPx[d]-=n*50;mAcc[d]+=n}}   // 50 px of scrolling = one click (a mouse notch = 2)
 async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;let n=mAcc[d];mAcc[d]=0;
     if(C&&C.dials[d]&&C.dials[d].rev)n=-n;                // the pad flips reversed dials; undo that so up is up
@@ -265,10 +276,12 @@ async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message
   b.addEventListener("click",e=>{if(e.pointerType&&e.pointerType!="mouse")return;if(!mOn){mSet(true);return}webPush(toyDial())});   // touch is handled below
   b.addEventListener("contextmenu",e=>{e.preventDefault();if(mOn)webPush(otherDial())});
   document.addEventListener("click",e=>{if(mOn&&!b.contains(e.target)&&!e.target.closest("#mmodes,.mbtns"))mSet(false)});   // mode buttons keep control
-  document.addEventListener("keydown",e=>{if(!mOn)return;if(e.key=="Escape"){mSet(false);return}
+  const sh=e=>{if(e.shiftKey!=shiftHeld){shiftHeld=e.shiftKey;markMode()}};
+  document.addEventListener("keyup",sh);window.addEventListener("blur",()=>{shiftHeld=false;markMode()});
+  document.addEventListener("keydown",e=>{sh(e);if(!mOn)return;if(e.key=="Escape"){mSet(false);return}
     const k={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();mAcc[e.shiftKey?otherDial():toyDial()]+=k}
     if(e.key==" "||e.key=="Enter"){e.preventDefault();webPush(toyDial())}});
-  window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();
+  window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();sh(e);
     let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;
     mAdd(e.shiftKey?otherDial():toyDial(),-dy)},{passive:false});   // wheel up = turn up
   b.addEventListener("pointerdown",e=>{if(e.pointerType=="mouse")return;const first=!mOn;if(first)mSet(true);mDrag={x:e.clientX,t:Date.now(),moved:false,first};b.setPointerCapture(e.pointerId)});
@@ -294,7 +307,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
 async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
-  if(s.toyMode!==undefined&&(s.toyMode!=curMode||!!s.toy!=toyOn)){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
+  if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
   clearTimeout(stTimer);stTimer=setTimeout(status,fast?1000:8000)}
 // Firmware update over Wi-Fi: the pad downloads the newest GitHub build itself

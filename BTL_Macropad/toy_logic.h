@@ -22,6 +22,7 @@ enum class Mode : uint8_t {
   Swarm,    // a cloud of fireflies chases the dial position
   RainVsFire,// blue rain from one end, red fire from the other; the dial moves where they clash
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
+  Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -222,6 +223,11 @@ struct Toy {
         else if (fadeSec != 0 && fadeSec < 0.4f) fadeSec = 0.4f;
         return;
       }
+      case Mode::Laser:                         // fine moves: 1 LED per click, for creeping up slowly before a dart
+        target += clicks;
+        if (target < 0) target = 0;
+        if (target > hi) target = hi;
+        return;
       case Mode::Follow: case Mode::Swarm: case Mode::Toggle: {   // Draw & erase: an eraser head
         if (!two) {                              // the second player appears at the far end
           two = true; pos2 = target2 = prevPos2 = hi; lastCell2 = len - 1; retracing2 = false;
@@ -537,7 +543,7 @@ struct Toy {
       if (fabsf(vel) < 0.4f) vel = 0;
       target = pos;
     } else {
-      float k = dt * 18.0f; if (k > 1) k = 1;   // smooth but snappy
+      float k = dt * (mode == Mode::Laser ? 30.0f : 18.0f); if (k > 1) k = 1;   // smooth but snappy (the laser more so)
       float old = pos;
       pos += (target - pos) * k;
       if (fabsf(target - pos) < 0.02f) pos = target;
@@ -710,6 +716,10 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Swarm:      renderSwarm(t, px, dt); return;
     case Mode::RainVsFire: renderRainVsFire(t, px, dt); return;
     case Mode::Toggle:     renderToggle(t, px); return;
+    case Mode::Laser:                               // one red LED, nothing else
+      memset(px, 0, (size_t)n * 3);
+      { int i = (int)(t.pos + 0.5f); if (i >= 0 && i < n) { px[i * 3] = 255; px[i * 3 + 1] = 0; px[i * 3 + 2] = 0; } }
+      return;
     default: break;
   }
   if (t.mode == Mode::Spring && fabsf(t.pos - t.rest()) > 0.5f) {   // the stretched band

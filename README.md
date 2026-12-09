@@ -47,6 +47,7 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Swarm | Fireflies chase the dial position |
 | Rain vs Fire | Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends |
 | Draw & erase | Turn to draw a rainbow trail; go back over it and it erases from the tip |
+| Laser pointer | One red LED, no trail: flick to make it dart, creep it with the second dial (cats chase it) |
 
 **Both dials play.** While the toy plays, the other dial (brightness) becomes a second controller: a second player from the far end in Follow; an eraser head in Draw & erase (click it to switch to trail length); how long the paint lasts in Paint; a second swarm; a second firework launcher at the far end; dousing the campfire; where the Spring is tied; tail length in Ball and Swing; gravity in Bounce; how much rain or fire. When the toy stops it controls brightness again, and while playing you can double-click it to switch (setting: "While the toy plays, the other dial plays too").
 

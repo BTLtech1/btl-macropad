@@ -131,6 +131,16 @@ int main() {
     CHECK(drops(Mode::Rain, -6) < drops(Mode::Rain, 0));
     CHECK(drops(Mode::RainVsFire, 6) > drops(Mode::RainVsFire, 0)); }
 
+  // Laser pointer: exactly one red LED, no trail; the toy dial darts it, the second dial creeps it 1 LED per click
+  { Toy t; t.begin(N); t.setMode(Mode::Laser); std::fill(px.begin(), px.end(), 0);
+    for (int i = 0; i < 10; i++) { t.input(1); run(t, 1); }
+    run(t, 30);
+    int lit = 0, at = -1; for (int i = 0; i < N; i++) if (px[i*3] | px[i*3+1] | px[i*3+2]) { lit++; at = i; }
+    CHECK(lit == 1 && px[at*3] == 255 && px[at*3+1] == 0 && px[at*3+2] == 0);
+    CHECK(at == (int)(149.5f + 40 + 0.5f));
+    float before = t.target; t.input2(3); CHECK(fabsf(t.target - (before + 3)) < 0.01f);
+    run(t, 30); CHECK(!t.moving()); }
+
   // A new mode starts fresh: no second player, default settings
   { Toy t; t.begin(N); t.setMode(Mode::Follow); t.input2(3); t.setMode(Mode::Paint);
     CHECK(!t.two && t.trailMul == 1 && t.gravMul == 1 && t.rate == 1 && t.anchor == t.center()); }

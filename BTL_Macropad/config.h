@@ -208,7 +208,7 @@ inline Role roleFromId(const char* id) {
 
 const int MAX_KEYS = 15;      // an ESP32 DevKit with no dials has 15 safe pins
 const int MAX_LIGHTS = 4;
-const int TOY_MODES = 13;     // toy::Mode::Count
+const int TOY_MODES = 14;     // toy::Mode::Count
 const int TOY_WANDER = 3;     // toy::Mode::Wander: retired (moved on its own), never in the order
 
 struct Dial {
@@ -341,7 +341,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.led = doc["led"] | c.led;
   c.ledInv = doc["ledInv"] | c.ledInv;
   c.toyMode = doc["toyMode"] | c.toyMode;
-  if (c.toyMode > 12) c.toyMode = 0;
+  if (c.toyMode >= TOY_MODES) c.toyMode = 0;
   c.toyTarget = doc["toyTarget"] | c.toyTarget;
   c.toyDual = doc["toyDual"] | c.toyDual;
   c.toyResetClicks = doc["toyResetClicks"] | c.toyResetClicks;

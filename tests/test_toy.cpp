@@ -49,9 +49,10 @@ int main() {
   m = next(m); CHECK(m == Mode::Paint);
   m = next(m); CHECK(m == Mode::Fireworks);   // Wander (moves on its own) is skipped
   CHECK(usable(Mode::Wander) == Mode::Ball && usable(Mode::Swing) == Mode::Swing);
-  CHECK(place(Mode::Ball) == 1 && place(Mode::Paint) == 3 && place(Mode::Fireworks) == 4 && place(Mode::Toggle) == 12);
+  CHECK(place(Mode::Ball) == 1 && place(Mode::Paint) == 3 && place(Mode::Fireworks) == 4 && place(Mode::Toggle) == 12 && place(Mode::Laser) == 13);
+  CHECK(next(Mode::Toggle) == Mode::Laser && next(Mode::Laser) == Mode::Ball);
   for (int i = 0; i < 7; i++) m = next(m);      // Swing ... Rain vs Fire
-  CHECK(m == Mode::RainVsFire); m = next(m); CHECK(m == Mode::Toggle); m = next(m); CHECK(m == Mode::Ball);
+  CHECK(m == Mode::RainVsFire); m = next(m); CHECK(m == Mode::Toggle); m = next(m); CHECK(m == Mode::Laser); m = next(m); CHECK(m == Mode::Ball);
 
   // ---- Render ----
   std::vector<uint8_t> px(300 * 3, 0);
