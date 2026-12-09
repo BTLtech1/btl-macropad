@@ -16,7 +16,7 @@
   Default layout (ESP32 DevKit), matching the BTL wiring diagram:
     Dial 1  brightness       push = all WLED lights on/off, hold = pause/resume all motion
     Dial 2  light toy        push = next toy mode, hold = stop toy
-    Keys 1-9                 press = preset 1-9, hold = save current look to that preset
+    Keys 1-9                 press = preset 1-9; with Dial 1 pushed in, hold = save current look to that preset
 */
 
 #include <WiFi.h>
@@ -41,7 +41,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.8.3"
+#define FW_VERSION "1.9.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -726,8 +726,15 @@ void handleButtons(uint32_t now) {
   for (int i = 0; i < conf.keyCount; i++) {
     if (conf.key[i].pin < 0) continue;
     Press p = keyBtn[i].update(digitalRead(conf.key[i].pin), now, KEY_HOLD_MS);
+    // Saving a preset is guarded so a leaned-on key can't overwrite one: by default it only works
+    // while Dial 1 is pushed in. Dial 1 is then a "shift" key, so its own push/hold action is skipped.
+    bool dial1Down = conf.dial[0].sw >= 0 && !dialBtn[0].stable;
+    if (conf.presetSave == 1 && dial1Down && !keyBtn[i].stable && conf.key[i].hold.a == cfg::Act::SavePreset)
+      dialBtn[0].longFired = true;
     if (p == Press::None) continue;
     bool hold = (p == Press::Long && conf.key[i].hold.a != cfg::Act::None);
+    if (hold && conf.key[i].hold.a == cfg::Act::SavePreset &&
+        !(conf.presetSave == 2 || (conf.presetSave == 1 && dial1Down))) hold = false;   // not allowed: do the press action
     const cfg::Action& a = hold ? conf.key[i].hold : conf.key[i].press;
     bool ok = runAction(a, &cycleState[2 + i][hold ? 1 : 0]);
     if (hold && ok && a.a == cfg::Act::SavePreset) flash(2);

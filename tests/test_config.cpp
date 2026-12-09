@@ -54,6 +54,10 @@ int main() {
     JsonDocument bad; deserializeJson(bad, "{\"toyResetClicks\":5}"); Config o3; fromJson(bad, o3);
     CHECK(o3.toyResetClicks == 3 && o3.toyOrderCount == 0);
     JsonDocument none; deserializeJson(none, "{\"toyResetClicks\":0}"); fromJson(none, o3); CHECK(o3.toyResetClicks == 0); }
+  { Config sv; CHECK(sv.presetSave == 1);                                     // saving presets needs Dial 1 held, unless changed
+    JsonDocument sd; deserializeJson(sd, "{\"presetSave\":2}"); fromJson(sd, sv);
+    JsonDocument sb; toJson(sv, sb); Config sv2; fromJson(sb, sv2); CHECK(sv2.presetSave == 2);
+    JsonDocument sx; deserializeJson(sx, "{\"presetSave\":9}"); fromJson(sx, sv2); CHECK(sv2.presetSave == 1); }
   { Config pc; CHECK(pc.padCols == 3 && !pc.dial1Right);                      // settings page diagram layout
     JsonDocument pd2; deserializeJson(pd2, "{\"padCols\":4,\"dial1Right\":true}"); fromJson(pd2, pc);
     JsonDocument b2; toJson(pc, b2); Config pc2; fromJson(b2, pc2); CHECK(pc2.padCols == 4 && pc2.dial1Right);

@@ -237,6 +237,7 @@ struct Config {
   uint8_t toyOrderCount = 0;    // 0 = every mode, in the standard order
   uint8_t toyResetClicks = 3;   // 0 = off; 2 or 3 quick pushes of the toy dial = back to the first mode, fresh
   uint8_t toyLightClicks = 2;   // 0 = off; 2 or 3 quick pushes of the toy dial = play on the next light (or all)
+  uint8_t presetSave = 1;       // "Save to preset" by holding a key: 0 = never, 1 = only while Dial 1 is pushed in, 2 = always
   uint8_t padCols = 3;          // settings page diagram: keys per row, as seen from the front
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
   char pagePass[33] = "";       // optional password for the settings page
@@ -312,6 +313,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyResetClicks"] = c.toyResetClicks;
   doc["toyLightClicks"] = c.toyLightClicks;
   doc["padCols"] = c.padCols;
+  doc["presetSave"] = c.presetSave;
   doc["dial1Right"] = c.dial1Right;
   if (c.toyOrderCount) { JsonArray o = doc["toyOrder"].to<JsonArray>(); for (int i = 0; i < c.toyOrderCount; i++) o.add(c.toyOrder[i]); }
   doc["pagePass"] = c.pagePass;
@@ -350,6 +352,8 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   if (c.toyLightClicks != 0 && c.toyLightClicks != 2 && c.toyLightClicks != 3) c.toyLightClicks = 2;
   if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
   c.padCols = doc["padCols"] | c.padCols;
+  c.presetSave = doc["presetSave"] | c.presetSave;
+  if (c.presetSave > 2) c.presetSave = 1;
   if (c.padCols < 1 || c.padCols > 8) c.padCols = 3;
   c.dial1Right = doc["dial1Right"] | c.dial1Right;
   if (doc["toyOrder"].is<JsonArrayConst>()) {   // known modes only, each once; empty = all of them

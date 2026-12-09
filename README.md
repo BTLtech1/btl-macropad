@@ -69,7 +69,7 @@ Every switch goes between its pin and a shared ground wire. On each encoder, the
 |---|---|
 | Dial 1 (brightness, push = all lights on/off, hold = pause) | A → D32, B → D33, push → D25 |
 | Dial 2 (light toy, push = next mode, hold = stop) | A → D26, B → D27, push → D14 |
-| Keys 1-9 (press = preset 1-9, hold = save to it) | D23, D22, D21, D19, D18, TX2 (17), RX2 (16), D4, D13 |
+| Keys 1-9 (press = preset 1-9; push Dial 1 in and hold a key = save to it) | D23, D22, D21, D19, D18, TX2 (17), RX2 (16), D4, D13 |
 
 Avoid D34, D35, VP and VN: those pins have no built-in pull-up.
 

@@ -78,6 +78,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <section><h2>Dials</h2><div class="grid" id="dials"></div></section>
 
 <section><h2>Keys</h2><div class="sub">Press and hold actions for each key. If a key has no hold action, holding it does the press action.</div>
+<label>"Save to preset" by holding a key</label><select id="presetSave"><option value="1">Only while Dial 1 is pushed in (safe)</option><option value="0">Never from the pad</option><option value="2">Always (holding a key alone saves)</option></select>
+<div class="sub">To save the light's current look: push Dial 1 in and keep it in, hold the key for 1.5 s until the blue LED blinks twice, then let go of both. Otherwise holding the key just does its press action.</div>
 <div class="grid" id="keys" style="margin-top:10px"></div>
 <div class="row" style="margin-top:10px"><button class="sm" id="addKey" onclick="addKey()">Add key</button></div>
 <div class="sub" id="budget" style="margin-top:10px"></div>
@@ -198,6 +200,7 @@ function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";cons
 function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";TOYS.forEach((n,i)=>{if(n)t.append(opt(i,n,C.toyMode))});t.onchange=e=>{C.toyMode=+e.target.value;touch()};
   const pc=$("#padCols");pc.innerHTML="";for(let n=1;n<=8;n++)pc.append(opt(n,String(n),C.padCols||3));pc.onchange=e=>{C.padCols=+e.target.value;touch()};
   $("#dial1Right").checked=!!C.dial1Right;$("#dial1Right").onchange=e=>{C.dial1Right=e.target.checked;touch()};renderPad();
+  const ps=$("#presetSave");ps.value=String(C.presetSave===undefined?1:C.presetSave);ps.onchange=e=>{C.presetSave=+e.target.value;touch()};
   renderOrder();renderModes();const tc=$("#toyClicks");const lv=C.toyLightClicks===undefined?2:C.toyLightClicks,rv=C.toyResetClicks===undefined?3:C.toyResetClicks;
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   $("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
