@@ -248,6 +248,20 @@ class Core:
         """Changes some settings, as the page's /set does."""
         self.settings = clean_settings(dict(self.settings, **kw)); self.apply_settings(); save_settings(self.settings)
 
+    def toy_turn(self, which, n):
+        """The toy's dials (the page's mouse box, or the on-screen pad): like the real pad's toy dial, turning it
+        starts the light show if it's off. Where the dial is a slider in this mode, it moves the slider."""
+        if not n: return
+        if self.show: self.show.touch()
+        if not self.settings["lights_on"]: self.change(lights_on=True)
+        mode = self.settings["light_mode"]
+        slider = next((x for x in lightlib.DIALS.get(mode, []) if x[0] == which), None)
+        if slider:
+            d = {k: list(v) for k, v in self.settings["light_dials"].items()}
+            d[str(mode)][which] += n
+            self.change(light_dials=d)
+        elif self.show: self.show.turn(which, n)
+
     def numpad_key(self, name):
         """A number-pad key while pad mode is on: + and - turn the first dial, the rest press the key tied to them."""
         if name in "+-":
@@ -405,7 +419,8 @@ def make_handler(core):
                 return self._send(200, json.dumps(core.state()))
             if self.path.startswith("/pad/"):          # the on-screen macropad
                 try:
-                    if self.path == "/pad/press": ok = core.pad.press(key_id=int(body["id"]))
+                    if self.path == "/pad/press": ok = core.pad.press(key_id=int(body["id"]), hold=bool(body.get("hold")))
+                    elif self.path == "/pad/push": ok = core.pad.push(int(body["id"]))
                     elif self.path == "/pad/turn": ok = core.pad.turn(int(body["id"]), int(body["n"]))
                     elif self.path == "/pad/aim": core.pad.set_aim(int(body["i"])); ok = True
                     elif self.path == "/pad/save": core.change(pad=body.get("pad")); ok = True
@@ -418,13 +433,7 @@ def make_handler(core):
             if self.path == "/turn":                   # the mouse wheel on the page: {d: which dial, n: clicks}
                 try: which, n = int(body.get("d", 0)) & 1, max(-60, min(60, int(body.get("n", 0))))
                 except Exception: return self._send(400, "{}")
-                mode = core.settings["light_mode"]
-                slider = next((x for x in lightlib.DIALS.get(mode, []) if x[0] == which), None)
-                if slider:                             # this dial is a slider in this mode: the wheel moves the slider
-                    d = {k: list(v) for k, v in core.settings["light_dials"].items()}
-                    d[str(mode)][which] += n
-                    core.settings = clean_settings(dict(core.settings, light_dials=d)); core.apply_settings(); save_settings(core.settings)
-                elif core.show: core.show.turn(which, n)
+                core.toy_turn(which, n)
                 return self._send(200, "{}")
             if self.path == "/reverse":                # the lights' own (normal) effects: run them the other way, or back
                 want = bool(body.get("on"))

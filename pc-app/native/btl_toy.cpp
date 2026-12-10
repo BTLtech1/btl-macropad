@@ -32,6 +32,8 @@ API void btl_mode(void* h, int mode) {
 API void btl_dial(void* h, int which, int clicks) { Show* s = (Show*)h; if (which == 2) s->t.input3(clicks); else if (which) s->t.input2(clicks); else s->t.input(clicks); }
 // Music bars' walls: where the strip turns corners (LED numbers in the toy's picture), and repeat or share the bars
 API void btl_walls(void* h, const int* cuts, int n, int repeat) { ((Show*)h)->t.setBarWalls(cuts, n, repeat != 0); }
+// The second dial clicked: switches what it does where a mode has a choice (Matrix: tail length; LED finder: red or white)
+API void btl_click2(void* h) { Show* s = (Show*)h; if (s->t.hasAlt()) s->t.alt2 = !s->t.alt2; }
 // LED finder: the LED it's on (in the toy's picture)
 API int btl_finder(void* h) { return ((Show*)h)->t.findAt; }
 // One message from the detector (the same bytes the pad gets): exactly what the pad does with it.

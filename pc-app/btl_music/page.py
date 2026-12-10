@@ -26,7 +26,9 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 #padbox{position:relative;margin:14px auto 6px;touch-action:none;user-select:none}
 .pk,.pd{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:11px;line-height:1.15;overflow:hidden;padding:2px}
 .pk{border-radius:7px}.pd{border-radius:50%;border-width:2px}.pk span,.pd span{max-height:100%;overflow:hidden;overflow-wrap:anywhere}
-.pk:hover,.pd:hover{border-color:var(--acc)}.pk.hit{background:var(--acc);color:#fff}.pk.sel,.pd.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.pk:hover,.pd:hover{border-color:var(--acc)}.pk.hit,.pd.hit{background:var(--acc);color:#fff}.pk.held{background:var(--ok);color:#fff}
+.pd .notch{position:absolute;inset:3px;border-radius:50%;pointer-events:none}.pd .notch:before{content:"";position:absolute;left:50%;top:0;width:4px;height:9px;margin-left:-2px;border-radius:2px;background:var(--acc)}
+.pd{touch-action:none}.pk.sel,.pd.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .pk i{position:absolute;right:3px;bottom:1px;font-style:normal;font-size:9px;color:var(--mute)}
 .pd b{position:absolute;left:6px;bottom:2px;font-size:15px;padding:0 3px;color:var(--mute)}.pd b:hover{color:var(--acc)}
 .prow{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}.prow span{min-width:130px;font-weight:600}
@@ -77,8 +79,8 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="sub">This flips the direction of the normal WLED effects on the ticked lights. A WLED preset that has its own direction saved will set it back when you pick it.</div>
 <div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. A BTL Macropad running its own toy on the same light steps aside while this is playing (pad firmware 1.22.2 on).</div></div>
 
-<div class="card"><h2>Pad</h2>
-<div class="sub">An on-screen macropad for your lights. Click a key, scroll over a dial. It's also a way to try a layout before you build a real pad: arrange it, use it for a while, then save the drawing for the case.</div>
+<div class="card"><h2>Pad simulator</h2>
+<div class="sub">An on-screen BTL Macropad for your lights, with the same key actions as the real one. Click a key (hold it for its hold action); turn a dial by dragging round its edge or scrolling over it, and click it to push it in. It's also a way to try a layout before you build a real pad: arrange it, use it for a while, then save the drawing for the case.</div>
 <div class="row" style="justify-content:flex-start;margin-top:10px"><span>Acts on</span><select id="paim"></select><button id="pmode"></button></div>
 <div class="sub" id="pmodehint" style="margin-top:6px"></div>
 <div id="padbox"></div>
@@ -140,14 +142,20 @@ document.addEventListener("keydown",e=>{if(!mOn)return;if(e.key=="Escape"){mSet(
 window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;mAdd(e.shiftKey?1:0,-dy)},{passive:false});
 $("#revon").addEventListener("click",()=>post("/reverse",{on:true}));$("#revoff").addEventListener("click",()=>post("/reverse",{on:false}));
 // ---------- the on-screen pad ----------
-const PX=3.2,ACTL={none:"Nothing",preset:"WLED preset",toggle:"Light on/off",on:"Light on",off:"Light off",bri:"Set brightness",fx:"Effect",fxnext:"Next effect",fxprev:"Previous effect",pal:"Palette",palnext:"Next palette",color:"Colour",toy:"Play a toy mode",toystop:"Stop the toy",aim:"Which light: next",aimlight:"Which light: pick one",mirror:"Other lights copy the first",json:"Custom WLED command"},
+const PX=3.2,ACTL={none:"Nothing",preset:"WLED preset",save:"Save current look to preset",cycle:"Cycle through presets",all:"All WLED lights on/off",allon:"All WLED lights on",alloff:"All WLED lights off",light:"One light on/off",
+  toggle:"On/off (the lights it acts on)",on:"On (the lights it acts on)",off:"Off (the lights it acts on)",bri:"Set brightness",color:"Set color",fx:"Set effect",fxnext:"Next effect",fxprev:"Previous effect",pal:"Set palette",palnext:"Next palette",
+  toy:"Start light toy",toynext:"Next toy mode",toystop:"Stop light toy",sleep:"Sleep timer: lights off after a set time",pause:"Pause / resume motion",aim:"Which light: step to the next",aimlight:"Which light: pick one",
+  mirror:"Other lights copy the first one (on/off)",url:"Call a web address (Shelly, etc.)",json:"Custom WLED command"},
   ROLEL={bri:"Brightness",speed:"Effect speed",fx:"Effect",pal:"Palette",toy:"Toy dial",toy2:"Toy's 2nd dial"};
 const ROLEH={bri:"How bright the lights are. It stops at its dimmest rather than switching them off.",speed:"How fast the current WLED effect moves.",fx:"Steps through WLED's effects (the animation: Rainbow, Fire, Twinkle and so on), one per click.",
   pal:"Steps through WLED's palettes, one per click. A palette is the set of colours an effect paints with (Ocean, Sunset, Party...), so the same effect can look warm, cool or rainbow.",
   toy:"Plays the light show picked under Play on your lights, like the pad's toy dial: in Ball it flicks the ball, in Beams it sets the speed, and so on.",toy2:"The toy's second dial: what it does depends on the mode (a second player, how many beams, how many drops...)."},
-  ACTH={none:"Does nothing yet.",preset:"Loads one of the presets saved on your WLED lights: a look you saved there, or a playlist.",toggle:"Switches the lights on if they're off, off if they're on.",on:"Switches the lights on.",off:"Switches the lights off.",bri:"Sets the brightness to the level below.",
+  ACTH={none:"Does nothing.",preset:"Loads one of the presets saved on your WLED lights: a look you saved there, or a playlist.",toggle:"Switches the lights on if they're off, off if they're on.",on:"Switches the lights on.",off:"Switches the lights off.",bri:"Sets the brightness to the level below.",
   fx:"Switches to one WLED effect (the animation).",fxnext:"Steps to WLED's next effect.",fxprev:"Steps back to the previous effect.",pal:"Switches to one WLED palette: the set of colours an effect paints with.",palnext:"Steps to the next palette (the set of colours an effect paints with).",
-  color:"Shows one solid colour.",toy:"Starts one of this app's light shows (Music, Beams, a game...) on the ticked lights.",toystop:"Stops this app's light show; the lights go back to what they were doing.",aim:"Steps which light the pad acts on: all, then each light in turn. The light it picks winks.",
+  color:"Shows one solid colour.",toy:"Starts one of this app's light shows (Music, Beams, a game...) on the ticked lights.",toystop:"Stops this app's light show; the lights go back to what they were doing.",save:"Saves what the lights are showing right now into a WLED preset slot (it replaces what was there).",
+  cycle:"Each press loads the next preset in your list, round and round.",all:"Every light in your list (ticked or not): if any is on, all go off; otherwise all come on.",allon:"Every light in your list comes on.",alloff:"Every light in your list goes off.",
+  light:"Switches one light on or off.",toynext:"Starts this app's light show, or steps it to the next mode.",sleep:"The lights fade out over the minutes you set, then switch off (WLED's nightlight). Press again to cancel.",
+  pause:"Freezes the effects where they are; press again to carry on.",url:"Calls a web address, to control something else on your network (a Shelly switch, say).",aim:"Steps which light the pad acts on: all, then each light in turn. The light it picks winks.",
   aimlight:"Makes the pad act on one light from now on (or all of them). It winks.",mirror:"The other ticked lights copy the first one's look and keep following it.",json:"Sends your own WLED command, for anything not listed here."};
 let PAD=null,PI=null,pSel=null,pEdit=false,pTouched=0,pNames={fx:[],pal:[],presets:{}},pKey="",pDrag=null,pOrg={x:0,y:0},pSaveT=0,pAimKey="",pAcc={},pBusy=false;
 const mk=(t,a,...kids)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a||{})){if(k=="style")e.style.cssText=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(k=="text")e.textContent=v;else e[k]=v}e.append(...kids);return e};
@@ -166,15 +174,29 @@ function padDraw(){if(!PAD||!PI)return;const box=$("#padbox"),b=padBounds(),m=PI
     e.append(mk("span",{text:k.label||actText(k.act)}));if(k.num!=="")e.append(mk("i",{text:k.num,title:"Number-pad key "+k.num}));
     padItem(e,k,"key");box.append(e)}
   for(const d of PAD.dials){const e=mk("div",{className:"pd"+(pEdit&&pSel&&pSel.id==d.id?" sel":"")});place(e,d,m.dial);e.dataset.id=d.id;e.append(mk("span",{text:ROLEL[d.role]}));
-    if(!pEdit)e.append(mk("b",{text:"−",title:"Turn down",onclick:ev=>{ev.stopPropagation();padTurn(d.id,-1)}}),mk("b",{text:"+",title:"Turn up",style:"right:6px;left:auto",onclick:ev=>{ev.stopPropagation();padTurn(d.id,1)}}));
-    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;padTurn(d.id,-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100)))},{passive:false});
+    e.append(mk("div",{className:"notch",style:"transform:rotate("+(pRot[d.id]||0)+"deg)"}));
+    if(!pEdit)e.append(mk("b",{text:"−",title:"Turn down",onclick:ev=>{ev.stopPropagation();padTurn(d.id,-1);spin(d.id,-1)}}),mk("b",{text:"+",title:"Turn up",style:"right:6px;left:auto",onclick:ev=>{ev.stopPropagation();padTurn(d.id,1);spin(d.id,1)}}));
+    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));padTurn(d.id,n);spin(d.id,Math.sign(n))},{passive:false});
     padItem(e,d,"dial");box.append(e)}
   padTools()}
 function padItem(e,it,kind){e.addEventListener("pointerdown",ev=>{if(!pEdit||ev.button)return;ev.preventDefault();e.setPointerCapture(ev.pointerId);pDrag={it,e,kind,sx:ev.clientX,sy:ev.clientY,ox:it.x,oy:it.y,moved:false}});
   e.addEventListener("pointermove",ev=>{if(!pDrag||pDrag.e!=e)return;const dx=(ev.clientX-pDrag.sx)/PX,dy=(ev.clientY-pDrag.sy)/PX;if(Math.abs(dx)+Math.abs(dy)>1)pDrag.moved=true;if(!pDrag.moved)return;
     const g=ev.altKey?0.5:PI.mm.pitch/4,size=kind=="key"?PI.mm.key:PI.mm.dial;it.x=pDrag.ox+Math.round(dx/g)*g;it.y=pDrag.oy+Math.round(dy/g)*g;e.style.left=(it.x-size/2-pOrg.x)*PX+"px";e.style.top=(it.y-size/2-pOrg.y)*PX+"px"});
   e.addEventListener("pointerup",()=>{if(!pDrag||pDrag.e!=e)return;const moved=pDrag.moved;pDrag=null;pSel={kind,id:it.id};if(moved){it.x=+it.x.toFixed(2);it.y=+it.y.toFixed(2);padSave()}padDraw()});
-  if(kind=="key")e.addEventListener("click",()=>{if(pEdit)return;e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),160);post("/pad/press",{id:it.id})})}
+  if(kind=="key"){let t=null,held=false;
+    e.addEventListener("pointerdown",ev=>{if(pEdit||ev.button)return;held=false;e.classList.add("hit");const h=it.hold&&it.hold.t!="none";
+      t=setTimeout(()=>{t=null;if(h){held=true;e.classList.add("held");post("/pad/press",{id:it.id,hold:true})}},500)});
+    const up=send=>{if(pEdit)return;e.classList.remove("hit","held");if(t){clearTimeout(t);t=null;if(send)post("/pad/press",{id:it.id})}};
+    e.addEventListener("pointerup",()=>up(!held));e.addEventListener("pointerleave",()=>{if(t){clearTimeout(t);t=null}e.classList.remove("hit","held")})}
+  if(kind=="dial"){let g=null;const STEP=Math.PI/10;                      // a click per 18 degrees, like a real dial's detents
+    const ang=ev=>{const r=e.getBoundingClientRect();return Math.atan2(ev.clientY-(r.top+r.height/2),ev.clientX-(r.left+r.width/2))};
+    e.addEventListener("pointerdown",ev=>{if(pEdit||ev.button||ev.target.tagName=="B")return;ev.preventDefault();e.setPointerCapture(ev.pointerId);g={a:ang(ev),acc:0,total:0,t:performance.now()}});
+    e.addEventListener("pointermove",ev=>{if(!g)return;const a=ang(ev);let d=a-g.a;if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;g.a=a;g.acc+=d;g.total+=Math.abs(d);
+      while(Math.abs(g.acc)>=STEP){const s=Math.sign(g.acc);g.acc-=s*STEP;padTurn(it.id,s);spin(it.id,s)}});
+    e.addEventListener("pointerup",()=>{if(!g)return;const click=g.total<0.15&&performance.now()-g.t<700;g=null;
+      if(click){e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),160);post("/pad/push",{id:it.id})}})}}
+// the notch on each dial turns as you turn it
+const pRot={};function spin(id,s){pRot[id]=(pRot[id]||0)+s*18;const n=document.querySelector('.pd[data-id="'+id+'"] .notch');if(n)n.style.transform="rotate("+pRot[id]+"deg)"}
 function padTurn(id,n){pAcc[id]=(pAcc[id]||0)+n}
 setInterval(async()=>{if(pBusy)return;for(const id of Object.keys(pAcc)){const n=pAcc[id];delete pAcc[id];if(!n)continue;pBusy=true;await post("/pad/turn",{id:+id,n});pBusy=false}},40);
 function padSave(){pTouched=Date.now();clearTimeout(pSaveT);pSaveT=setTimeout(()=>{pKey=JSON.stringify(PAD);post("/pad/save",{pad:PAD})},250)}
@@ -187,19 +209,29 @@ function padTools(){const t=$("#ptools");t.style.display=pEdit?"":"none";if(!pEd
   const ed=$("#ped"),it=padSel();ed.textContent="";if(!it){ed.append(mk("div",{className:"sub",text:"Drag keys and dials to move them (hold Alt for fine steps). Click one to set what it does."}));return}
   const row=(label,ctl)=>mk("div",{className:"prow"},mk("span",{text:label}),ctl),ch=()=>{padSave();padDraw()};
   if(pSel.kind=="dial"){const sl=selOf(PI.roles.map(r=>[r,ROLEL[r]]),it.role,v=>{it.role=v;ch()});[...sl.options].forEach(o=>o.title=ROLEH[o.value]||"");ed.append(row("This dial turns",sl),mk("div",{className:"sub",style:"margin-top:4px",text:ROLEH[it.role]||""}))}
-  else{const a=it.act;
-    {const ks=selOf(PI.acts.map(x=>[x,ACTL[x]]),a.t,v=>{it.act={t:v};if(v=="preset")it.act.n=1;if(v=="bri")it.act.n=50;if(v=="fx"||v=="pal"||v=="aimlight")it.act.n=0;if(v=="toy")it.act.n=19;if(v=="color")it.act.c="#ff8800";if(v=="json")it.act.b='{"on":true}';ch()});[...ks.options].forEach(o=>o.title=ACTH[o.value]||"");ed.append(row("This key does",ks),mk("div",{className:"sub",style:"margin-top:4px",text:ACTH[a.t]||""}))}
-    const numIn=(lo,hi)=>mk("input",{type:"number",min:lo,max:hi,value:a.n,style:"width:90px",onchange:e=>{a.n=Math.max(lo,Math.min(hi,+e.target.value||lo));ch()}});
-    if(a.t=="preset"){const ids=Object.keys(pNames.presets);ed.append(row("Preset",ids.length?selOf(ids.map(i=>[i,i+": "+pNames.presets[i]]),a.n,v=>{a.n=+v;ch()}):numIn(1,250)))}
-    if(a.t=="fx"||a.t=="pal"){const L=pNames[a.t];ed.append(row(a.t=="fx"?"Effect":"Palette",L.length?selOf(L.map((x,i)=>[i,x]).filter(x=>x[1]!="RSVD"&&x[1]!="-").sort((p,q)=>p[1].localeCompare(q[1])),a.n,v=>{a.n=+v;ch()}):numIn(0,255)))}
-    if(a.t=="bri")ed.append(row("Brightness "+a.n+"%",mk("input",{type:"range",min:1,max:100,value:a.n,onchange:e=>{a.n=+e.target.value;ch()}})));
-    if(a.t=="color")ed.append(row("Colour",mk("input",{type:"color",value:a.c,onchange:e=>{a.c=e.target.value;ch()}})));
-    if(a.t=="toy"){const s=mk("select",{onchange:()=>{a.n=+s.value;ch()}});for(const[g,l]of last.show?last.show.modes:[]){const og=mk("optgroup",{label:g});for(const[k,v]of l){const o=new Option(v,k);if(k==a.n)o.selected=true;og.append(o)}s.append(og)}ed.append(row("Mode",s))}
-    if(a.t=="aimlight")ed.append(row("Light",selOf([[0,"All ticked lights"],...last.settings.lights.map((l,i)=>[i+1,l.name])],a.n,v=>{a.n=+v;ch()})));
-    if(a.t=="json")ed.append(row("Command",mk("input",{type:"text",value:a.b,style:"flex:1;min-width:180px",onchange:e=>{try{if(typeof JSON.parse(e.target.value)!="object")throw 0;a.b=e.target.value;ch()}catch(x){e.target.style.borderColor="var(--bad)"}}})));
+  else{ed.append(...actEd("When pressed",it.act,v=>{it.act=v;ch()},ch,row));
+    ed.append(...actEd("When held",it.hold||{t:"none"},v=>{it.hold=v;ch()},ch,row));
     ed.append(row("Name on the key",mk("input",{type:"text",maxLength:14,value:it.label,placeholder:"(what it does)",onchange:e=>{it.label=e.target.value;ch()}})));
     ed.append(row("Number-pad key",selOf(PI.nums.map(x=>[x,x===""?"None":x]),it.num,v=>{if(v!=="")for(const k of PAD.keys)if(k.num===v)k.num="";it.num=v;ch()})))}
   ed.append(mk("button",{text:"Remove this "+pSel.kind,onclick:()=>{if(pSel.kind=="key")PAD.keys=PAD.keys.filter(k=>k.id!=it.id);else PAD.dials=PAD.dials.filter(d=>d.id!=it.id);pSel=null;ch()}}))}
+// The settings for one action (pressed or held): what it does, and its details
+function actEd(label,a,setA,ch,row){const out=[];
+  const ks=selOf(PI.acts.map(x=>[x,ACTL[x]]),a.t,v=>{const n={t:v};if(v=="preset"||v=="save")n.n=1;if(v=="bri")n.n=50;if(v=="fx"||v=="pal"||v=="aimlight")n.n=0;if(v=="light")n.n=1;if(v=="sleep")n.n=30;if(v=="toy")n.n=19;if(v=="color")n.c="#ff8800";if(v=="json")n.b='{"on":true}';if(v=="cycle")n.l="1,2,3";if(v=="url"){n.u="";n.m="GET";n.b=""}setA(n)});
+  [...ks.options].forEach(o=>o.title=ACTH[o.value]||"");out.push(row(label,ks),mk("div",{className:"sub",style:"margin-top:4px",text:ACTH[a.t]||""}));
+  const numIn=(lo,hi)=>mk("input",{type:"number",min:lo,max:hi,value:a.n,style:"width:90px",onchange:e=>{a.n=Math.max(lo,Math.min(hi,+e.target.value||lo));ch()}});
+  const txt=(k,ph,w)=>mk("input",{type:"text",value:a[k]||"",placeholder:ph,style:"flex:1;min-width:"+(w||180)+"px",onchange:e=>{a[k]=e.target.value;ch()}});
+  if(a.t=="preset"||a.t=="save"){const ids=Object.keys(pNames.presets);out.push(row(a.t=="save"?"Into preset":"Preset",ids.length&&a.t=="preset"?selOf(ids.map(i=>[i,i+": "+pNames.presets[i]]),a.n,v=>{a.n=+v;ch()}):numIn(1,250)))}
+  if(a.t=="cycle")out.push(row("Presets, in order",txt("l","e.g. 1, 4, 7",120)));
+  if(a.t=="fx"||a.t=="pal"){const L=pNames[a.t];out.push(row(a.t=="fx"?"Effect":"Palette",L.length?selOf(L.map((x,i)=>[i,x]).filter(x=>x[1]!="RSVD"&&x[1]!="-").sort((p,q)=>p[1].localeCompare(q[1])),a.n,v=>{a.n=+v;ch()}):numIn(0,255)))}
+  if(a.t=="bri")out.push(row("Brightness "+a.n+"%",mk("input",{type:"range",min:1,max:100,value:a.n,onchange:e=>{a.n=+e.target.value;ch()}})));
+  if(a.t=="color")out.push(row("Colour",mk("input",{type:"color",value:a.c,onchange:e=>{a.c=e.target.value;ch()}})));
+  if(a.t=="sleep")out.push(row("Minutes",numIn(1,255)));
+  if(a.t=="toy"){const s=mk("select",{onchange:()=>{a.n=+s.value;ch()}});for(const[g,l]of last.show?last.show.modes:[]){const og=mk("optgroup",{label:g});for(const[k,v]of l){const o=new Option(v,k);if(k==a.n)o.selected=true;og.append(o)}s.append(og)}out.push(row("Mode",s))}
+  if(a.t=="aimlight")out.push(row("Light",selOf([[0,"All ticked lights"],...last.settings.lights.map((l,i)=>[i+1,l.name])],a.n,v=>{a.n=+v;ch()})));
+  if(a.t=="light")out.push(row("Light",selOf(last.settings.lights.map((l,i)=>[i+1,l.name]),a.n,v=>{a.n=+v;ch()})));
+  if(a.t=="url"){out.push(row("Address",txt("u","http://192.168.1.50/relay/0?turn=toggle")),row("Send as",selOf([["GET","GET (just call it)"],["POST","POST (with a body)"]],a.m,v=>{a.m=v;ch()})));if(a.m=="POST")out.push(row("Body",txt("b","{}")))}
+  if(a.t=="json")out.push(row("Command",mk("input",{type:"text",value:a.b,style:"flex:1;min-width:180px",onchange:e=>{try{if(typeof JSON.parse(e.target.value)!="object")throw 0;a.b=e.target.value;ch()}catch(x){e.target.style.borderColor="var(--bad)"}}})));
+  return out}
 function padAdd(kind){const b=padBounds(),m=PI.mm,all=[...PAD.keys,...PAD.dials],id=Math.max(kind=="key"?0:100,...all.map(x=>x.id))+1;
   if(kind=="key"){if(PAD.keys.length>=PI.max_keys)return;const ys=PAD.keys.map(k=>k.y),y=ys.length?Math.max(...ys):0,rowx=PAD.keys.filter(k=>k.y==y).map(k=>k.x);
     PAD.keys.push({id,x:rowx.length?+(Math.max(...rowx)+m.pitch).toFixed(2):0,y,label:"",act:{t:"none"},num:""})}

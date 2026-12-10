@@ -49,7 +49,7 @@ def test_layout():
                                        {"act": {"t": "json", "b": '{"on":true}'}}, {"act": {"t": "toy", "n": 3}}, {"act": {"t": "toy", "n": 15}}],
                               "dials": [{"role": "volume"}, {"id": 5, "role": "pal", "x": -5}]})
     k = messy["keys"]
-    assert k[0] == {"id": 5, "x": 12.35, "y": 300.0, "label": "x" * 14, "act": {"t": "preset", "n": 250}, "num": ""}
+    assert k[0] == {"id": 5, "x": 12.35, "y": 300.0, "label": "x" * 14, "act": {"t": "preset", "n": 250}, "hold": {"t": "none"}, "num": ""}
     assert k[1]["act"] == {"t": "none"} and k[1]["id"] != 5 and len({x["id"] for x in k + messy["dials"]}) == len(k) + 2      # ids never clash
     assert k[2]["act"] == {"t": "color", "c": "#ffffff"} and k[3]["act"] == {"t": "json", "b": "{}"} and k[4]["act"] == {"t": "json", "b": '{"on":true}'}
     assert k[5]["act"] == {"t": "toy", "n": 19} and k[6]["act"] == {"t": "toy", "n": 15}                                  # only modes the app can play
@@ -109,6 +109,36 @@ def test_keys_dials_and_aim():
     p.set_aim(-1); settle(p); fl.dead.add(all3[1]); fl.sent.clear(); p.press(key_id=4); settle(p)
     assert fl.sent == [(all3[0], {"ps": 4})] and all3[1] in p.error
     fl.dead.clear(); p.press(key_id=4); settle(p); assert p.error == ""
+
+
+def test_the_real_pads_actions():
+    core, p, fl = make()
+    all3 = ["192.168.1.10", "192.168.1.11", "192.168.1.12"]
+    assert pad.clean_act({"t": "cycle", "l": "3, 9 x 300,1"}) == {"t": "cycle", "l": "3,9,1"} and pad.clean_act({"t": "cycle", "l": ""})["l"] == "1,2"
+    assert pad.clean_act({"t": "url", "u": "file:///etc/passwd"})["u"] == "" and pad.clean_act({"t": "url", "u": "http://192.168.1.9/relay/0?turn=on", "m": "post"})["m"] == "POST"
+    # a cycle key steps through its list, one press at a time
+    core.change(pad={"keys": [{"id": 1, "act": {"t": "cycle", "l": "4,5"}, "hold": {"t": "save", "n": 9}}], "dials": [{"id": 101, "role": "toy"}, {"id": 102, "role": "bri"}]})
+    for _ in range(3): p.press(key_id=1)
+    settle(p); assert [b for a, b in fl.sent if a == all3[0]] == [{"ps": 4}, {"ps": 5}, {"ps": 4}]
+    fl.sent.clear(); p.press(key_id=1, hold=True); settle(p); assert fl.sent[0] == (all3[0], {"psave": 9})   # held: its hold action
+    # all lights: if any is on, all go off (even ones that aren't ticked or aimed at); then all on
+    p.set_aim(0); settle(p); fl.sent.clear(); p.run({"t": "all"}); settle(p)
+    assert sorted(a for a, b in fl.sent if b.get("on") is False) == all3
+    fl.sent.clear(); p.run({"t": "all"}); settle(p); assert sorted(a for a, b in fl.sent if b == {"on": True}) == all3
+    fl.sent.clear(); p.run({"t": "light", "n": 3}); settle(p); assert fl.sent == [(all3[2], {"on": "t"})]
+    # sleep timer: on, and pressed again (while it's running) cancelled
+    p.set_aim(-1); settle(p); fl.sent.clear(); p.run({"t": "sleep", "n": 20}); settle(p)
+    assert fl.sent[0] == (all3[0], {"on": True, "nl": {"on": True, "dur": 20, "mode": 1, "tbri": 0}})
+    for a in all3: fl.state[a]["nl"] = {"on": True}
+    fl.sent.clear(); p.run({"t": "sleep", "n": 20}); settle(p); assert fl.sent[0] == (all3[0], {"nl": {"on": False}})
+    fl.sent.clear(); p.run({"t": "pause"}); p.run({"t": "pause"}); settle(p)
+    assert [b for a, b in fl.sent if a == all3[0]] == [{"seg": {"frz": True}}, {"seg": {"frz": False}}]
+    # the toy dial: turning starts the light show; pushing it steps to the next mode
+    assert core.settings["lights_on"] is False
+    p.turn(101, 1); assert core.settings["lights_on"] is True
+    was = core.settings["light_mode"]; assert p.push(101) and core.settings["light_mode"] != was
+    order = [m for _, ms in pad.lightlib.mode_groups() for m, _ in ms]; assert core.settings["light_mode"] == order[(order.index(was) + 1) % len(order)]
+    fl.sent.clear(); assert p.push(102); settle(p); assert fl.sent[0] == (all3[0], {"on": "t"}) and not p.push(999)
 
 
 def test_a_key_stops_the_light_show():

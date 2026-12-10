@@ -23,8 +23,10 @@ MAX_KEYS, MAX_DIALS = 24, 4        # on screen; a real pad has fewer (see PINS)
 PINS = 15                          # an ESP32 DevKit has 15 safe pins: a key takes 1, a dial 3 (two for turning, one for its push)
 REAL_DIALS = 2                     # the pad firmware reads two dials
 NUMS = ("", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "*", "/")
-ACTS = ("none", "preset", "toggle", "on", "off", "bri", "fx", "fxnext", "fxprev", "pal", "palnext", "color",
-        "toy", "toystop", "aim", "aimlight", "mirror", "json")
+# The same actions as the real pad's keys (BTL_Macropad/config.h), plus a few of this app's own
+ACTS = ("none", "preset", "save", "cycle", "all", "allon", "alloff", "light", "toggle", "on", "off", "bri", "color",
+        "fx", "fxnext", "fxprev", "pal", "palnext", "toy", "toynext", "toystop", "sleep", "pause",
+        "aim", "aimlight", "mirror", "url", "json")
 ROLES = ("bri", "speed", "fx", "pal", "toy", "toy2")
 BRI_MIN = 5                        # the dial bottoms out here: it dims, it never switches the light off
 
@@ -35,7 +37,7 @@ def default_layout():
     for row, nums in enumerate(("789", "456", "123")):
         for col, num in enumerate(nums):
             n = row * 3 + col + 1
-            keys.append({"id": n, "x": round(col * PITCH, 2), "y": round(26 + row * PITCH, 2), "label": "", "act": {"t": "preset", "n": n}, "num": num})
+            keys.append({"id": n, "x": round(col * PITCH, 2), "y": round(26 + row * PITCH, 2), "label": "", "act": {"t": "preset", "n": n}, "hold": {"t": "none"}, "num": num})
     return {"keys": keys, "dials": [{"id": 101, "x": 0.0, "y": 0.0, "role": "bri"}, {"id": 102, "x": round(2 * PITCH, 2), "y": 0.0, "role": "fx"}]}
 
 
@@ -45,7 +47,15 @@ def clean_act(a):
     def num(lo, hi, dflt):
         try: return max(lo, min(hi, int(a.get("n", dflt))))
         except Exception: return dflt
-    if t == "preset": out["n"] = num(1, 250, 1)
+    if t in ("preset", "save"): out["n"] = num(1, 250, 1)
+    elif t == "cycle": out["l"] = ",".join(str(x) for x in [int(v) for v in str(a.get("l", "")).replace(" ", ",").split(",") if v.isdigit()][:20] if 1 <= x <= 250) or "1,2"
+    elif t == "light": out["n"] = num(1, lightlib.MAX_LIGHTS, 1)
+    elif t == "sleep": out["n"] = num(1, 255, 30)
+    elif t == "url":
+        u = str(a.get("u", "")).strip()[:300]
+        out["u"] = u if u.lower().startswith(("http://", "https://")) else ""
+        out["m"] = "POST" if str(a.get("m", "")).upper() == "POST" else "GET"
+        out["b"] = str(a.get("b", ""))[:300]
     elif t == "bri": out["n"] = num(1, 100, 50)
     elif t in ("fx", "pal"): out["n"] = num(0, 255, 0)
     elif t == "toy": out["n"] = num(0, 99, lightlib.MODE_MUSIC) if num(0, 99, -1) in lightlib.MODES else lightlib.MODE_MUSIC
@@ -77,7 +87,7 @@ def clean_layout(p):
         if not isinstance(d, dict): continue
         num = str(d.get("num", ""))
         out["keys"].append({"id": ident(d, 1), "x": pos(d, "x"), "y": pos(d, "y"), "label": str(d.get("label", ""))[:14],
-                            "act": clean_act(d.get("act")), "num": num if num in NUMS else ""})
+                            "act": clean_act(d.get("act")), "hold": clean_act(d.get("hold")), "num": num if num in NUMS else ""})
     for d in p["dials"][:MAX_DIALS]:
         if not isinstance(d, dict): continue
         out["dials"].append({"id": ident(d, 101), "x": pos(d, "x"), "y": pos(d, "y"), "role": d.get("role") if d.get("role") in ROLES else "bri"})
@@ -104,6 +114,8 @@ def wled_body(act):
     if t == "color":
         c = act["c"]
         return {"on": True, "seg": {"fx": 0, "col": [[int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)]]}}
+    if t == "save": return {"psave": act["n"]}
+    if t == "sleep": return {"on": True, "nl": {"on": True, "dur": act["n"], "mode": 1, "tbri": 0}}
     if t == "json": return json.loads(act["b"])
     return None
 
@@ -129,6 +141,8 @@ class Pad:
         self.last = ""                                 # what the last press did, for the page
         self.error = ""
         self.names = None; self.names_at = 0
+        self.cycles = {}                               # key id -> where its preset cycle is
+        self.paused = False
         self.lock = threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -150,11 +164,27 @@ class Pad:
     # --- input ---
     def layout(self): return self.core.settings["pad"]
 
-    def press(self, key_id=None, num=None):
-        """A key, by its id (a click on the page) or by its number-pad key. True if there is such a key."""
+    def press(self, key_id=None, num=None, hold=False):
+        """A key, by its id (a click on the page) or by its number-pad key; hold = it was held down (its hold
+        action, if it has one). True if there is such a key."""
         for k in self.layout()["keys"]:
             if (key_id is not None and k["id"] == key_id) or (num is not None and num != "" and k["num"] == num):
-                self.run(k["act"]); return True
+                act = k.get("hold") if hold and k.get("hold", {}).get("t", "none") != "none" else k["act"]
+                self.run(act, k["id"]); return True
+        return False
+
+    def push(self, dial_id):
+        """A dial pushed in, like the real pad's: the toy dial steps to the next mode, its second dial clicks
+        (Matrix: tail length; LED finder: red or white); brightness switches the lights on and off."""
+        for d in self.layout()["dials"]:
+            if d["id"] != dial_id: continue
+            r = d["role"]
+            if r == "toy": self.run({"t": "toynext"})
+            elif r == "toy2":
+                if self.core.show: self.core.show.touch(); self.core.show.click2()
+            elif r == "bri": self.run({"t": "toggle"})
+            elif r in ("fx", "pal"): self.run({"t": r + "next"} if r == "pal" else {"t": "fxnext"})
+            return True
         return False
 
     def turn(self, dial_id, clicks):
@@ -166,14 +196,32 @@ class Pad:
         clicks = max(-30, min(30, int(clicks)))
         if not clicks: return
         if role in ("toy", "toy2"):
-            if self.core.show: self.core.show.turn(1 if role == "toy2" else 0, clicks)
+            self.core.toy_turn(1 if role == "toy2" else 0, clicks)
             return
         with self.lock: self.turns[role] = self.turns.get(role, 0) + clicks
         self.q.put(("turns", None))
 
-    def run(self, act):
+    def run(self, act, key_id=None):
         t = act.get("t")
         self.last = t or ""
+        if t == "toynext":
+            order = [m for _, ms in lightlib.mode_groups() for m, _ in ms]
+            cur = self.core.settings["light_mode"]
+            nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else order[0]
+            if self.core.show: self.core.show.touch()
+            self.core.change(light_mode=nxt, lights_on=True); return
+        if t == "cycle":
+            l = [int(x) for x in act.get("l", "1").split(",") if x]
+            i = self.cycles.get(key_id, -1) + 1
+            self.cycles[key_id] = i % len(l)
+            act = {"t": "preset", "n": l[i % len(l)]}; t = "preset"
+        if t in ("all", "allon", "alloff"): self.q.put(("all", t)); return
+        if t == "light": self.q.put(("light", act["n"] - 1)); return
+        if t == "pause": self.paused = not self.paused; self.q.put(("post", (self.targets(), {"seg": {"frz": self.paused}}))); return
+        if t == "sleep": self.q.put(("sleep_toggle", act["n"])); return
+        if t == "url":
+            if act.get("u"): self.q.put(("url", act))
+            return
         if t == "toy":
             if self.core.show: self.core.show.touch()
             self.core.change(light_mode=act["n"], lights_on=True)
@@ -247,6 +295,40 @@ class Pad:
             try: self.post(a, {"bri": b, "tt": 2})
             except Exception: pass
 
+    def _states(self, addrs):
+        out = {}
+        for a in addrs:
+            try: out[a] = self.get(a, "/json/state")
+            except Exception: pass
+        return out
+
+    def _all(self, how):
+        """Every light in the list (ticked or not): on, off, or "all": if any is on, all off, else all on."""
+        addrs = [d["addr"] for d in self.core.settings["lights"]]
+        if how == "all": on = not any(st.get("on") for st in self._states(addrs).values())
+        else: on = how == "allon"
+        self._send(addrs, {"on": on, "live": False} if not on else {"on": True})
+
+    def _light(self, i):
+        ls = self.core.settings["lights"]
+        if 0 <= i < len(ls): self._send([ls[i]["addr"]], {"on": "t"})
+        else: self.error = "There's no light " + str(i + 1) + " in the list"
+
+    def _sleep(self, minutes):
+        """Sleep timer: the lights fade out over `minutes` and switch off (WLED's nightlight). Again: cancelled."""
+        addrs = self.targets()
+        if any((st.get("nl") or {}).get("on") for st in self._states(addrs).values()): self._send(addrs, {"nl": {"on": False}})
+        else: self._send(addrs, wled_body({"t": "sleep", "n": minutes}))
+
+    def _url(self, act):
+        import urllib.request
+        try:
+            data = act.get("b", "").encode() if act["m"] == "POST" else None
+            req = urllib.request.Request(act["u"], data, {"Content-Type": "application/json"} if data else {}, method=act["m"])
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=4).read(2000)
+            self.error = ""
+        except Exception as e: self.error = f"The web address didn't answer ({type(e).__name__})"
+
     def _mirror(self):
         """Every other ticked light takes on the first one's look and follows it from then on (WLED sync)."""
         ls = [d["addr"] for d in self.lights()]
@@ -267,6 +349,10 @@ class Pad:
                 elif what == "turns": self._turns()
                 elif what == "wink": self._wink(arg)
                 elif what == "mirror": self._mirror()
+                elif what == "all": self._all(arg)
+                elif what == "light": self._light(arg)
+                elif what == "sleep_toggle": self._sleep(arg)
+                elif what == "url": self._url(arg)
                 elif what == "sleep": time.sleep(arg)
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"

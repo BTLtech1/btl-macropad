@@ -84,6 +84,7 @@ def engine():
         lib.btl_frame.argtypes = [ctypes.c_void_p, ctypes.c_float, ctypes.c_char_p]
         lib.btl_walls.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int]
         lib.btl_finder.argtypes = [ctypes.c_void_p]; lib.btl_finder.restype = ctypes.c_int
+        lib.btl_click2.argtypes = [ctypes.c_void_p]
         if lib.btl_api() != 2: raise OSError("wrong engine version")
         _lib = lib; engine_error = ""
     except Exception as e:
@@ -111,6 +112,7 @@ class Toy:
         self.lib.btl_walls(self.h, arr, len(cuts), 1 if repeat else 0)
 
     def finder(self): return self.lib.btl_finder(self.h)
+    def click2(self): self.lib.btl_click2(self.h)
 
     def frame(self, dt):
         self.lib.btl_frame(self.h, float(dt), self.buf)
@@ -254,6 +256,7 @@ class Show(threading.Thread):
         self.packets = deque()
         self.override_until = 0.0     # you used the app's own controls just now: it plays on, whoever else is sending
         self.own = set(own_addresses())
+        self.clicks = deque()          # second-dial clicks from the page, for the show thread
         self.turns = deque()           # (which dial, clicks) from the page's mouse wheel, for the show thread
         self.last_sound = 0.0
         self.playing = False           # frames are going out right now
@@ -355,6 +358,10 @@ class Show(threading.Thread):
                 if info.get("live") and lip and lip != "0.0.0.0" and lip not in self.own and time.monotonic() > self.override_until:
                     L.held_until = time.monotonic() + 2.5; L.held_by = lip
 
+    def click2(self):
+        """The second dial clicked, on every light."""
+        self.clicks.append(1)
+
     def turn(self, which, clicks):
         """The mouse wheel on the page: turns one of the toy's two dials on every light."""
         if self.playing and clicks:
@@ -384,6 +391,7 @@ class Show(threading.Thread):
             while self.packets: pk.append(self.packets.popleft())
             turns = []
             while self.turns: turns.append(self.turns.popleft())
+            clicks = len(self.clicks); self.clicks.clear()
             sent = False
             for L in lights:
                 if not L.use: continue
@@ -406,6 +414,7 @@ class Show(threading.Thread):
                         if want[which] != L.applied[which]:
                             toy.dial(which, want[which] - L.applied[which]); L.applied[which] = want[which]
                     for which, n in turns: toy.dial(which, n)
+                    for _ in range(clicks): toy.click2()
                     for p in pk: toy.music(p)
                     px = toy.frame(dt)
                     if self.flip: px = flipped(px)
