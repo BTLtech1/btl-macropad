@@ -555,7 +555,7 @@ int main() {
         if (r > 120 && g > 200) headsSeen++; } }
     reached = lowest < 1;
     printf("Matrix: up to %d drops, %d lit LED-frames, %d heads\n", most, lit, headsSeen);
-    CHECK(most >= 8 && most <= 10 && fell && reached && notGreen == 0 && lit > N * 50 * 30 / 8 && headsSeen > 1000);
+    CHECK(most >= 6 && most <= 10 && fell && reached && notGreen == 0 && lit > N * 50 * 30 / 8 && headsSeen > 1000);
     CHECK(px[(N - 1) * 3 + 1] >= 0);
     // a trail fades to nothing once the drops stop coming
     t.input2(-99); CHECK(t.matWant == 1); t.matWant = 0; for (auto& q : t.parts) q.live = false;

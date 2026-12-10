@@ -37,15 +37,16 @@ DIALS = {
     20: [(0, "How tall the bars reach", -10, 8, ("Short", "Tall"), None), (1, "How many bars", -4, 2, ("2", "8"), 6)],
     15: [(0, "Speed", -23, 9, ("A crawl", "Fast"), None), (1, "How many beams", -5, 14, ("1", "20"), 6)],
     16: [(1, "Speed", -11, 7, ("Slow", "Fast"), None)],
-    21: [(0, "Speed", -13, 9, ("Slow", "Fast"), None), (1, "More or fewer drops", -8, 12, ("Fewer", "More"), None)],
+    21: [(0, "Speed", -13, 9, ("Slow", "Fast"), None), (1, "More or fewer drops", -8, 12, ("Fewer", "More"), None), (2, "Tail length", -8, 10, ("Short", "Long"), None)],
+    22: [(2, "Light colour", 0, 1, ("White", "Red"), None)],
 }
 
 
 def clean_dials(d):
-    """{mode: [toy dial clicks, second dial clicks]} with every value inside its slider's range."""
+    """{mode: [toy dial clicks, second dial clicks, third control clicks]} with every value inside its slider's range."""
     out = {}
     for mode, defs in DIALS.items():
-        v = [0, 0]
+        v = [0, 0, 0]
         got = (d or {}).get(str(mode), (d or {}).get(mode)) if isinstance(d, dict) else None
         for which, _, lo, hi, _, _ in defs:
             try: v[which] = max(lo, min(hi, int(got[which])))
@@ -210,7 +211,7 @@ class Light:
         self.error = ""
         self.toy = None
         self.mode = None               # the mode its toy is in
-        self.applied = [0, 0]          # dial clicks given to its toy so far
+        self.applied = [0, 0, 0]       # dial clicks given to its toy so far
         self.from_, self.to, self.walls = 0, -1, ""   # the part of the strip the toy plays on, and where it turns corners
         self.toy_len = 0               # how long its toy is (0 = make a new toy)
         self.walls_key = None          # the walls (and flip, and repeat) its toy was last given
@@ -394,14 +395,14 @@ class Show(threading.Thread):
                     start, n = L.part()
                     if not L.toy or L.toy_len != n:             # new, or the part of the strip it plays on changed
                         if L.toy: L.toy.close()
-                        L.toy = Toy(n, self.mode); L.toy_len = n; L.mode = self.mode; L.applied = [0, 0]; L.walls_key = None
+                        L.toy = Toy(n, self.mode); L.toy_len = n; L.mode = self.mode; L.applied = [0, 0, 0]; L.walls_key = None
                     toy = L.toy
                     key = (L.walls, self.flip, self.repeat, n)
                     if key != L.walls_key: toy.walls(L.cuts(self.flip), self.repeat); L.walls_key = key
                     if L.mode != self.mode:                     # a different mode was picked: it starts out fresh
-                        L.mode = self.mode; toy.lib.btl_mode(toy.h, L.mode); L.applied = [0, 0]
-                    want = self.dials.get(str(L.mode), [0, 0])
-                    for which in (0, 1):                        # the sliders: turn its dials to match
+                        L.mode = self.mode; toy.lib.btl_mode(toy.h, L.mode); L.applied = [0, 0, 0]
+                    want = self.dials.get(str(L.mode), [0, 0, 0])
+                    for which in (0, 1, 2):                        # the sliders: turn its dials to match
                         if want[which] != L.applied[which]:
                             toy.dial(which, want[which] - L.applied[which]); L.applied[which] = want[which]
                     for which, n in turns: toy.dial(which, n)

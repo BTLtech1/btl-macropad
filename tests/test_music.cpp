@@ -255,7 +255,9 @@ int main() {
     t.input(3); t.input2(2); CHECK(t.findAt == 23); t.input(-99); CHECK(t.findAt == 0); t.input2(99); CHECK(t.findAt == 99);
     t.input(-9); t.step(0.02f); render(t, px.data(), 0.02f);
     int white = 0; for (int i = 0; i < 100; i++) if (px[i*3] == 255 && px[i*3+1] == 255 && px[i*3+2] == 255) { white++; CHECK(i == 90); }
-    CHECK(white == 1 && px[50*3] > 0 && px[10*3+2] > 0 && px[0*3+1] > 0 && px[11*3] + px[11*3+1] + px[11*3+2] == 0);
+    CHECK(white == 1 && px[50*3] > 0 && px[0*3+1] > 0 && px[10*3] + px[10*3+1] + px[10*3+2] == 0);   // marks every 50 only
+    CHECK(t.hasAlt()); t.alt2 = true; render(t, px.data(), 0.02f); CHECK(px[90*3] == 255 && px[90*3+1] == 0 && px[90*3+2] == 0);   // red
+    t.input3(-1); CHECK(!t.alt2); t.input3(1); CHECK(t.alt2);
     for (int f = 0; f < 50 * 30; f++) t.step(0.02f); CHECK(t.findAt == 90); }
 
   if (fails) { printf("%d FAILED\n", fails); return 1; }

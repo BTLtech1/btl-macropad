@@ -28,7 +28,8 @@ API void btl_mode(void* h, int mode) {
   if (mode < 0 || mode >= (int)toy::Mode::Count) return;
   s->t.setMode((toy::Mode)mode); s->link.reset();
 }
-API void btl_dial(void* h, int which, int clicks) { Show* s = (Show*)h; if (which) s->t.input2(clicks); else s->t.input(clicks); }
+// which: 0 = the toy dial, 1 = the second dial, 2 = the third control (Matrix's tail length, the LED finder's colour)
+API void btl_dial(void* h, int which, int clicks) { Show* s = (Show*)h; if (which == 2) s->t.input3(clicks); else if (which) s->t.input2(clicks); else s->t.input(clicks); }
 // Music bars' walls: where the strip turns corners (LED numbers in the toy's picture), and repeat or share the bars
 API void btl_walls(void* h, const int* cuts, int n, int repeat) { ((Show*)h)->t.setBarWalls(cuts, n, repeat != 0); }
 // LED finder: the LED it's on (in the toy's picture)

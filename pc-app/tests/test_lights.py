@@ -54,7 +54,7 @@ def test_engine_draws_the_music():
     print("music bars on 120 LEDs: tallest bass bar", low, "tallest treble bar", high, "of 17")
     assert low >= 12 and high >= 6 and gaps == 0
     # the sliders are the pad's dials: "how many bars" at its lowest leaves two bars, i.e. two dim base LEDs when idle
-    assert lights.clean_dials({"20": [99, -99], "15": ["x"], "7": [1, 1]}) == {"19": [0, 0], "20": [8, -4], "15": [0, 0], "16": [0, 0], "21": [0, 0]}
+    assert lights.clean_dials({"20": [99, -99], "15": ["x"], "7": [1, 1]}) == {"19": [0, 0, 0], "20": [8, -4, 0], "15": [0, 0, 0], "16": [0, 0, 0], "21": [0, 0, 0], "22": [0, 0, 0]}
     t = lights.Toy(120, 20, seed=1); t.dial(1, -4); px = t.frame(0.02)
     assert sum(1 for i in range(120) if any(px[i * 3:i * 3 + 3])) == 2
     # the ones you play: nothing much until the dial turns, then the light moves (Follow: one click, one step)
@@ -82,6 +82,19 @@ def test_parts_and_corners():
     t = lights.Toy(120, 20, seed=1); t.walls([40, 70], False); t.dial(1, -4); px = t.frame(0.02)
     assert sum(1 for i in range(120) if any(px[i * 3:i * 3 + 3])) == 2                 # idle: 2 bars, so 2 dim base LEDs
     t = lights.Toy(50, 22); assert t.finder() == 0; t.dial(0, 4); t.dial(1, 1); assert t.finder() == 14
+    px = t.frame(0.02); assert px[14 * 3:15 * 3] == b"\xff\xff\xff"                      # white...
+    t.dial(2, 1); px = t.frame(0.02); assert px[14 * 3:15 * 3] == b"\xff\x00\x00"         # ...or red (the third control)
+    assert sum(1 for i in range(50) if any(px[i * 3:i * 3 + 3])) == 2                     # just LED 0's mark and the light: no marks every 10
+    # Matrix: the third control is the tail length; shorter tails = fewer lit LEDs for the same drops
+    def lit_avg(tail):
+        t = lights.Toy(200, 21, seed=5); t.dial(2, tail); n = 0
+        for f in range(600):
+            px = t.frame(0.02)
+            if f > 200: n += sum(1 for i in range(200) if sum(px[i * 3:i * 3 + 3]) > 30)
+        return n / 400
+    short, mid, long_ = lit_avg(-8), lit_avg(0), lit_avg(10)
+    print("matrix lit LEDs, short/normal/long tails:", round(short), round(mid), round(long_))
+    assert short < mid * 0.6 and long_ > mid * 1.5
 
 
 def test_packets():
@@ -213,8 +226,8 @@ def test_a_light_is_taken_over_for_music_and_given_back():
         before = spot(); post("/turn", {"d": 0, "n": 30}); time.sleep(1.0)
         assert spot() > before + 15, (before, spot())
         core.settings = app.clean_settings(dict(core.settings, light_mode=15)); core.apply_settings()
-        post("/turn", {"d": 1, "n": 3}); assert core.settings["light_dials"]["15"] == [0, 3]
-        post("/turn", {"d": 1, "n": 99}); assert core.settings["light_dials"]["15"] == [0, 14]
+        post("/turn", {"d": 1, "n": 3}); assert core.settings["light_dials"]["15"] == [0, 3, 0]
+        post("/turn", {"d": 1, "n": 99}); assert core.settings["light_dials"]["15"] == [0, 14, 0]
         post("/reverse", {"on": True}); time.sleep(0.5); assert {"seg": {"rev": True}} in w.posts
     finally:
         app.save_settings = orig

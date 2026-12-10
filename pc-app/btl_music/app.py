@@ -436,7 +436,7 @@ def make_handler(core):
             if self.path == "/dial":                   # one slider of the light show: {mode, which, value}
                 if core.show: core.show.touch()
                 d = {k: list(v) for k, v in core.settings["light_dials"].items()}
-                try: d[str(int(body["mode"]))][int(body["which"]) & 1] = int(body["value"])
+                try: d[str(int(body["mode"]))][max(0, min(2, int(body["which"])))] = int(body["value"])
                 except Exception: return self._send(400, "{}")
                 core.settings = clean_settings(dict(core.settings, light_dials=d)); core.apply_settings(); save_settings(core.settings)
                 return self._send(200, "{}")

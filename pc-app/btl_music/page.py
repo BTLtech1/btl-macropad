@@ -71,7 +71,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <label for="brep" style="margin-top:10px">Music bars with corners</label><select id="brep" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><option value="0">Share the bars out across the walls (no bar goes round a corner)</option><option value="1">Every wall shows all the bars</option></select>
 </details>
 <div id="mbox" tabindex="0" style="margin-top:12px;border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;outline:none">
-<b id="mtitle">Play with your mouse: click here</b><div class="sub" id="mhint">Then the mouse wheel is the toy's dial, and Shift + wheel (or the A and D keys) is the second dial. Esc lets go.</div></div>
+<b id="mtitle">Play with your mouse: click here</b><b id="mfind" style="display:none;font-size:20px;color:var(--acc)"></b><div class="sub" id="mhint">Then the mouse wheel is the toy's dial, and Shift + wheel (or the A and D keys) is the second dial. Esc lets go.</div></div>
 <label class="chk"><input type="checkbox" id="lflip"> Flip the toy end for end (whatever is picked above runs the other way along the strip)</label>
 <div class="row" style="margin-top:12px;justify-content:flex-start"><span>The lights' own effects (when this isn't playing):</span><button id="revon">Run them the other way</button><button id="revoff">Back to normal</button></div>
 <div class="sub">This flips the direction of the normal WLED effects on the ticked lights. A WLED preset that has its own direction saved will set it back when you pick it.</div>
@@ -129,7 +129,7 @@ function show(s){
 let curMode=19,playing=false,mOn=false,mAcc=[0,0],mPx=[0,0],mBusy=false;
 function mSet(on){mOn=on;const b=$("#mbox");b.style.borderStyle=on?"solid":"dashed";b.style.borderColor=on?"var(--acc)":"var(--line)";
   $("#mtitle").textContent=on?(playing?"Your mouse wheel is the toy's dial":"Tick \"Play on the lights\" first, then scroll"):"Play with your mouse: click here";if(on)b.focus()}
-function mAdd(d,px){mPx[d]+=px;const n=Math.trunc(mPx[d]/50);if(n){mPx[d]-=n*50;mAcc[d]+=n}}      // one mouse notch = 2 clicks
+function mAdd(d,px){const per=curMode==22?100:50;mPx[d]+=px;const n=Math.trunc(mPx[d]/per);if(n){mPx[d]-=n*per;mAcc[d]+=n}}      // one mouse notch = 2 clicks (LED finder: 1, so a notch is one LED)
 async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;const n=mAcc[d];mAcc[d]=0;dTouched=0;mBusy=true;await post("/turn",{d,n});mBusy=false}}
 setInterval(mPump,33);
 $("#mbox").addEventListener("click",()=>mSet(true));
@@ -246,6 +246,7 @@ let pkey="",fAt=null;
 function setParts(f){if(!last)return;touched=Date.now();pkey="";post("/set",{lights:last.settings.lights.map(f)})}
 function showParts(w,S){const fb=$("#fbox"),on=w.on&&w.mode==22,lit=w.lights.filter(l=>l.use&&l.finder>=0);fb.style.display=on&&lit.length?"":"none";
   if(on&&lit.length){fAt=lit[0];$("#fled").textContent=lit.map(l=>"LED "+l.finder+" on "+l.name).join(" · ")}else fAt=null;
+  {const mf=$("#mfind");mf.style.display=fAt?"block":"none";if(fAt)mf.textContent=lit.map(l=>"LED "+l.finder).join(" · ")}
   if(document.activeElement&&document.activeElement.closest("#partrows"))return;
   if(Date.now()-touched>1500)$("#brep").value=S.settings.bar_repeat?"1":"0";
   const ls=S.settings.lights,key=JSON.stringify([ls,w.lights.map(l=>l.leds)]);if(key==pkey)return;pkey=key;const box=$("#partrows");box.textContent="";

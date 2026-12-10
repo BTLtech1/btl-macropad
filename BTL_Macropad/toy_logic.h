@@ -124,7 +124,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool pmBlue = false, pmFinal = false;                       // ghosts are blue; the last power dot (at the far end) started it
   float fusHold = 0;         // Fusion: seconds your ball stays yours after the last turn of the dial
   float beamMul = 1;         // Beams: speed, set by the dial
-  float matMul = 1; int matWant = 0, matBase = 2, matAdd = 0;   // Matrix: speed (toy dial); how many drops to keep falling = what suits the strip (matBase) + the second dial's clicks (matAdd)
+  float matMul = 1, matTail = 12; int matWant = 0, matBase = 2, matAdd = 0;   // (matTail: how long the trails are, in LEDs)   // Matrix: speed (toy dial); how many drops to keep falling = what suits the strip (matBase) + the second dial's clicks (matAdd)
   int beamWant = 6;          // Beams: how many to keep on the strip, set by the second dial
   float pinCharge = 0;       // Pinball: 0-1, how long the balls have been squeezed solid; at 1 they explode
   float pinPlunge[2] = {0, 0}, pinPlungeT[2] = {0, 0}, pinLaunch[2] = {0, 0};   // Pinball plunger per paddle: wind-up (LEDs), seconds since it was last wound, seconds of launch left
@@ -176,7 +176,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float pmPause = 0;                                          // seconds everything stands still after he eats a ghost
   float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
-  bool hasAlt() const { return mode == Mode::Toggle; }   // modes where a click switches the second dial's job
+  bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
+  // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
   float center() const { return (len - 1) * 0.5f; }
   float rest() const { return mode == Mode::Spring ? anchor : center(); }
   float hiEnd() const { return (float)(len - 1); }
@@ -206,7 +207,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
     if (m == Mode::Toggle) { lastCell = (int)(pos + 0.5f); retracing = false; }
     if (m == Mode::Beams) spawnAcc[0] = 0.3f;
-    if (m == Mode::Matrix) { matMul = 1; matBase = len / 28; if (matBase < 2) matBase = 2; if (matBase > 12) matBase = 12; matAdd = 0; matWant = matBase; for (int i = 0; i < len && i < MAX_HEAT; i++) heat[i] = 0; spawnAcc[0] = 0; }
+    if (m == Mode::Matrix) { matTail = len / 6.0f; if (matTail < 3) matTail = 3; matMul = 1; matBase = len / 28; if (matBase < 2) matBase = 2; if (matBase > 12) matBase = 12; matAdd = 0; matWant = matBase; for (int i = 0; i < len && i < MAX_HEAT; i++) heat[i] = 0; spawnAcc[0] = 0; }
     if (m == Mode::Pinball) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); two = true; pinballServe(); }
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::MusicBars) { musVol = 0; musAge = 99; musPunch = 1; musClock = 0; musBars = 6; for (int i = 0; i < 8; i++) musBar[i] = musPeak[i] = musHold[i] = 0; for (float& v : musBandIn) v = 0; }
@@ -334,6 +335,17 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   }
 
   // The second dial. clicks: sign-corrected and accelerated, like input().
+  // A third control, where a mode has one (the BTL Music app's sliders; on the pad, the second dial after a click):
+  // Matrix's tail length, and the LED finder's colour (up = red, down = white)
+  void input3(int clicks) {
+    sinceInput = 0;
+    if (mode == Mode::Matrix) {
+      matTail *= powf(1.2f, (float)clicks);
+      float top = len * 0.6f; if (top < 4) top = 4;
+      if (matTail < 2) matTail = 2;
+      if (matTail > top) matTail = top;
+    } else if (mode == Mode::Finder && clicks) alt2 = clicks > 0;
+  }
   void input2(int clicks) {
     sinceInput = 0;
     int ac = clicks < 0 ? -clicks : clicks;
@@ -355,7 +367,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (target < 0) target = 0;
         if (target > hi) target = hi;
         return;
-      case Mode::Matrix:                        // how many drops are falling at once: one click, one drop
+      case Mode::Matrix:                        // how many drops are falling at once: one click, one drop (clicked: tail length)
+        if (alt2) { input3(clicks); return; }
         matAdd += clicks;
         if (matAdd < -11) matAdd = -11;
         if (matAdd > 22) matAdd = 22;
@@ -373,7 +386,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (rate < 0.2f) rate = 0.2f;
         if (rate > 3.0f) rate = 3.0f;
         return;
-      case Mode::Finder:                        // ten LEDs a click
+      case Mode::Finder:                        // ten LEDs a click (a click of the dial: red light / white)
         findAt += clicks * 10; if (findAt < 0) findAt = 0; if (findAt > len - 1) findAt = len - 1;
         return;
       case Mode::MusicBars:                     // how many bars: one click, one bar
@@ -578,7 +591,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   // way the characters on the screen change. Part fields: pos, vel (negative), phase = how long its trail lasts.
   void stepMatrix(float dt) {
     int n = len < MAX_HEAT ? len : MAX_HEAT;
-    float keep = powf(0.5f, dt / 0.4f);
+    // The trails fade so they're about matTail LEDs long at the drops' average speed (a drop covers the strip
+    // in 2 to 5 seconds): gone to 5% after that far, which takes 4.3 half-lives.
+    float avgSpeed = len * 0.39f * matMul; if (avgSpeed < 1) avgSpeed = 1;
+    float half = matTail / avgSpeed / 4.3f; if (half < 0.01f) half = 0.01f;
+    float keep = powf(0.5f, dt / half);
     for (int i = 0; i < n; i++) {
       if (heat[i] <= 0) continue;
       heat[i] *= keep;
@@ -1769,14 +1786,13 @@ inline void renderBars(const Toy& t, uint8_t* px) {
     for (int j = 0; j < per[w]; j++, k++) drawBar(t, px, k, nb, a + (int)((long)j * l / per[w]), a + (int)((long)(j + 1) * l / per[w]));
   }
 }
-// LED finder: faint ticks every 10 LEDs (brighter every 50, and LED 0 green) so you can count, and the LED it's
-// on in bright white. The page shows its number.
+// LED finder: a faint mark every 50 LEDs (LED 0 green) so you can count, and the LED it's on, bright white or red. The page shows its number.
 inline void renderFinder(const Toy& t, uint8_t* px) {
   int n = t.len;
   memset(px, 0, (size_t)n * 3);
-  for (int i = 0; i < n; i += 10) { uint8_t* o = px + i * 3; if (i == 0) { o[1] = 60; } else if (i % 50 == 0) { o[0] = 45; o[1] = 25; } else { o[2] = 22; } }
+  for (int i = 0; i < n; i += 50) { uint8_t* o = px + i * 3; if (i == 0) o[1] = 60; else { o[0] = 45; o[1] = 25; } }
   int i = t.findAt; if (i < 0) i = 0; if (i >= n) i = n - 1;
-  uint8_t* o = px + i * 3; o[0] = o[1] = o[2] = 255;
+  uint8_t* o = px + i * 3; o[0] = 255; o[1] = o[2] = t.alt2 ? 0 : 255;      // white, or red after a click of the second dial
 }
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
