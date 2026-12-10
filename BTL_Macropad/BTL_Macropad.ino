@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.26.1"
+#define FW_VERSION "1.26.2"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
