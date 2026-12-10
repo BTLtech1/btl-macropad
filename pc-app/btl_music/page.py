@@ -52,7 +52,8 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="bars"><span>Volume</span><div class="bar"><b id="b_volume"></b></div><span>Bass</span><div class="bar"><b id="b_bass"></b></div>
 <span>Middle</span><div class="bar"><b id="b_mid"></b></div><span>Treble</span><div class="bar"><b id="b_high"></b></div></div>
 <div class="sub" style="margin-top:10px">The Beat lamp follows the song's pulse once it has heard a few seconds of it, and stays dark for music without a steady beat. Slow songs are followed at their own tempo once it has heard them for a few seconds (it may show double at first). Very fast music, above about 160 BPM, is followed at half speed, so 200 shows as 100. Each other lamp should blink for its own sound. If a lamp blinks for the wrong thing, or not at all, change "How much it picks up" below.</div>
-<div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">For troubleshooting on your own: saves what it just heard as a sound file in your Downloads folder, so you can play it back and compare it with what the lamps did.</span></div></div>
+<div class="row" style="margin-top:12px;justify-content:flex-start"><button id="clip">Save the last 20 seconds</button><span class="sub" id="clipmsg">For troubleshooting on your own: saves what it just heard as a sound file in your Downloads folder, so you can play it back and compare it with what the lamps did.</span></div>
+<div class="sub" style="margin-top:10px">Picking sounds out of music is hard, and this is a work in progress. If you'd like to put time into making it better, you're welcome to: it's open source, in the <code>pc-app</code> folder of the <a href="https://github.com/BTLtech1/btl-macropad" target="_blank" rel="noopener">BTL Macropad project on GitHub</a>, and improvements are gladly taken.</div></div>
 
 <div class="card"><h2>Play on your lights</h2>
 <div class="sub">No pad needed: this sends the light show straight to your WLED lights over Wi-Fi.</div>
@@ -220,12 +221,21 @@ fetch("/pad/names").then(r=>r.json()).then(n=>{pNames=n;padDraw()}).catch(()=>{}
 let dkey="",dTouched=0;
 function showDials(w){const box=$("#ldials"),key=w.mode+":"+w.dials.length;
   if(key!=dkey){dkey=key;box.textContent="";
-    for(const d of w.dials){const lab=document.createElement("label");lab.textContent=d.label;const num=document.createElement("span");num.id="dv"+d.which;lab.append(num);
+    for(const d of w.dials){const note=w.mode==20&&d.which==1?mk("div",{className:"sub",id:"barnote"}):null;const lab=document.createElement("label");lab.textContent=d.label;const num=document.createElement("span");num.id="dv"+d.which;lab.append(num);
       const r=document.createElement("input");r.type="range";r.min=d.min;r.max=d.max;r.step=1;r.value=d.value;r.id="dial"+d.which;
-      r.addEventListener("input",()=>{dTouched=Date.now();if(d.base!=null)num.textContent=": "+(d.base+ +r.value);clearTimeout(r._t);r._t=setTimeout(()=>post("/dial",{mode:w.mode,which:d.which,value:+r.value}),80)});
+      r.addEventListener("input",()=>{dTouched=Date.now();if(d.base!=null)num.textContent=": "+(d.base+ +r.value);if(note)barNote(note,d.base+ +r.value);clearTimeout(r._t);r._t=setTimeout(()=>post("/dial",{mode:w.mode,which:d.which,value:+r.value}),80)});
       const ends=document.createElement("div");ends.className="ends";const a=document.createElement("span"),b=document.createElement("span");a.textContent=d.ends[0];b.textContent=d.ends[1];ends.append(a,b);
-      box.append(lab,r,ends)}}
-  if(Date.now()-dTouched>1500)for(const d of w.dials){const r=$("#dial"+d.which);if(r){r.value=d.value;$("#dv"+d.which).textContent=d.base!=null?": "+(d.base+d.value):""}}}
+      box.append(lab,r,ends);if(note)box.append(note)}}
+  if(Date.now()-dTouched>1500)for(const d of w.dials){const r=$("#dial"+d.which);if(r){r.value=d.value;$("#dv"+d.which).textContent=d.base!=null?": "+(d.base+d.value):"";const bn=$("#barnote");if(bn&&w.mode==20&&d.which==1)barNote(bn,d.base+d.value)}}}
+// What each bar shows. The app hears six pitch ranges; with n bars, each bar sits at its place along those six,
+// so 6 bars is one range each, fewer bars skip some, and more bars put blends of two neighbours in between.
+const BANDS=[["deep bass",35,90],["bass",90,250],["low mids",250,700],["mids",700,2000],["upper mids",2000,6000],["treble",6000,16000]];
+function hz(f){return f>=1000?(f/1000).toFixed(f<10000?1:0).replace(/\.0$/,"")+" kHz":Math.round(f)+" Hz"}
+function barNote(e,n){const parts=[];for(let k=0;k<n;k++){const at=n>1?k*5/(n-1):0,i=Math.round(at);
+    if(Math.abs(at-i)<0.05){const b=BANDS[i];parts.push(b[0]+" ("+hz(b[1])+"–"+hz(b[2])+")")}
+    else{const lo=Math.floor(at),f=at-lo,A=BANDS[lo][0],B=BANDS[lo+1][0];parts.push(f<0.35?"mostly "+A+", some "+B:f>0.65?"mostly "+B+", some "+A:A+" + "+B)}}
+  e.innerHTML="";e.append(mk("b",{text:"Left to right: "}),parts.join(" · ")+".",mk("br"),
+    n==6?"One bar per pitch range the app hears.":n<6?"Fewer bars than ranges, so some ranges aren't shown.":"The app hears six ranges, so above 6 the extra bars are blends of their two neighbours: smoother to look at, but no new detail.")}
 let lkey="";
 function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent="";return}
   if(Date.now()-touched>1500)$("#lon").checked=w.on;

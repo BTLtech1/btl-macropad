@@ -183,7 +183,23 @@ class Pad:
         elif t == "mirror": self.q.put(("mirror", None))
         else:
             body = wled_body(act)
-            if body is not None: self.q.put(("post", (self.targets(), body)))
+            if body is None: return
+            # The app's own light show is playing on these lights? Then it steps aside, the way the real pad's
+            # toy does when a key changes the lights, and "live": false lets WLED show the change at once
+            # instead of after its realtime timeout.
+            if self.release_show():
+                body = dict(body, live=False)
+                self.q.put(("sleep", 0.1))          # (let the show's last frame go by first, or it would take the light back)
+            self.q.put(("post", (self.targets(), body)))
+
+    def release_show(self):
+        """Stops the app's light show if it's playing on any light this press goes to. True if it was."""
+        show = self.core.show
+        if not show or not self.core.settings.get("lights_on"): return False
+        mine = {a.split(":")[0] for a in self.targets()}
+        if not (set(show.driving()) & mine): return False
+        self.core.change(lights_on=False)
+        return True
 
     # --- the worker ---
     def _send(self, addrs, body):
@@ -249,6 +265,7 @@ class Pad:
                 elif what == "turns": self._turns()
                 elif what == "wink": self._wink(arg)
                 elif what == "mirror": self._mirror()
+                elif what == "sleep": time.sleep(arg)
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"
             self.q.task_done()

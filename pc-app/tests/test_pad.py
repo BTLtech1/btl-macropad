@@ -111,6 +111,23 @@ def test_keys_dials_and_aim():
     fl.dead.clear(); p.press(key_id=4); settle(p); assert p.error == ""
 
 
+def test_a_key_stops_the_light_show():
+    core, p, fl = make()
+    class FakeShow:
+        playing_on = ["192.168.1.10", "192.168.1.11"]
+        def driving(self): return self.playing_on
+        def configure(self, *a, **k): pass
+    core.show = FakeShow(); core.change(lights_on=True)
+    p.press(key_id=1); settle(p)                                                   # a preset key while the show plays: the show stops
+    assert core.settings["lights_on"] is False and fl.sent[0] == ("192.168.1.10", {"ps": 1, "live": False})
+    fl.sent.clear(); p.press(key_id=1); settle(p)                                  # nothing playing now: a plain command
+    assert fl.sent[0] == ("192.168.1.10", {"ps": 1})
+    core.change(lights_on=True); core.show.playing_on = ["192.168.1.12"]; p.set_aim(0); settle(p)
+    fl.sent.clear(); p.press(key_id=2); settle(p)                                  # aimed at a light the show isn't on: it keeps playing
+    assert core.settings["lights_on"] is True and fl.sent == [("192.168.1.10", {"ps": 2})]
+    p.turn(101, 1); settle(p); assert core.settings["lights_on"] is True           # and the brightness dial never stops it
+
+
 def test_toy_mirror_names_and_state():
     core, p, fl = make()
     p.run({"t": "toy", "n": 15}); assert core.settings["light_mode"] == 15 and core.settings["lights_on"] is True

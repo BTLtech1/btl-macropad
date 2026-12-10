@@ -93,7 +93,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub">A small Windows app (no Mac, phone or tablet version) that listens to what your computer is playing and makes the lights follow it, through this pad's <b>Music</b> and <b>Music bars</b> toy modes or straight to the lights by itself. It can also play the other toy modes with your mouse wheel.</div>
 <div class="row" style="margin-top:8px"><a href="http://127.0.0.1:8777/" target="_blank" rel="noopener"><button class="sm">Open BTL Music</button></a><a href="https://btltech1.github.io/btl-macropad/#music" target="_blank" rel="noopener"><button class="sm">Download it (Windows)</button></a></div>
 <div class="sub" style="margin-top:6px" id="musicin2"></div>
-<div class="sub">"Open" shows the app's page if it's running on the computer you're looking at this on. If nothing loads, it isn't running there: start BTL-Music.exe, or download it. On a phone, tablet or Mac neither button does anything useful.</div></section>
+<div class="sub"><b>Open shows "This site can't be reached"?</b> Then BTL Music isn't running on this computer. Open BTL-Music.exe (it's probably in your Downloads folder), give it a few seconds, then refresh that tab. To have it always running, tick "Start with Windows" in its Settings. On a phone, tablet or Mac neither button does anything useful: it's a Windows app.</div></section>
 <section><h2>Play with your mouse</h2>
 <div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
 <div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b>
