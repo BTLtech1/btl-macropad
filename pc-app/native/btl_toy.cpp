@@ -12,7 +12,7 @@
 
 struct Show { toy::Toy t; music::Link link; };
 
-API int btl_api() { return 1; }
+API int btl_api() { return 2; }
 API int btl_max_leds() { return toy::Toy::MAX_HEAT; }
 API int btl_modes() { return (int)toy::Mode::Count; }
 API void* btl_new(int leds, unsigned seed) {
@@ -29,6 +29,10 @@ API void btl_mode(void* h, int mode) {
   s->t.setMode((toy::Mode)mode); s->link.reset();
 }
 API void btl_dial(void* h, int which, int clicks) { Show* s = (Show*)h; if (which) s->t.input2(clicks); else s->t.input(clicks); }
+// Music bars' walls: where the strip turns corners (LED numbers in the toy's picture), and repeat or share the bars
+API void btl_walls(void* h, const int* cuts, int n, int repeat) { ((Show*)h)->t.setBarWalls(cuts, n, repeat != 0); }
+// LED finder: the LED it's on (in the toy's picture)
+API int btl_finder(void* h) { return ((Show*)h)->t.findAt; }
 // One message from the detector (the same bytes the pad gets): exactly what the pad does with it.
 API int btl_music(void* h, const unsigned char* d, int len) {
   Show* s = (Show*)h; music::Msg m;

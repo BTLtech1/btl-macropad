@@ -228,6 +228,36 @@ int main() {
       for (int f = 0; f < 60; f++) { s.musicLevels(1, 1, 0, 0); s.musicBands(full); s.input2(f % 5 - 2); s.step(0.02f); render(s, p.data(), 0.02f); }
       CHECK(p[len*3] == 0xAB); } }
 
+  // Music bars on walls. Corners at 40 and 70 on a 120 LED strip: walls of 40, 30 and 50 LEDs.
+  { auto litRuns = [](const std::vector<uint8_t>& px, int a, int b) {           // how many separate lit runs between a and b
+      int runs = 0; bool on = false; for (int i = a; i < b; i++) { bool l = px[i*3] + px[i*3+1] + px[i*3+2] > 60; if (l && !on) runs++; on = l; } return runs; };
+    Toy t; t.begin(120); t.setMode(Mode::MusicBars);
+    int cuts[] = {70, 40, 40, 0, 500};                                          // any order; repeats and out-of-range ones dropped
+    t.setBarWalls(cuts, 5, false); CHECK(t.walls() == 3 && t.wallStart(1) == 40 && t.wallStart(2) == 70 && t.wallStart(3) == 120);
+    float full[6] = {1, 1, 1, 1, 1, 1}; std::vector<uint8_t> px(120 * 3);
+    for (int f = 0; f < 50; f++) { t.musicLevels(1, 1, 0, 0); t.musicBands(full); t.step(0.02f); } render(t, px.data(), 0.02f);
+    // split: 6 bars shared 2 + 2 + 2 here (each wall gets one, the rest by length), none across a corner
+    CHECK(litRuns(px, 0, 40) == 2 && litRuns(px, 40, 70) == 2 && litRuns(px, 70, 120) == 2);
+    CHECK(px[39*3] + px[39*3+1] + px[39*3+2] == 0 && px[69*3] + px[69*3+1] + px[69*3+2] == 0);   // the LED before each corner is a gap
+    // repeat: every wall shows all six
+    t.setBarWalls(cuts, 5, true); render(t, px.data(), 0.02f);
+    CHECK(litRuns(px, 0, 40) == 6 && litRuns(px, 40, 70) == 6 && litRuns(px, 70, 120) == 6);
+    // fewer bars than walls (split): the longest walls get one each
+    t.setBarWalls(cuts, 5, false); t.input2(-99); CHECK(t.barCount() == 2); render(t, px.data(), 0.02f);
+    CHECK(litRuns(px, 0, 40) == 1 && litRuns(px, 40, 70) == 0 && litRuns(px, 70, 120) == 1);
+    // repeat on a tiny wall caps the bar count so every bar still fits
+    int tiny[] = {6}; t.setBarWalls(tiny, 1, true); t.input2(99); CHECK(t.barCount() == 2);
+    // no walls: as before
+    t.setBarWalls(nullptr, 0, false); CHECK(t.walls() == 1 && t.barCount() == 8); }
+  // LED finder: one white LED moved a click at a time (the other dial 10), ticks every 10 LEDs
+  { Toy t; t.begin(100); t.setMode(Mode::Finder); std::vector<uint8_t> px(300);
+    CHECK(t.findAt == 0 && t.moving());
+    t.input(3); t.input2(2); CHECK(t.findAt == 23); t.input(-99); CHECK(t.findAt == 0); t.input2(99); CHECK(t.findAt == 99);
+    t.input(-9); t.step(0.02f); render(t, px.data(), 0.02f);
+    int white = 0; for (int i = 0; i < 100; i++) if (px[i*3] == 255 && px[i*3+1] == 255 && px[i*3+2] == 255) { white++; CHECK(i == 90); }
+    CHECK(white == 1 && px[50*3] > 0 && px[10*3+2] > 0 && px[0*3+1] > 0 && px[11*3] + px[11*3+1] + px[11*3+2] == 0);
+    for (int f = 0; f < 50 * 30; f++) t.step(0.02f); CHECK(t.findAt == 90); }
+
   if (fails) { printf("%d FAILED\n", fails); return 1; }
   printf("all music tests passed\n");
   return 0;

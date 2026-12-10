@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.25.1"
+#define FW_VERSION "1.26.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -453,20 +453,62 @@ void discoverLights() {
 bool sendTo(int i, const char* body) { return (i == 0 && live.send(body)) || postOne(conf.lights[i], body); }
 int curTarget() { return cfg::validTarget(toyTarget, conf.lightCount); }
 bool targeted(int i) { int t = curTarget(); return t < 0 || i == t; }
+// The part of light i the toy plays on (set per light on the settings page; the whole strip by default)
+int toyFrom(int i) { int f = conf.toyFrom[i]; return f < 0 ? 0 : (f >= lightLeds[i] ? lightLeds[i] - 1 : f); }
+int toyLeds(int i) {
+  int f = toyFrom(i), t = conf.toyTo[i];
+  if (t < 0 || t >= lightLeds[i]) t = lightLeds[i] - 1;
+  return t >= f ? t - f + 1 : 1;
+}
 int toyLength() {
   int t = curTarget();
-  if (t >= 0) return lightLeds[t];
+  if (t >= 0) return toyLeds(t);
   int n = 0;
-  for (int i = 0; i < conf.lightCount; i++) n = (t == cfg::TARGET_ALL_SAME) ? max(n, lightLeds[i]) : n + lightLeds[i];
+  for (int i = 0; i < conf.lightCount; i++) n = (t == cfg::TARGET_ALL_SAME) ? max(n, toyLeds(i)) : n + toyLeds(i);
   return constrain(n, 1, MAX_LEDS);
 }
-void sendStrip(int i, const uint8_t* px, int n) {
-  for (int start = 0; start < n; start += toy::DNRGB_MAX) {
-    int len = toy::buildDnrgb(packet, RT_TIMEOUT_S, start, px, n - start);
+const uint8_t blackRun[toy::DNRGB_MAX * 3] = {};
+void sendSpan(int i, int at, const uint8_t* px, int n, bool black) {     // n pixels to light i, starting at its LED `at`
+  for (int s = 0; s < n; s += toy::DNRGB_MAX) {
+    int cnt = min(n - s, toy::DNRGB_MAX);
+    packet[0] = 4; packet[1] = RT_TIMEOUT_S; packet[2] = (uint8_t)((at + s) >> 8); packet[3] = (uint8_t)((at + s) & 0xFF);
+    memcpy(packet + 4, black ? blackRun : px + s * 3, (size_t)cnt * 3);
     udp.beginPacket(conf.lights[i], WLED_UDP_PORT);
-    udp.write(packet, len);
+    udp.write(packet, 4 + cnt * 3);
     udp.endPacket();
   }
+}
+// The toy's picture for light i (n pixels) goes on its toy part; the LEDs either side of it stay dark
+void sendStrip(int i, const uint8_t* px, int n) {
+  int f = toyFrom(i), all = lightLeds[i];
+  if (n > all - f) n = all - f;
+  if (f > 0) sendSpan(i, 0, nullptr, f, true);
+  sendSpan(i, f, px, n, false);
+  if (f + n < all) sendSpan(i, f + n, nullptr, all - f - n, true);
+}
+// Music bars' walls in the toy's own LED numbers: each light's corners (as set on the page, counted on that
+// light from 0) shifted to where its toy part sits in the picture; with "one long strip", where one light ends
+// and the next begins is a corner too. Flipped toys count from the other end.
+void applyWalls() {
+  int cuts[toy::Toy::MAX_WALL_CUTS], n = 0, t = curTarget(), len = game.len;
+  auto addLight = [&](int i, int off) {
+    int w[toy::Toy::MAX_WALL_CUTS], k = cfg::parseWalls(conf.walls[i], w, toy::Toy::MAX_WALL_CUTS);
+    for (int j = 0; j < k && n < toy::Toy::MAX_WALL_CUTS; j++) { int c = w[j] - toyFrom(i); if (c > 0 && c < toyLeds(i)) cuts[n++] = off + c; }
+  };
+  if (t >= 0) addLight(t, 0);
+  else if (t == cfg::TARGET_ALL_SAME) { if (conf.lightCount) addLight(0, 0); }
+  else { int off = 0; for (int i = 0; i < conf.lightCount; i++) { if (off > 0 && n < toy::Toy::MAX_WALL_CUTS) cuts[n++] = off; addLight(i, off); off += toyLeds(i); } }
+  if (conf.toyFlip) for (int j = 0; j < n; j++) cuts[j] = len - cuts[j];
+  game.setBarWalls(cuts, n, conf.barRepeat);
+}
+// The LED finder's LED as the light counts it: which light, and its number on that light (from 0)
+bool finderLed(int& light, int& led) {
+  int p = game.findAt; if (conf.toyFlip) p = game.len - 1 - p;
+  int t = curTarget();
+  if (t >= 0) { light = t; led = toyFrom(t) + p; return true; }
+  if (t == cfg::TARGET_ALL_SAME) { light = -1; led = (conf.lightCount ? toyFrom(0) : 0) + p; return true; }
+  for (int i = 0; i < conf.lightCount; i++) { if (p < toyLeds(i)) { light = i; led = toyFrom(i) + p; return true; } p -= toyLeds(i); }
+  return false;
 }
 void sendFrameAsIs();
 void flipFrame(int len) {                      // swap the picture end for end, in place
@@ -483,13 +525,13 @@ void sendFrameAsIs() {
   int off = 0;
   for (int i = 0; i < conf.lightCount; i++) {
     if (t == cfg::TARGET_ALL_SAME) {
-      if (lightLeds[i] == len) sendStrip(i, frame, len);
-      else { toy::scaleStrip(frame, len, scaled, lightLeds[i]); sendStrip(i, scaled, lightLeds[i]); }
+      if (toyLeds(i) == len) sendStrip(i, frame, len);
+      else { toy::scaleStrip(frame, len, scaled, toyLeds(i)); sendStrip(i, scaled, toyLeds(i)); }
     } else {                                    // one long strip: each light shows its own slice
-      int n = min(lightLeds[i], len - off);
+      int n = min(toyLeds(i), len - off);
       if (n <= 0) break;
       sendStrip(i, frame + off * 3, n);
-      off += lightLeds[i];
+      off += toyLeds(i);
     }
   }
 }
@@ -533,6 +575,7 @@ void startToy() {
   bool fresh = (game.len != len);
   game.begin(len);
   if (!fresh) game.place(keep);
+  applyWalls();
   for (int i = 0; i < conf.lightCount; i++) { inToy[i] = targeted(i); savedPl[i] = -1; if (inToy[i]) prepareLight(i); }
   toyActive = true;
   lastFrameUs = micros();
@@ -1346,6 +1389,7 @@ void setupWeb() {
     d["version"] = FW_VERSION; d["boardName"] = BOARD.name; d["rssi"] = WiFi.RSSI();
     d["txPower"] = cfg::TX_STEPS[txStep] / 4.0; d["txBoost"] = txBoost;
     d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = game.len; d["live"] = live.up;
+    { int fl, fe; if (toyActive && game.mode == toy::Mode::Finder && finderLed(fl, fe)) { d["finderLight"] = fl; d["finderLed"] = fe; } }
     d["toyTarget"] = curTarget();
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;

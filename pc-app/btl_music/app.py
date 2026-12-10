@@ -61,7 +61,7 @@ def settings_path():
     return os.path.join(base, APP_NAME, "settings.json")
 
 
-DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "auto_update": True, "pad": padlib.default_layout(), "lights": [], "lights_on": False, "lights_flip": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
+DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "auto_update": True, "pad": padlib.default_layout(), "lights": [], "lights_on": False, "lights_flip": False, "bar_repeat": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
 
 
 def load_settings(path=None):
@@ -83,12 +83,20 @@ def clean_settings(s):
     for d in (s.get("lights") if isinstance(s.get("lights"), list) else [])[:lightlib.MAX_LIGHTS]:
         a = lightlib.clean_addr(d.get("addr")) if isinstance(d, dict) else None
         if a and a not in [x["addr"] for x in seen]:
-            seen.append({"addr": a, "name": str(d.get("name") or a)[:40], "use": bool(d.get("use", True))})
+            e = {"addr": a, "name": str(d.get("name") or a)[:40], "use": bool(d.get("use", True))}
+            try: f = max(0, min(5000, int(d.get("from", 0))))
+            except Exception: f = 0
+            try: t = int(d.get("to", -1)); t = -1 if t < f else min(t, 5000)
+            except Exception: t = -1
+            w = ", ".join(str(x) for x in lightlib.wall_list(d.get("walls", "")))
+            if f or t >= 0 or w: e.update({"from": f, "to": t, "walls": w})
+            seen.append(e)
     out["lights"] = seen
     out["auto_update"] = bool(s.get("auto_update", True))
     out["pad"] = padlib.clean_layout(s.get("pad"))
     out["lights_on"] = bool(s.get("lights_on", False))
     out["lights_flip"] = bool(s.get("lights_flip", False))
+    out["bar_repeat"] = bool(s.get("bar_repeat", False))
     out["light_dials"] = lightlib.clean_dials(s.get("light_dials"))
     try: out["light_mode"] = int(s["light_mode"]) if int(s["light_mode"]) in lightlib.MODES else lightlib.MODE_MUSIC
     except Exception: pass
@@ -234,7 +242,7 @@ class Core:
     def apply_settings(self):
         self.an.sens = self.settings["sensitivity"]
         self.sender.delay = self.settings["delay_ms"] / 1000.0
-        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"], self.settings["light_dials"])
+        if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"], self.settings["light_dials"], self.settings["bar_repeat"])
 
     def change(self, **kw):
         """Changes some settings, as the page's /set does."""

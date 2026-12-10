@@ -31,6 +31,7 @@ enum class Mode : uint8_t {
   Music,    // driven by the BTL Music app on a computer: bass hits, claps, hi-hats, soft notes and chord changes each get their own light
   MusicBars,// the BTL Music app again, as a row of level bars: the strip is split into sections with dark gaps, one bar per pitch range, bass to treble
   Matrix,   // plays by itself: green code rain. Bright pale-green heads fall along the strip leaving green trails that fade and flicker; the dials set speed and how many
+  Finder,   // for setting up: one bright LED you move with the dial (1 LED a click; the other dial 10) and the page says its number; faint ticks every 10, brighter every 50
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -139,6 +140,24 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float musClock = 0;
   float musBandIn[6] = {0, 0, 0, 0, 0, 0};       // Music bars: the six levels as last told, bass to treble
   float musBar[8] = {}, musPeak[8] = {}, musHold[8] = {};   // each bar's height 0-1, its peak marker, and how long that has hung
+  int findAt = 0;                                // LED finder: which LED is lit
+  // Music bars on walls: where the strip turns a corner (LED numbers, in drawing order), and whether every wall
+  // shows all the bars (repeat) or the bars are shared out across the walls, none crossing a corner (split).
+  static constexpr int MAX_WALL_CUTS = 12;
+  int16_t barCut[MAX_WALL_CUTS] = {}; int barCuts = 0; bool barRepeat = false;
+  void setBarWalls(const int* cuts, int n, bool repeat) {
+    barRepeat = repeat; barCuts = 0;
+    for (int i = 0; i < n && barCuts < MAX_WALL_CUTS; i++) {
+      int c = cuts[i];
+      if (c <= 0 || c >= len) continue;
+      int j = barCuts; while (j > 0 && barCut[j - 1] > c) { barCut[j] = barCut[j - 1]; j--; }
+      if (j > 0 && barCut[j - 1] == c) { for (int k = j; k < barCuts; k++) barCut[k] = barCut[k + 1]; continue; }   // (a repeat)
+      barCut[j] = (int16_t)c; barCuts++;
+    }
+  }
+  // The walls as [start, end) LED ranges: wall w runs from wallStart(w) to wallStart(w + 1)
+  int walls() const { return barCuts + 1; }
+  int wallStart(int w) const { return w <= 0 ? 0 : (w > barCuts ? len : barCut[w - 1]); }
   int musBars = 6;                               // how many bars (the second dial)
   bool musBeatOn = false;                        // the app is following a steady beat
   float musSince[4] = {9, 9, 9, 9};              // seconds since the last bass hit, clap, hi-hat, note was drawn (rate limits)
@@ -225,6 +244,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       }
       case Mode::Fusion: fusionSteer(clicks); return;   // you take over one ball: flick it at the others
+      case Mode::Finder:                        // one LED a click
+        findAt += clicks; if (findAt < 0) findAt = 0; if (findAt > len - 1) findAt = len - 1;
+        return;
       case Mode::MusicBars:                     // how tall the bars reach for the same sound
       case Mode::Music:                         // how big the hits are drawn
         musPunch *= powf(1.12f, (float)clicks);
@@ -350,6 +372,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         rate *= powf(1.15f, (float)clicks);
         if (rate < 0.2f) rate = 0.2f;
         if (rate > 3.0f) rate = 3.0f;
+        return;
+      case Mode::Finder:                        // ten LEDs a click
+        findAt += clicks * 10; if (findAt < 0) findAt = 0; if (findAt > len - 1) findAt = len - 1;
         return;
       case Mode::MusicBars:                     // how many bars: one click, one bar
         musBars += clicks;
@@ -738,7 +763,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   // the first section, treble in the last, red through to violet. A brighter LED hangs at each bar's recent peak
   // and sinks slowly. Bars rise quickly and fall gently; nothing flashes.
   void musicBands(const float* six) { for (int i = 0; i < 6; i++) musBandIn[i] = six[i] < 0 ? 0 : (six[i] > 1 ? 1 : six[i]); }
-  int barCount() const { int nb = musBars; if (nb > len / 3) nb = len / 3; return nb < 1 ? 1 : nb; }
+  int barCount() const {                        // (each bar needs at least 3 LEDs: 2 to light, 1 dark between)
+    int room = len;
+    if (barRepeat) for (int w = 0; w < walls(); w++) { int l = wallStart(w + 1) - wallStart(w); if (l < room) room = l; }
+    int nb = musBars; if (nb > room / 3) nb = room / 3; return nb < 1 ? 1 : nb;
+  }
   void stepBars(float dt) {
     musClock += dt; musAge += dt;
     bool gone = musAge > 1.5f;
@@ -1386,7 +1415,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
     switch (mode) {
-      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman: case Mode::Matrix:
+      case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman: case Mode::Matrix: case Mode::Finder:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
       case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
@@ -1686,31 +1715,68 @@ inline void renderMatrix(const Toy& t, uint8_t* px) {
     }
   }
 }
+// One bar: LEDs a..b-1, filling from a with bar k's level, a dark LED or two at its far end
+inline void drawBar(const Toy& t, uint8_t* px, int k, int nb, int a, int b) {
+  int n = t.len; if (b > n) b = n; if (b - a < 1) return;
+  int gap = (b - a) / 6; if (gap < 1 && b - a > 2) gap = 1;
+  int room = b - a - gap; if (room < 1) room = 1;
+  uint8_t hue = (uint8_t)(nb > 1 ? k * 200 / (nb - 1) : 0);                  // red (bass) round to violet (treble)
+  float fill = t.musBar[k] * room;
+  for (int j = 0; j < room; j++) {
+    float v = fill - j; if (v <= 0) break;
+    if (v > 1) v = 1;
+    RGB c = hsv(hue, (uint8_t)(150 * v));
+    uint8_t* o = px + (a + j) * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b;
+  }
+  int pk = (int)(t.musPeak[k] * room); if (pk >= room) pk = room - 1;        // the peak marker
+  if (t.musPeak[k] > 0.03f && pk >= 0) { RGB c = hsv(hue, 255); uint8_t* o = px + (a + pk) * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+  bool idle = t.musAge > 1.5f;                                                // each bar's first LED always glows a little: you can see where the bars are
+  uint8_t base = (uint8_t)(idle ? 14 + 8 * sinf(t.musClock * 2.0f + k) : 26);
+  RGB c = hsv(hue, base); uint8_t* o = px + a * 3;
+  if (o[0] + o[1] + o[2] < c.r + c.g + c.b) { o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+}
+// The bars across the strip. With no walls set, the whole strip is one wall. Repeat: every wall shows all the
+// bars. Split: the bars are shared out across the walls in proportion to their length, in order, so no bar
+// turns a corner (with fewer bars than walls, the longest walls get one each).
 inline void renderBars(const Toy& t, uint8_t* px) {
-  int n = t.len;
+  int n = t.len, nb = t.barCount(), nw = t.walls();
   memset(px, 0, (size_t)n * 3);
-  int nb = t.barCount();
-  bool idle = t.musAge > 1.5f;
-  for (int k = 0; k < nb; k++) {
-    int a = (int)((long)k * n / nb), b = (int)((long)(k + 1) * n / nb);      // this section: LEDs a..b-1
-    int gap = (b - a) / 6; if (gap < 1 && b - a > 2) gap = 1;                // dark LEDs at its top end
-    int room = b - a - gap; if (room < 1) room = 1;
-    uint8_t hue = (uint8_t)(nb > 1 ? k * 200 / (nb - 1) : 0);                // red (bass) round to violet (treble)
-    float fill = t.musBar[k] * room;
-    for (int j = 0; j < room; j++) {
-      float v = fill - j; if (v <= 0) break;
-      if (v > 1) v = 1;
-      RGB c = hsv(hue, (uint8_t)(150 * v));
-      uint8_t* o = px + (a + j) * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b;
+  if (t.barRepeat || nw == 1) {
+    for (int w = 0; w < nw; w++) {
+      int a = t.wallStart(w), l = t.wallStart(w + 1) - a;
+      for (int k = 0; k < nb; k++) drawBar(t, px, k, nb, a + (int)((long)k * l / nb), a + (int)((long)(k + 1) * l / nb));
     }
-    int pk = (int)(t.musPeak[k] * room); if (pk >= room) pk = room - 1;      // the peak marker
-    if (t.musPeak[k] > 0.03f && pk >= 0) { RGB c = hsv(hue, 255); uint8_t* o = px + (a + pk) * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b; }
-    if (a < n) {                                                             // each bar's first LED always glows a little: you can see where the bars are
-      uint8_t base = (uint8_t)(idle ? 14 + 8 * sinf(t.musClock * 2.0f + k) : 26);
-      RGB c = hsv(hue, base); uint8_t* o = px + a * 3;
-      if (o[0] + o[1] + o[2] < c.r + c.g + c.b) { o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+    return;
+  }
+  int per[Toy::MAX_WALL_CUTS + 1] = {}, given = 0;
+  if (nb >= nw) {                                     // everyone gets one, the rest by length (largest remainder)
+    float rem[Toy::MAX_WALL_CUTS + 1];
+    for (int w = 0; w < nw; w++) {
+      float share = (float)(nb - nw) * (t.wallStart(w + 1) - t.wallStart(w)) / n;
+      per[w] = 1 + (int)share; rem[w] = share - (int)share; given += per[w];
+    }
+    while (given < nb) { int best = 0; for (int w = 1; w < nw; w++) if (rem[w] > rem[best]) best = w; per[best]++; rem[best] = -1; given++; }
+  } else {
+    for (int g = 0; g < nb; g++) {                    // one bar each on the nb longest walls
+      int best = -1;
+      for (int w = 0; w < nw; w++) if (!per[w] && (best < 0 || t.wallStart(w + 1) - t.wallStart(w) > t.wallStart(best + 1) - t.wallStart(best))) best = w;
+      per[best] = 1;
     }
   }
+  int k = 0;
+  for (int w = 0; w < nw; w++) {
+    int a = t.wallStart(w), l = t.wallStart(w + 1) - a;
+    for (int j = 0; j < per[w]; j++, k++) drawBar(t, px, k, nb, a + (int)((long)j * l / per[w]), a + (int)((long)(j + 1) * l / per[w]));
+  }
+}
+// LED finder: faint ticks every 10 LEDs (brighter every 50, and LED 0 green) so you can count, and the LED it's
+// on in bright white. The page shows its number.
+inline void renderFinder(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  for (int i = 0; i < n; i += 10) { uint8_t* o = px + i * 3; if (i == 0) { o[1] = 60; } else if (i % 50 == 0) { o[0] = 45; o[1] = 25; } else { o[2] = 22; } }
+  int i = t.findAt; if (i < 0) i = 0; if (i >= n) i = n - 1;
+  uint8_t* o = px + i * 3; o[0] = o[1] = o[2] = 255;
 }
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
@@ -1870,6 +1936,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Pinball:    renderPinball(t, px); return;
     case Mode::Music:      renderMusic(t, px); return;
     case Mode::MusicBars:  renderBars(t, px); return;
+    case Mode::Finder:     renderFinder(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;

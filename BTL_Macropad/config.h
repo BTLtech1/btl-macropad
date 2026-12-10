@@ -218,7 +218,7 @@ inline Role roleFromId(const char* id) {
 
 const int MAX_KEYS = 15;      // an ESP32 DevKit with no dials has 15 safe pins
 const int MAX_LIGHTS = 4;
-const int TOY_MODES = 22;     // toy::Mode::Count
+const int TOY_MODES = 23;     // toy::Mode::Count
 const int TOY_WANDER = 3;     // toy::Mode::Wander: retired (moved on its own), never in the order
 
 struct Dial {
@@ -254,9 +254,27 @@ struct Config {
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
   char pagePass[33] = "";       // optional password for the settings page
   char lights[MAX_LIGHTS][40];  // WLED light IPs this pad controls (first = main)
+  // Per light, for the toy: the part of the strip it plays on (from..to, LED numbers as WLED counts them, from 0;
+  // to = -1 means the last LED), and the LED numbers where the strip turns a corner ("120, 240"), which Music bars
+  // treat as walls. Saved by light address, so they follow the light if the list is reordered.
+  int16_t toyFrom[MAX_LIGHTS] = {}; int16_t toyTo[MAX_LIGHTS] = {-1, -1, -1, -1};
+  char walls[MAX_LIGHTS][48];
+  bool barRepeat = false;       // Music bars: every wall shows all the bars (else they're shared out across the walls)
   uint8_t lightCount = 0;
-  Config() { for (auto& l : lights) l[0] = 0; memset(toyOrder, 0, sizeof(toyOrder)); }
+  Config() { for (auto& l : lights) l[0] = 0; for (auto& w : walls) w[0] = 0; memset(toyOrder, 0, sizeof(toyOrder)); }
 };
+
+// "120, 240" -> {120, 240}: the LED numbers in a light's corner list, at most `max` of them; returns how many
+inline int parseWalls(const char* s, int* out, int max) {
+  int n = 0;
+  while (*s && n < max) {
+    while (*s && (*s < '0' || *s > '9')) s++;
+    if (!*s) break;
+    long v = 0; while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); if (v > 100000) v = 100000; s++; }
+    out[n++] = (int)v;
+  }
+  return n;
+}
 
 // ---------------- Wi-Fi transmit power ----------------
 // Power steps in quarter-dBm (the unit the ESP32 uses): 2, 5, 8.5, 11, 15, 19.5 dBm.
@@ -350,6 +368,13 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["pagePass"] = c.pagePass;
   JsonArray L = doc["lights"].to<JsonArray>();
   for (int i = 0; i < c.lightCount; i++) L.add(c.lights[i]);
+  JsonObject S = doc["strips"].to<JsonObject>();
+  for (int i = 0; i < c.lightCount; i++) {
+    if (!c.toyFrom[i] && c.toyTo[i] < 0 && !c.walls[i][0]) continue;
+    JsonObject o = S[c.lights[i]].to<JsonObject>();
+    o["from"] = c.toyFrom[i]; o["to"] = c.toyTo[i]; o["walls"] = c.walls[i];
+  }
+  doc["barRepeat"] = c.barRepeat;
   JsonArray D = doc["dials"].to<JsonArray>();
   for (int i = 0; i < 2; i++) {
     JsonObject d = D.add<JsonObject>();
@@ -408,6 +433,18 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
       if (s[0] && c.lightCount < MAX_LIGHTS) copyStr(c.lights[c.lightCount++], sizeof(c.lights[0]), s);
     }
   }
+  if (doc["strips"].is<JsonObjectConst>() || doc["lights"].is<JsonArrayConst>()) {
+    JsonObjectConst S = doc["strips"];
+    for (int i = 0; i < MAX_LIGHTS; i++) {
+      JsonVariantConst o = i < c.lightCount ? S[c.lights[i]] : JsonVariantConst();
+      int f = o["from"] | 0, t = o["to"] | -1;
+      if (f < 0) f = 0; if (f > 5000) f = 5000;
+      if (t < f) t = -1; if (t > 5000) t = 5000;
+      c.toyFrom[i] = (int16_t)f; c.toyTo[i] = (int16_t)t;
+      copyStr(c.walls[i], sizeof(c.walls[0]), o["walls"] | "");
+    }
+  }
+  c.barRepeat = doc["barRepeat"] | c.barRepeat;
   if (doc["dials"].is<JsonArrayConst>()) {
     int i = 0;
     for (JsonVariantConst d : doc["dials"].as<JsonArrayConst>()) {

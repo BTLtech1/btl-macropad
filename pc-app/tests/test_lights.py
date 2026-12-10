@@ -67,6 +67,23 @@ def test_engine_draws_the_music():
     assert lights.Toy(99999).leds == lights.engine().btl_max_leds()
 
 
+def test_parts_and_corners():
+    L = lights.Light("192.168.1.5"); L.leds = 100
+    assert L.part() == (0, 100)
+    L.from_, L.to = 10, 59; assert L.part() == (10, 50)
+    L.to = 500; assert L.part() == (10, 90)
+    L.from_, L.to = 300, -1; assert L.part() == (99, 1)
+    L.from_, L.to, L.walls = 10, 59, "40, 5, 25;  70 x"
+    assert lights.wall_list(L.walls) == [40, 5, 25, 70] and L.cuts(False) == [30, 15] and L.cuts(True) == [20, 35]
+    c = app.clean_settings({"lights": [{"addr": "192.168.1.5", "from": "12", "to": 5, "walls": "9; 30 abc"}], "bar_repeat": 1})
+    assert c["lights"][0] == {"addr": "192.168.1.5", "name": "192.168.1.5", "use": True, "from": 12, "to": -1, "walls": "9, 30"} and c["bar_repeat"] is True
+    assert app.clean_settings({"lights": [{"addr": "192.168.1.5"}]})["lights"][0] == {"addr": "192.168.1.5", "name": "192.168.1.5", "use": True}
+    # the engine: walls reach Music bars, and the finder reports its LED
+    t = lights.Toy(120, 20, seed=1); t.walls([40, 70], False); t.dial(1, -4); px = t.frame(0.02)
+    assert sum(1 for i in range(120) if any(px[i * 3:i * 3 + 3])) == 2                 # idle: 2 bars, so 2 dim base LEDs
+    t = lights.Toy(50, 22); assert t.finder() == 0; t.dial(0, 4); t.dial(1, 1); assert t.finder() == 14
+
+
 def test_packets():
     px = (bytes(range(256)) * 12)[:1000 * 3]                     # 1000 LEDs
     ps = lights.dnrgb(px)
@@ -162,6 +179,18 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     assert count() == 6
     core.settings = app.clean_settings(dict(core.settings, lights_flip=True)); core.apply_settings(); time.sleep(0.5)
     assert w.frames[-1][1][4:7] == b"\0\0\0" and w.frames[-1][1][-3:] != b"\0\0\0"
+    # LED finder on part of the strip: the toy plays on LEDs 10-59 only, and the page is told which LED is lit
+    lit = lambda: [i for i in range(90) if w.frames[-1][1][4 + i * 3:7 + i * 3] == b"\xff\xff\xff"]
+    core.settings = app.clean_settings(dict(core.settings, light_mode=22, lights_flip=False, lights=[{"addr": w.addr, "use": True, "from": 10, "to": 59}])); core.apply_settings(); time.sleep(0.5)
+    f = w.frames[-1][1][4:]
+    assert len(f) == 270 and f[:30] == bytes(30) and f[60 * 3:] == bytes(90) and lit() == [10]
+    assert show.state()["lights"][0]["finder"] == 10
+    show.turn(0, 7); show.turn(1, 2); time.sleep(0.4)
+    assert lit() == [37] and show.state()["lights"][0]["finder"] == 37
+    core.settings = app.clean_settings(dict(core.settings, lights_flip=True)); core.apply_settings(); time.sleep(0.4)
+    assert lit() == [59 - 27] and show.state()["lights"][0]["finder"] == 32          # flipped: same toy LED, counted from the other end of the part
+    core.settings = app.clean_settings(dict(core.settings, lights=[{"addr": w.addr, "use": True}], lights_flip=False)); core.apply_settings(); time.sleep(0.4)
+    assert lit() == [0]                                                              # the whole strip again: a new toy, from LED 0
     show.last_sound = 0; core.settings = app.clean_settings(dict(core.settings, light_mode=15, lights_flip=False)); core.apply_settings(); time.sleep(0.3)
     # the mouse wheel: in a mode you play it reaches the toy; in a mode with a slider for that dial it moves the slider
     from http.server import ThreadingHTTPServer

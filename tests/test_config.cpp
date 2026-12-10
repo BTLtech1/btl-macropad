@@ -155,6 +155,23 @@ int main() {
   sleepBody(sb, sizeof sb, 45, false); CHECK(strcmp(sb, "{\"nl\":{\"on\":false}}") == 0);
   { Target tt; CHECK(!wledBody(makeAction(Act::Sleep, 45), sb, sizeof sb, tt)); }   // handled by the firmware (toggle)
 
+  // per-light toy part and corners, saved by the light's address
+  { Config a; copyStr(a.lights[0], 40, "192.168.1.148"); copyStr(a.lights[1], 40, "192.168.1.128"); a.lightCount = 2;
+    a.toyFrom[0] = 10; a.toyTo[0] = 199; copyStr(a.walls[0], 48, "60, 120"); a.barRepeat = true;
+    JsonDocument d; toJson(a, d);
+    Config b; fromJson(d.as<JsonVariantConst>(), b);
+    CHECK(b.toyFrom[0] == 10 && b.toyTo[0] == 199 && strcmp(b.walls[0], "60, 120") == 0 && b.barRepeat);
+    CHECK(b.toyFrom[1] == 0 && b.toyTo[1] == -1 && b.walls[1][0] == 0);
+    // the list reordered: the settings follow the address
+    JsonDocument e; e["lights"].add("192.168.1.128"); e["lights"].add("192.168.1.148"); e["strips"] = d["strips"];
+    Config c2; fromJson(e.as<JsonVariantConst>(), c2);
+    CHECK(c2.toyFrom[1] == 10 && strcmp(c2.walls[1], "60, 120") == 0 && c2.toyFrom[0] == 0);
+    // nonsense is cleaned up: a "to" before "from" means the end; huge numbers capped
+    JsonDocument g; g["lights"].add("1.2.3.4"); g["strips"]["1.2.3.4"]["from"] = 50; g["strips"]["1.2.3.4"]["to"] = 20; g["strips"]["1.2.3.4"]["walls"] = "x";
+    Config h; fromJson(g.as<JsonVariantConst>(), h); CHECK(h.toyFrom[0] == 50 && h.toyTo[0] == -1);
+    int w[12]; CHECK(parseWalls("120, 240;300 abc 9999999", w, 12) == 4 && w[0] == 120 && w[1] == 240 && w[2] == 300 && w[3] == 100000);
+    CHECK(parseWalls("", w, 12) == 0 && parseWalls("1,2,3", w, 2) == 2); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

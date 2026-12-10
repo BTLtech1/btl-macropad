@@ -64,6 +64,12 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="row" style="margin-top:8px;justify-content:flex-start"><input id="addr" placeholder="or type a light's address, like 192.168.1.50" style="flex:1;min-width:200px;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><button id="add">Add</button></div>
 <label for="lmode" style="margin-top:12px">What to play</label><select id="lmode" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></select>
 <div id="ldials"></div>
+<div id="fbox" class="row" style="display:none;margin-top:12px;padding:10px;border:1px solid var(--acc);border-radius:8px"><b id="fled"></b><span><button data-f="from">Toy starts here</button> <button data-f="to">Toy ends here</button> <button data-f="wall">Corner here</button></span></div>
+<details id="parts" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Where the toy plays on each light, and its corners</summary>
+<div class="sub" style="margin-top:6px">For each light: which LEDs the toy uses (the rest stay dark while it plays), and the LED numbers where the strip goes round a corner. <b>Music bars</b> treat the corners as walls. To find the numbers, pick <b>LED finder</b> above: it lights one LED you move with the mouse wheel, shows its number, and the buttons fill it in here. WLED counts LEDs from 0.</div>
+<div id="partrows"></div>
+<label for="brep" style="margin-top:10px">Music bars with corners</label><select id="brep" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><option value="0">Share the bars out across the walls (no bar goes round a corner)</option><option value="1">Every wall shows all the bars</option></select>
+</details>
 <div id="mbox" tabindex="0" style="margin-top:12px;border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;outline:none">
 <b id="mtitle">Play with your mouse: click here</b><div class="sub" id="mhint">Then the mouse wheel is the toy's dial, and Shift + wheel (or the A and D keys) is the second dial. Esc lets go.</div></div>
 <label class="chk"><input type="checkbox" id="lflip"> Flip the toy end for end (whatever is picked above runs the other way along the strip)</label>
@@ -236,6 +242,20 @@ function barNote(e,n){const parts=[];for(let k=0;k<n;k++){const at=n>1?k*5/(n-1)
     else{const lo=Math.floor(at),f=at-lo,A=BANDS[lo][0],B=BANDS[lo+1][0];parts.push(f<0.35?"mostly "+A+", some "+B:f>0.65?"mostly "+B+", some "+A:A+" + "+B)}}
   e.innerHTML="";e.append(mk("b",{text:"Left to right: "}),parts.join(" · ")+".",mk("br"),
     n==6?"One bar per pitch range the app hears.":n<6?"Fewer bars than ranges, so some ranges aren't shown.":"The app hears six ranges, so above 6 the extra bars are blends of their two neighbours: smoother to look at, but no new detail.")}
+let pkey="",fAt=null;
+function setParts(f){if(!last)return;touched=Date.now();pkey="";post("/set",{lights:last.settings.lights.map(f)})}
+function showParts(w,S){const fb=$("#fbox"),on=w.on&&w.mode==22,lit=w.lights.filter(l=>l.use&&l.finder>=0);fb.style.display=on&&lit.length?"":"none";
+  if(on&&lit.length){fAt=lit[0];$("#fled").textContent=lit.map(l=>"LED "+l.finder+" on "+l.name).join(" · ")}else fAt=null;
+  if(document.activeElement&&document.activeElement.closest("#partrows"))return;
+  if(Date.now()-touched>1500)$("#brep").value=S.settings.bar_repeat?"1":"0";
+  const ls=S.settings.lights,key=JSON.stringify([ls,w.lights.map(l=>l.leds)]);if(key==pkey)return;pkey=key;const box=$("#partrows");box.textContent="";
+  ls.forEach(l=>{const n=(w.lights.find(x=>x.addr==l.addr)||{}).leds||0;
+    const num=(v,ph,k)=>mk("input",{type:"number",min:0,value:v==null||v<0?"":v,placeholder:ph,style:"width:84px;font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)",onchange:e=>setParts(x=>x.addr==l.addr?{...x,[k]:e.target.value===""?(k=="to"?-1:0):+e.target.value}:x)});
+    box.append(mk("div",{style:"margin-top:10px;font-weight:600",text:l.name+(n?" ("+n+" LEDs)":"")}),mk("div",{className:"prow"},mk("span",{text:"Toy from LED",style:"min-width:0;font-weight:400"}),num(l.from||0,"0","from"),mk("span",{text:"to",style:"min-width:0;font-weight:400"}),num(l.to,n?String(n-1):"the end","to"),
+      mk("span",{text:"corners at",style:"min-width:0;font-weight:400"}),mk("input",{type:"text",value:l.walls||"",placeholder:"e.g. 120, 240",style:"width:150px;font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)",onchange:e=>setParts(x=>x.addr==l.addr?{...x,walls:e.target.value}:x)})))})}
+$("#brep").addEventListener("change",e=>{touched=Date.now();post("/set",{bar_repeat:e.target.value=="1"})});
+document.querySelectorAll("#fbox button").forEach(b=>b.addEventListener("click",()=>{if(!fAt)return;const what=b.dataset.f,n=fAt.finder;$("#parts").open=true;
+  setParts(x=>{if(x.addr!=fAt.addr)return x;if(what=="from")return{...x,from:n};if(what=="to")return{...x,to:n};const w=String(x.walls||"").split(/[^0-9]+/).filter(v=>v!=="").map(Number);if(!w.includes(n))w.push(n);return{...x,walls:w.sort((a,c)=>a-c).join(", ")}})}));
 let lkey="";
 function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent="";return}
   if(Date.now()-touched>1500)$("#lon").checked=w.on;
@@ -246,7 +266,7 @@ function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent=""
   const use=w.lights.filter(l=>l.use);
   $("#lstat").textContent=!w.engine?w.engine_error:!w.on?(use.length?"Off. Tick the box above to start playing on your lights.":"Press Find my lights to get started."):!use.length?"No lights ticked yet. Press Find my lights.":w.playing?"Playing on "+use.filter(l=>l.state=="on").length+" light"+(use.filter(l=>l.state=="on").length==1?"":"s")+".":w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
   $("#lstat").style.color=!w.engine?"var(--bad)":w.playing?"var(--ok)":"";
-  const key=JSON.stringify(w.lights);if(key==lkey)return;lkey=key;box.textContent="";
+  showParts(w,s);const key=JSON.stringify(w.lights.map(l=>({...l,finder:0})));if(key==lkey)return;lkey=key;box.textContent="";
   for(const l of w.lights){const row=document.createElement("label");row.className="chk";row.style.marginTop="6px";
     const c=document.createElement("input");c.type="checkbox";c.checked=l.use;c.addEventListener("change",()=>setLights(x=>x.addr==l.addr?{...x,use:c.checked}:x));
     const t=document.createElement("span");t.textContent=l.name+(l.leds?" · "+l.leds+" LEDs":"")+" · "+l.addr+(l.state=="failed"?" · "+l.error:"");if(l.state=="failed")t.style.color="var(--bad)";
