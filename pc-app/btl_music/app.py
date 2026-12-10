@@ -16,6 +16,7 @@ from .link import Packer, PORT, EVENTS
 from .page import PAGE
 from . import lights as lightlib
 from . import update as updater
+from . import pad as padlib
 
 UI_PORT = 8777
 CLIP_SECONDS = 20
@@ -60,7 +61,7 @@ def settings_path():
     return os.path.join(base, APP_NAME, "settings.json")
 
 
-DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "auto_update": True, "lights": [], "lights_on": False, "lights_flip": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
+DEFAULTS = {"sensitivity": 1.0, "delay_ms": 0, "auto_update": True, "pad": padlib.default_layout(), "lights": [], "lights_on": False, "lights_flip": False, "light_dials": lightlib.clean_dials(None), "light_mode": lightlib.MODE_MUSIC}
 
 
 def load_settings(path=None):
@@ -85,6 +86,7 @@ def clean_settings(s):
             seen.append({"addr": a, "name": str(d.get("name") or a)[:40], "use": bool(d.get("use", True))})
     out["lights"] = seen
     out["auto_update"] = bool(s.get("auto_update", True))
+    out["pad"] = padlib.clean_layout(s.get("pad"))
     out["lights_on"] = bool(s.get("lights_on", False))
     out["lights_flip"] = bool(s.get("lights_flip", False))
     out["light_dials"] = lightlib.clean_dials(s.get("light_dials"))
@@ -224,6 +226,8 @@ class Core:
         self.skip_version = None
         self.just_updated = False                  # this run was started by an update: don't update again (no loops)
         self.args = []                             # how it was started, to start the new version the same way
+        self.pad = padlib.Pad(self)                # the on-screen macropad
+        self.numpad = None                         # the keyboard's number pad as its keys (Windows; set up in main)
         self.found = -1                            # how many lights the last search found (-1 = not searched yet)
         self.apply_settings()
 
@@ -231,6 +235,17 @@ class Core:
         self.an.sens = self.settings["sensitivity"]
         self.sender.delay = self.settings["delay_ms"] / 1000.0
         if self.show: self.show.configure(self.settings["lights"], self.settings["lights_on"], self.settings["light_mode"], self.settings["lights_flip"], self.settings["light_dials"])
+
+    def change(self, **kw):
+        """Changes some settings, as the page's /set does."""
+        self.settings = clean_settings(dict(self.settings, **kw)); self.apply_settings(); save_settings(self.settings)
+
+    def numpad_key(self, name):
+        """A number-pad key while pad mode is on: + and - turn the first dial, the rest press the key tied to them."""
+        if name in "+-":
+            dials = self.settings["pad"]["dials"]
+            self.pad.turn_role(dials[0]["role"] if dials else "bri", 1 if name == "+" else -1)
+        else: self.pad.press(num=name)
 
     def install_update(self):
         """Downloads the new version, puts it in this one's place, starts it and quits. False (with update_error set) if it can't."""
@@ -312,7 +327,8 @@ class Core:
                 "silent": self.silent, "counts": self.counts, "levels": self.levels, "sent": self.sender.sent, "bpm": round(self.bpm, 1),
                 "networks": local_addresses() if self.sender.targets is None else self.sender.targets,
                 "settings": self.settings, "autostart": autostart_get(),
-                "show": dict(self.show.state(), found=self.found, modes=lightlib.mode_groups()) if self.show else None}
+                "show": dict(self.show.state(), found=self.found, modes=lightlib.mode_groups()) if self.show else None,
+                "pad": dict(self.pad.state(), numpad=self.numpad.state() if self.numpad else {"mode": False, "available": False, "error": ""})}
 
 
 # ---------- where the sound comes from ----------
@@ -366,6 +382,7 @@ def make_handler(core):
         def do_GET(self):
             if self.path == "/": return self._send(200, PAGE, "text/html; charset=utf-8")
             if self.path == "/state": return self._send(200, json.dumps(core.state()))
+            if self.path == "/pad/names": return self._send(200, json.dumps(core.pad.fetch_names()))
             self._send(404, "{}")
 
         def do_POST(self):
@@ -377,6 +394,18 @@ def make_handler(core):
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
                 return self._send(200, json.dumps(core.state()))
+            if self.path.startswith("/pad/"):          # the on-screen macropad
+                try:
+                    if self.path == "/pad/press": ok = core.pad.press(key_id=int(body["id"]))
+                    elif self.path == "/pad/turn": ok = core.pad.turn(int(body["id"]), int(body["n"]))
+                    elif self.path == "/pad/aim": core.pad.set_aim(int(body["i"])); ok = True
+                    elif self.path == "/pad/save": core.change(pad=body.get("pad")); ok = True
+                    elif self.path == "/pad/mode":
+                        if core.numpad: core.numpad.set_mode(bool(body.get("on")))
+                        ok = bool(core.numpad)
+                    else: return self._send(404, "{}")
+                except Exception: return self._send(400, "{}")
+                return self._send(200, json.dumps({"ok": bool(ok)}))
             if self.path == "/turn":                   # the mouse wheel on the page: {d: which dial, n: clicks}
                 try: which, n = int(body.get("d", 0)) & 1, max(-60, min(60, int(body.get("n", 0))))
                 except Exception: return self._send(400, "{}")
@@ -455,6 +484,7 @@ def main(argv=None):
     show = lightlib.Show(); show.start()
     core = Core(sender, load_settings(), show)
     core.args = list(argv); core.just_updated = updated
+    core.numpad = padlib.NumPad(core.numpad_key, lambda on: None); core.numpad.start()
     srv = ThreadingHTTPServer(("127.0.0.1", UI_PORT), make_handler(core))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=update_loop, args=(core,), daemon=True).start()

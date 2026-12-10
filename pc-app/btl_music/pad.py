@@ -1,0 +1,343 @@
+"""An on-screen macropad: keys and dials you lay out yourself, that run WLED lights directly.
+
+It is also a way to try a pad before building one: the layout is in millimetres, so what you arrange and use
+here is what the page exports as a drawing for the case.
+
+The layout (saved with the settings):
+    {"keys":  [{"id", "x", "y", "label", "act": {"t", ...}, "num"}],     x, y = the centre, in mm
+     "dials": [{"id", "x", "y", "role"}]}
+"num" ties a key to a key of the keyboard's number pad ("0"-"9", ".", "*", "/"), used while pad mode is on.
+
+Actions ("t"): none, preset (n), toggle, on, off, bri (n = percent), fx (n), fxnext, fxprev, pal (n), palnext,
+color (c = "#rrggbb"), toy (n = a toy mode, played by this app), toystop, aim (next light), aimlight (n = light
+number, 0 = all), mirror, json (b = a WLED command).
+Dial roles: bri, speed, fx, pal, toy (the toy's dial), toy2 (its second dial).
+"""
+import json, queue, threading, time
+
+from . import lights as lightlib
+
+PITCH = 19.05                      # mm between key centres on a normal keyboard
+KEY_MM, CUTOUT_MM, DIAL_MM, DIAL_HOLE_MM = 17.0, 14.0, 20.0, 7.0
+MAX_KEYS, MAX_DIALS = 24, 4        # on screen; a real pad has fewer (see PINS)
+PINS = 15                          # an ESP32 DevKit has 15 safe pins: a key takes 1, a dial 3 (two for turning, one for its push)
+REAL_DIALS = 2                     # the pad firmware reads two dials
+NUMS = ("", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "*", "/")
+ACTS = ("none", "preset", "toggle", "on", "off", "bri", "fx", "fxnext", "fxprev", "pal", "palnext", "color",
+        "toy", "toystop", "aim", "aimlight", "mirror", "json")
+ROLES = ("bri", "speed", "fx", "pal", "toy", "toy2")
+BRI_MIN = 5                        # the dial bottoms out here: it dims, it never switches the light off
+
+
+def default_layout():
+    """A 3 x 3 of keys laid out like the number pad's 7 8 9 / 4 5 6 / 1 2 3, presets 1-9, and two dials above."""
+    keys = []
+    for row, nums in enumerate(("789", "456", "123")):
+        for col, num in enumerate(nums):
+            n = row * 3 + col + 1
+            keys.append({"id": n, "x": round(col * PITCH, 2), "y": round(26 + row * PITCH, 2), "label": "", "act": {"t": "preset", "n": n}, "num": num})
+    return {"keys": keys, "dials": [{"id": 101, "x": 0.0, "y": 0.0, "role": "bri"}, {"id": 102, "x": round(2 * PITCH, 2), "y": 0.0, "role": "fx"}]}
+
+
+def clean_act(a):
+    if not isinstance(a, dict) or a.get("t") not in ACTS: return {"t": "none"}
+    t, out = a["t"], {"t": a["t"]}
+    def num(lo, hi, dflt):
+        try: return max(lo, min(hi, int(a.get("n", dflt))))
+        except Exception: return dflt
+    if t == "preset": out["n"] = num(1, 250, 1)
+    elif t == "bri": out["n"] = num(1, 100, 50)
+    elif t in ("fx", "pal"): out["n"] = num(0, 255, 0)
+    elif t == "toy": out["n"] = num(0, 99, lightlib.MODE_MUSIC) if num(0, 99, -1) in lightlib.MODES else lightlib.MODE_MUSIC
+    elif t == "aimlight": out["n"] = num(0, lightlib.MAX_LIGHTS, 0)
+    elif t == "color":
+        c = str(a.get("c", "#ffffff")).lower()
+        out["c"] = c if len(c) == 7 and c[0] == "#" and all(ch in "0123456789abcdef" for ch in c[1:]) else "#ffffff"
+    elif t == "json":
+        b = str(a.get("b", ""))[:300]
+        try: ok = isinstance(json.loads(b), dict)
+        except Exception: ok = False
+        out["b"] = b if ok else "{}"
+    return out
+
+
+def clean_layout(p):
+    """Whatever was saved (or sent by the page), made safe: known actions, sane numbers, positions on the board."""
+    if not isinstance(p, dict) or not isinstance(p.get("keys"), list) or not isinstance(p.get("dials"), list): return default_layout()
+    def pos(d, k):
+        try: return round(max(-300.0, min(300.0, float(d.get(k, 0)))), 2)
+        except Exception: return 0.0
+    used, out = set(), {"keys": [], "dials": []}
+    def ident(d, base):
+        try: i = int(d.get("id", 0))
+        except Exception: i = 0
+        if i <= 0 or i in used: i = next(n for n in range(base, base + 1000) if n not in used)
+        used.add(i); return i
+    for d in p["keys"][:MAX_KEYS]:
+        if not isinstance(d, dict): continue
+        num = str(d.get("num", ""))
+        out["keys"].append({"id": ident(d, 1), "x": pos(d, "x"), "y": pos(d, "y"), "label": str(d.get("label", ""))[:14],
+                            "act": clean_act(d.get("act")), "num": num if num in NUMS else ""})
+    for d in p["dials"][:MAX_DIALS]:
+        if not isinstance(d, dict): continue
+        out["dials"].append({"id": ident(d, 101), "x": pos(d, "x"), "y": pos(d, "y"), "role": d.get("role") if d.get("role") in ROLES else "bri"})
+    return out
+
+
+def pins_needed(layout):
+    return len(layout["keys"]) + 3 * len(layout["dials"])
+
+
+def wled_body(act):
+    """The WLED command for an action, or None for the ones that aren't a plain command."""
+    t = act.get("t")
+    if t == "preset": return {"ps": act["n"]}
+    if t == "toggle": return {"on": "t"}
+    if t == "on": return {"on": True}
+    if t == "off": return {"on": False}
+    if t == "bri": return {"on": True, "bri": max(BRI_MIN, round(act["n"] * 2.55))}
+    if t == "fx": return {"seg": {"fx": act["n"]}}
+    if t == "fxnext": return {"seg": {"fx": "~"}}
+    if t == "fxprev": return {"seg": {"fx": "~-"}}
+    if t == "pal": return {"seg": {"pal": act["n"]}}
+    if t == "palnext": return {"seg": {"pal": "~"}}
+    if t == "color":
+        c = act["c"]
+        return {"on": True, "seg": {"fx": 0, "col": [[int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)]]}}
+    if t == "json": return json.loads(act["b"])
+    return None
+
+
+def step_bri(bri, clicks):
+    """One dial click: 8 steps of 255, finer near the bottom, never below BRI_MIN."""
+    for _ in range(abs(clicks)):
+        bri += (1 if clicks > 0 else -1) * (2 if bri <= 32 else 8)
+    return max(BRI_MIN, min(255, bri))
+
+
+class Pad:
+    """Runs the on-screen pad's presses and turns. Everything that talks to a light happens on one worker thread."""
+
+    def __init__(self, core, post=None, get=None):
+        self.core = core
+        self.aim = -1                                  # -1 = every ticked light, else an index into the saved lights
+        self.post = post or (lambda addr, body: lightlib.http_json(addr, "/json/state", body, timeout=1.5))
+        self.get = get or (lambda addr, path: lightlib.http_json(addr, path, timeout=1.5))
+        self.q = queue.Queue()
+        self.turns = {}                                # dial role -> clicks not yet sent
+        self.bri = {}                                  # addr -> (brightness, when it was read)
+        self.last = ""                                 # what the last press did, for the page
+        self.error = ""
+        self.names = None; self.names_at = 0
+        self.lock = threading.Lock()
+        threading.Thread(target=self._work, daemon=True).start()
+
+    # --- which lights ---
+    def lights(self):
+        return [d for d in self.core.settings["lights"] if d.get("use")]
+
+    def targets(self):
+        ls = self.core.settings["lights"]
+        if 0 <= self.aim < len(ls): return [ls[self.aim]["addr"]]
+        return [d["addr"] for d in self.lights()]
+
+    def set_aim(self, i):
+        ls = self.core.settings["lights"]
+        self.aim = i if 0 <= i < len(ls) else -1
+        self.bri.clear()
+        self.q.put(("wink", self.targets()))
+
+    # --- input ---
+    def layout(self): return self.core.settings["pad"]
+
+    def press(self, key_id=None, num=None):
+        """A key, by its id (a click on the page) or by its number-pad key. True if there is such a key."""
+        for k in self.layout()["keys"]:
+            if (key_id is not None and k["id"] == key_id) or (num is not None and num != "" and k["num"] == num):
+                self.run(k["act"]); return True
+        return False
+
+    def turn(self, dial_id, clicks):
+        for d in self.layout()["dials"]:
+            if d["id"] == dial_id: self.turn_role(d["role"], clicks); return True
+        return False
+
+    def turn_role(self, role, clicks):
+        clicks = max(-30, min(30, int(clicks)))
+        if not clicks: return
+        if role in ("toy", "toy2"):
+            if self.core.show: self.core.show.turn(1 if role == "toy2" else 0, clicks)
+            return
+        with self.lock: self.turns[role] = self.turns.get(role, 0) + clicks
+        self.q.put(("turns", None))
+
+    def run(self, act):
+        t = act.get("t")
+        self.last = t or ""
+        if t == "toy": self.core.change(light_mode=act["n"], lights_on=True)
+        elif t == "toystop": self.core.change(lights_on=False)
+        elif t == "aim":
+            n = len(self.core.settings["lights"])
+            self.set_aim(-1 if n < 2 or self.aim + 1 >= n else self.aim + 1)
+        elif t == "aimlight": self.set_aim(act["n"] - 1)
+        elif t == "mirror": self.q.put(("mirror", None))
+        else:
+            body = wled_body(act)
+            if body is not None: self.q.put(("post", (self.targets(), body)))
+
+    # --- the worker ---
+    def _send(self, addrs, body):
+        bad = []
+        for a in addrs:
+            try: self.post(a, body)
+            except Exception: bad.append(a)
+        self.error = ("Couldn't reach " + ", ".join(bad)) if bad else ""
+        if "bri" in body or "ps" in body or "on" in body: self.bri.clear()
+
+    def _bri(self, addr):
+        b = self.bri.get(addr)
+        if b and time.monotonic() - b[1] < 5: return b[0]
+        st = self.get(addr, "/json/state")
+        return int(st.get("bri", 128))
+
+    def _turns(self):
+        with self.lock: turns, self.turns = self.turns, {}
+        addrs = self.targets()
+        for role, n in turns.items():
+            if role == "bri":
+                for a in addrs:
+                    try:
+                        b = step_bri(self._bri(a), n)
+                        self.post(a, {"bri": b}); self.bri[a] = (b, time.monotonic()); self.error = ""
+                    except Exception: self.error = "Couldn't reach " + a
+            elif role == "speed": self._send(addrs, {"seg": {"sx": "~" + str(max(-250, min(250, n * 10)))}})
+            else:
+                for _ in range(min(abs(n), 6)): self._send(addrs, {"seg": {role: "~" if n > 0 else "~-"}})
+
+    def _wink(self, addrs):
+        """The picked light(s) dip and come back, so the room shows what the pad is aimed at."""
+        dipped = []
+        for a in addrs:
+            try:
+                st = self.get(a, "/json/state")
+                if not st.get("on"): continue
+                b = int(st.get("bri", 128))
+                self.post(a, {"bri": max(1, b // 6), "tt": 0}); dipped.append((a, b))
+            except Exception: pass
+        if dipped: time.sleep(0.26)
+        for a, b in dipped:
+            try: self.post(a, {"bri": b, "tt": 2})
+            except Exception: pass
+
+    def _mirror(self):
+        """Every other ticked light takes on the first one's look and follows it from then on (WLED sync)."""
+        ls = [d["addr"] for d in self.lights()]
+        if len(ls) < 2: self.error = "Mirror needs at least two ticked lights"; return
+        try:
+            st = self.get(ls[0], "/json/state"); seg = (st.get("seg") or [{}])[0]
+            body = {"on": st.get("on", True), "bri": st.get("bri", 128), "udpn": {"recv": True},
+                    "seg": {k: seg[k] for k in ("fx", "pal", "sx", "ix", "col") if k in seg}}
+            self._send(ls[1:], body)
+            self.post(ls[0], {"udpn": {"send": True}})
+        except Exception: self.error = "Couldn't reach " + ls[0]
+
+    def _work(self):
+        while True:
+            what, arg = self.q.get()
+            try:
+                if what == "post": self._send(*arg)
+                elif what == "turns": self._turns()
+                elif what == "wink": self._wink(arg)
+                elif what == "mirror": self._mirror()
+            except Exception as e:
+                self.error = f"{type(e).__name__}: {e}"
+            self.q.task_done()
+
+    # --- names for the page's drop-downs ---
+    def fetch_names(self):
+        if self.names and time.monotonic() - self.names_at < 60: return self.names
+        ls = self.lights() or self.core.settings["lights"]
+        out = {"fx": [], "pal": [], "presets": {}}
+        if ls:
+            a = ls[0]["addr"]
+            try:
+                out["fx"] = [str(x)[:40] for x in self.get(a, "/json/eff")][:256]
+                out["pal"] = [str(x)[:40] for x in self.get(a, "/json/pal")][:256]
+                pre = self.get(a, "/presets.json")
+                out["presets"] = {k: str(v.get("n") or ("Preset " + k))[:40] for k, v in pre.items() if k.isdigit() and int(k) > 0 and isinstance(v, dict) and v}
+                self.names, self.names_at = out, time.monotonic()
+            except Exception: pass
+        return out
+
+    def state(self):
+        lay = self.layout()
+        return {"layout": lay, "aim": self.aim, "last": self.last, "error": self.error, "pins": pins_needed(lay), "pins_max": PINS,
+                "real_dials": REAL_DIALS, "mm": {"pitch": PITCH, "key": KEY_MM, "cutout": CUTOUT_MM, "dial": DIAL_MM, "hole": DIAL_HOLE_MM},
+                "nums": NUMS, "roles": ROLES, "acts": ACTS, "max_keys": MAX_KEYS, "max_dials": MAX_DIALS}
+
+
+# ---------- the keyboard's number pad (Windows) ----------
+VK = {0x60 + i: str(i) for i in range(10)}
+VK.update({0x6A: "*", 0x6B: "+", 0x6D: "-", 0x6E: ".", 0x6F: "/"})
+TOGGLE_VK, TOGGLE_MODS = 0x6A, 0x0001 | 0x0002         # Ctrl + Alt + number-pad *  switches pad mode
+
+
+class NumPad(threading.Thread):
+    """While pad mode is on, the number pad's keys belong to the pad (so they no longer type numbers anywhere):
+    0-9 . * / press the keys tied to them, + and - turn the first dial. Ctrl+Alt+numpad * switches it on and off.
+    NumLock has to be on, or Windows reports those keys as arrows and Home/End instead."""
+
+    def __init__(self, on_key, on_toggle):
+        super().__init__(daemon=True)
+        self.on_key, self.on_toggle = on_key, on_toggle
+        self.mode = False
+        self.want = False
+        self.error = ""
+        self.available = False
+        self.tid = 0
+
+    def set_mode(self, on):
+        self.want = bool(on)
+        if self.tid:
+            import ctypes
+            ctypes.windll.user32.PostThreadMessageW(self.tid, 0x8001, 0, 0)        # WM_APP + 1: look at self.want
+
+    def run(self):
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        except Exception:
+            self.error = "The number pad can only be used on Windows."; return
+        self.tid = kernel32.GetCurrentThreadId()
+        msg = wintypes.MSG()
+        user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)                      # makes this thread's message queue
+        if user32.RegisterHotKey(None, 1, TOGGLE_MODS | 0x4000, TOGGLE_VK): self.available = True
+        else: self.error = "Ctrl+Alt+numpad * is taken by another program, so use the button to switch."; self.available = True
+        ids = {}
+        def apply():
+            if self.want and not self.mode:
+                failed = []
+                for i, (vk, name) in enumerate(VK.items()):
+                    rep = 0 if name in "+-" else 0x4000                            # + and - repeat while held; the rest fire once
+                    if user32.RegisterHotKey(None, 100 + i, rep, vk): ids[100 + i] = name
+                    else: failed.append(name)
+                self.mode = True
+                self.error = ("Another program has these number-pad keys: " + " ".join(failed)) if failed else ""
+            elif not self.want and self.mode:
+                for i in list(ids): user32.UnregisterHotKey(None, i); ids.pop(i)
+                self.mode = False; self.error = ""
+        apply()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            if msg.message == 0x8001: apply()
+            elif msg.message == 0x0312:                                            # WM_HOTKEY
+                if msg.wParam == 1:
+                    self.want = not self.mode; apply()
+                    try: self.on_toggle(self.mode)
+                    except Exception: pass
+                elif msg.wParam in ids:
+                    try: self.on_key(ids[msg.wParam])
+                    except Exception: pass
+
+    def state(self):
+        return {"mode": self.mode, "available": self.available, "error": self.error}

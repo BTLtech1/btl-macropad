@@ -41,6 +41,7 @@ jobs:
           python tests/test_link.py
           python tests/test_app.py
           python tests/test_lights.py
+          python tests/test_pad.py
       - name: Package BTL-Music.exe
         working-directory: pc-app
         run: pyinstaller --onefile --noconsole --name BTL-Music --collect-all soundcard --add-binary "btl_music/btl_toy.dll;btl_music" run.py
@@ -54,9 +55,24 @@ jobs:
             Start-Sleep -Milliseconds 500
             try { $s = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2; if ($s.sent -gt 50 -and $s.counts.kick -gt 2 -and $s.show.engine) { $ok = $true; break } } catch {}
           }
+          # the on-screen pad: its number-pad listener starts, and pad mode switches on and off
+          $np = "not tried"
+          try {
+            Invoke-RestMethod http://127.0.0.1:8777/pad/mode -Method Post -ContentType 'application/json' -Body '{"on": true}' -TimeoutSec 2 | Out-Null
+            Start-Sleep -Milliseconds 800
+            $s2 = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2
+            Invoke-RestMethod http://127.0.0.1:8777/pad/mode -Method Post -ContentType 'application/json' -Body '{"on": false}' -TimeoutSec 2 | Out-Null
+            Start-Sleep -Milliseconds 800
+            $s3 = Invoke-RestMethod http://127.0.0.1:8777/state -TimeoutSec 2
+            $s2.pad.numpad | ConvertTo-Json
+            if ($s2.pad.numpad.available -and $s2.pad.numpad.mode -and -not $s3.pad.numpad.mode -and $s2.pad.layout.keys.Count -eq 9) { $np = "ok" } else { $np = "failed" }
+          } catch { $np = "error: $_" }
           if ($s) { $s | ConvertTo-Json -Depth 4 }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           if (-not $ok) { throw "BTL-Music.exe did not start sending" }
+          Write-Host "number pad check: $np"
+          # (a build machine may have no keyboard session to register keys in, so this warns rather than stops the release)
+          if ($np -ne "ok") { Write-Host "::warning::The number-pad listener did not switch on in the packaged app: $np" }
       - name: The packaged app updates itself (a pretend newer version served from this machine)
         working-directory: pc-app
         shell: pwsh

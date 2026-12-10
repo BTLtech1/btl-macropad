@@ -23,6 +23,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin-top:8px;white-space:pre-wrap}
 .chk{display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px}
+#padbox{position:relative;margin:14px auto 6px;touch-action:none;user-select:none}
+.pk,.pd{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:11px;line-height:1.15;overflow:hidden;padding:2px}
+.pk{border-radius:7px}.pd{border-radius:50%;border-width:2px}.pk span,.pd span{max-height:100%;overflow:hidden;overflow-wrap:anywhere}
+.pk:hover,.pd:hover{border-color:var(--acc)}.pk.hit{background:var(--acc);color:#fff}.pk.sel,.pd.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.pk i{position:absolute;right:3px;bottom:1px;font-style:normal;font-size:9px;color:var(--mute)}
+.pd b{position:absolute;left:6px;bottom:2px;font-size:15px;padding:0 3px;color:var(--mute)}.pd b:hover{color:var(--acc)}
+.prow{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}.prow span{min-width:130px;font-weight:600}
+.prow select,.prow input[type=text],.prow input[type=number]{font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%}
+#paim{font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 </style></head><body><main>
 <h1>BTL Music <span id="ver" style="font-size:14px;font-weight:400;color:var(--mute)"></span></h1><div class="sub">Windows PC only. Listens to what this computer is playing and makes your lights follow it, on their own or through a BTL Macropad.</div>
 
@@ -61,6 +70,20 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="sub">This flips the direction of the normal WLED effects on the ticked lights. A WLED preset that has its own direction saved will set it back when you pick it.</div>
 <div class="sub" style="margin-top:8px">With Music, the lights are only taken over while something is playing; a few seconds after it stops they go back to what they were doing. The other choices play by themselves until you untick the box. A BTL Macropad running its own toy on the same light steps aside while this is playing (pad firmware 1.22.2 on).</div></div>
 
+<div class="card"><h2>Pad</h2>
+<div class="sub">An on-screen macropad for your lights. Click a key, scroll over a dial. It's also a way to try a layout before you build a real pad: arrange it, use it for a while, then save the drawing for the case.</div>
+<div class="row" style="justify-content:flex-start;margin-top:10px"><span>Acts on</span><select id="paim"></select><button id="pmode"></button></div>
+<div class="sub" id="pmodehint" style="margin-top:6px"></div>
+<div id="padbox"></div>
+<div class="sub" id="pmsg"></div>
+<label class="chk"><input type="checkbox" id="pedit"> Arrange and set up</label>
+<div id="ptools" style="display:none">
+<div class="row" style="justify-content:flex-start;margin-top:10px"><button id="paddkey">Add a key</button><button id="padddial">Add a dial</button><button id="psvg">Save drawing (SVG)</button><button id="pdxf">Save drawing (DXF)</button></div>
+<div class="sub" id="ppins" style="margin-top:8px"></div>
+<div id="ped" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"></div>
+<div class="sub" style="margin-top:8px">The drawing is at real size in millimetres: a 14 mm square hole for each key switch (keys sit 19.05 mm apart by default) and a 7 mm hole for each dial, with the knob's outline dashed. Import it into your CAD program as a sketch and build the case around it.</div>
+</div></div>
+
 <div class="card"><h2>Settings</h2>
 <label for="sens">How much it picks up</label><input type="range" id="sens" min="0.3" max="3" step="0.05">
 <div class="ends"><span>Only the obvious hits</span><span>Every little sound</span></div>
@@ -88,7 +111,7 @@ function show(s){
   for(const k of["volume","bass","mid","high"])$("#b_"+k).style.width=Math.round(Math.min(1,s.levels[k])*100)+"%";
   if(Date.now()-touched>1500){$("#sens").value=s.settings.sensitivity;$("#delay").value=s.settings.delay_ms;$("#auto").checked=s.autostart}
   $("#delayv").textContent=(+$("#delay").value)+" ms";
-  showLights(s);
+  showLights(s);padShow(s);
   $("#ver").textContent="version "+s.version+(s.update?"":s.latest?(s.just_updated?" · just updated":" · up to date"):s.checked?" · couldn't check for updates":"");
   $("#updcard").style.display=s.update?"":"none";if(s.update){$("#updtxt").textContent="Version "+s.latest+" is out (you have "+s.version+").";$("#updlink").href=s.download;
     $("#updsub").textContent=s.updating||s.update_error||(s.can_update?"Update now swaps it in and restarts by itself; it takes a few seconds and your settings are kept.":"Download it, quit this one (button at the bottom), then open the new file. Your settings are kept.");
@@ -109,6 +132,91 @@ document.addEventListener("keydown",e=>{if(!mOn)return;if(e.key=="Escape"){mSet(
   const k2={d:1,w:1,a:-1,s:-1}[(e.key||"").toLowerCase()];if(k2&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();mAcc[1]+=k2}});
 window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;mAdd(e.shiftKey?1:0,-dy)},{passive:false});
 $("#revon").addEventListener("click",()=>post("/reverse",{on:true}));$("#revoff").addEventListener("click",()=>post("/reverse",{on:false}));
+// ---------- the on-screen pad ----------
+const PX=3.2,ACTL={none:"Nothing",preset:"WLED preset",toggle:"Light on/off",on:"Light on",off:"Light off",bri:"Set brightness",fx:"Effect",fxnext:"Next effect",fxprev:"Previous effect",pal:"Palette",palnext:"Next palette",color:"Colour",toy:"Play a toy mode",toystop:"Stop the toy",aim:"Which light: next",aimlight:"Which light: pick one",mirror:"Other lights copy the first",json:"Custom WLED command"},
+  ROLEL={bri:"Brightness",speed:"Effect speed",fx:"Effect",pal:"Palette",toy:"Toy dial",toy2:"Toy's 2nd dial"};
+let PAD=null,PI=null,pSel=null,pEdit=false,pTouched=0,pNames={fx:[],pal:[],presets:{}},pKey="",pDrag=null,pOrg={x:0,y:0},pSaveT=0,pAimKey="",pAcc={},pBusy=false;
+const mk=(t,a,...kids)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a||{})){if(k=="style")e.style.cssText=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(k=="text")e.textContent=v;else e[k]=v}e.append(...kids);return e};
+function toyName(n){for(const[,l]of(last&&last.show?last.show.modes:[]))for(const[k,v]of l)if(k==n)return v.replace(/ \(.*/,"");return"Toy "+n}
+function lightName(i){const l=last&&last.settings.lights[i];return l?l.name:"Light "+(i+1)}
+function actText(a){switch(a.t){case"preset":return pNames.presets[a.n]||"Preset "+a.n;case"bri":return a.n+"%";case"fx":return pNames.fx[a.n]||"Effect "+a.n;case"pal":return pNames.pal[a.n]||"Palette "+a.n;
+  case"color":return"";case"toy":return toyName(a.n);case"aimlight":return a.n>0?lightName(a.n-1):"All lights";case"json":return"Custom";default:return ACTL[a.t]||""}}
+function padBounds(){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const m=PI.mm;for(const k of PAD.keys){x0=Math.min(x0,k.x-m.key/2);y0=Math.min(y0,k.y-m.key/2);x1=Math.max(x1,k.x+m.key/2);y1=Math.max(y1,k.y+m.key/2)}
+  for(const d of PAD.dials){x0=Math.min(x0,d.x-m.dial/2);y0=Math.min(y0,d.y-m.dial/2);x1=Math.max(x1,d.x+m.dial/2);y1=Math.max(y1,d.y+m.dial/2)}
+  if(x0>x1)x0=y0=0,x1=y1=40;return{x0,y0,x1,y1}}
+function padDraw(){if(!PAD||!PI)return;const box=$("#padbox"),b=padBounds(),m=PI.mm,pad=pEdit?12:4;pOrg={x:b.x0-pad,y:b.y0-pad};box.textContent="";
+  box.style.width=Math.max(200,(b.x1-b.x0+2*pad)*PX)+"px";box.style.height=(b.y1-b.y0+2*pad)*PX+"px";
+  const place=(e,it,size)=>{e.style.left=(it.x-size/2-pOrg.x)*PX+"px";e.style.top=(it.y-size/2-pOrg.y)*PX+"px";e.style.width=e.style.height=size*PX+"px"};
+  for(const k of PAD.keys){const e=mk("div",{className:"pk"+(pEdit&&pSel&&pSel.id==k.id?" sel":"")});place(e,k,m.key);e.dataset.id=k.id;
+    if(k.act.t=="color")e.style.background=k.act.c;
+    e.append(mk("span",{text:k.label||actText(k.act)}));if(k.num!=="")e.append(mk("i",{text:k.num,title:"Number-pad key "+k.num}));
+    padItem(e,k,"key");box.append(e)}
+  for(const d of PAD.dials){const e=mk("div",{className:"pd"+(pEdit&&pSel&&pSel.id==d.id?" sel":"")});place(e,d,m.dial);e.dataset.id=d.id;e.append(mk("span",{text:ROLEL[d.role]}));
+    if(!pEdit)e.append(mk("b",{text:"−",title:"Turn down",onclick:ev=>{ev.stopPropagation();padTurn(d.id,-1)}}),mk("b",{text:"+",title:"Turn up",style:"right:6px;left:auto",onclick:ev=>{ev.stopPropagation();padTurn(d.id,1)}}));
+    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;padTurn(d.id,-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100)))},{passive:false});
+    padItem(e,d,"dial");box.append(e)}
+  padTools()}
+function padItem(e,it,kind){e.addEventListener("pointerdown",ev=>{if(!pEdit||ev.button)return;ev.preventDefault();e.setPointerCapture(ev.pointerId);pDrag={it,e,kind,sx:ev.clientX,sy:ev.clientY,ox:it.x,oy:it.y,moved:false}});
+  e.addEventListener("pointermove",ev=>{if(!pDrag||pDrag.e!=e)return;const dx=(ev.clientX-pDrag.sx)/PX,dy=(ev.clientY-pDrag.sy)/PX;if(Math.abs(dx)+Math.abs(dy)>1)pDrag.moved=true;if(!pDrag.moved)return;
+    const g=ev.altKey?0.5:PI.mm.pitch/4,size=kind=="key"?PI.mm.key:PI.mm.dial;it.x=pDrag.ox+Math.round(dx/g)*g;it.y=pDrag.oy+Math.round(dy/g)*g;e.style.left=(it.x-size/2-pOrg.x)*PX+"px";e.style.top=(it.y-size/2-pOrg.y)*PX+"px"});
+  e.addEventListener("pointerup",()=>{if(!pDrag||pDrag.e!=e)return;const moved=pDrag.moved;pDrag=null;pSel={kind,id:it.id};if(moved){it.x=+it.x.toFixed(2);it.y=+it.y.toFixed(2);padSave()}padDraw()});
+  if(kind=="key")e.addEventListener("click",()=>{if(pEdit)return;e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),160);post("/pad/press",{id:it.id})})}
+function padTurn(id,n){pAcc[id]=(pAcc[id]||0)+n}
+setInterval(async()=>{if(pBusy)return;for(const id of Object.keys(pAcc)){const n=pAcc[id];delete pAcc[id];if(!n)continue;pBusy=true;await post("/pad/turn",{id:+id,n});pBusy=false}},40);
+function padSave(){pTouched=Date.now();clearTimeout(pSaveT);pSaveT=setTimeout(()=>{pKey=JSON.stringify(PAD);post("/pad/save",{pad:PAD})},250)}
+function padSel(){if(!pSel)return null;return(pSel.kind=="key"?PAD.keys:PAD.dials).find(x=>x.id==pSel.id)||null}
+function selOf(list,val,set){const s=mk("select",{onchange:()=>set(s.value)});for(const[v,t]of list){const o=new Option(t,v);if(String(v)==String(val))o.selected=true;s.append(o)}return s}
+function padTools(){const t=$("#ptools");t.style.display=pEdit?"":"none";if(!pEdit)return;
+  const n=PI.max_keys,pins=PAD.keys.length+3*PAD.dials.length,pl=$("#ppins");
+  pl.textContent="As a real pad this needs "+pins+" of an ESP32 DevKit's "+PI.pins_max+" usable pins (1 per key, 3 per dial)."+(pins>PI.pins_max?" That's "+(pins-PI.pins_max)+" too many for one board.":"")+(PAD.dials.length>PI.real_dials?" The pad's firmware reads "+PI.real_dials+" dials.":"");
+  pl.style.color=pins>PI.pins_max||PAD.dials.length>PI.real_dials?"var(--bad)":"";
+  const ed=$("#ped"),it=padSel();ed.textContent="";if(!it){ed.append(mk("div",{className:"sub",text:"Drag keys and dials to move them (hold Alt for fine steps). Click one to set what it does."}));return}
+  const row=(label,ctl)=>mk("div",{className:"prow"},mk("span",{text:label}),ctl),ch=()=>{padSave();padDraw()};
+  if(pSel.kind=="dial"){ed.append(row("This dial turns",selOf(PI.roles.map(r=>[r,ROLEL[r]]),it.role,v=>{it.role=v;ch()})))}
+  else{const a=it.act;
+    ed.append(row("This key does",selOf(PI.acts.map(x=>[x,ACTL[x]]),a.t,v=>{it.act={t:v};if(v=="preset")it.act.n=1;if(v=="bri")it.act.n=50;if(v=="fx"||v=="pal"||v=="aimlight")it.act.n=0;if(v=="toy")it.act.n=19;if(v=="color")it.act.c="#ff8800";if(v=="json")it.act.b='{"on":true}';ch()})));
+    const numIn=(lo,hi)=>mk("input",{type:"number",min:lo,max:hi,value:a.n,style:"width:90px",onchange:e=>{a.n=Math.max(lo,Math.min(hi,+e.target.value||lo));ch()}});
+    if(a.t=="preset"){const ids=Object.keys(pNames.presets);ed.append(row("Preset",ids.length?selOf(ids.map(i=>[i,i+": "+pNames.presets[i]]),a.n,v=>{a.n=+v;ch()}):numIn(1,250)))}
+    if(a.t=="fx"||a.t=="pal"){const L=pNames[a.t];ed.append(row(a.t=="fx"?"Effect":"Palette",L.length?selOf(L.map((x,i)=>[i,x]).filter(x=>x[1]!="RSVD"&&x[1]!="-").sort((p,q)=>p[1].localeCompare(q[1])),a.n,v=>{a.n=+v;ch()}):numIn(0,255)))}
+    if(a.t=="bri")ed.append(row("Brightness "+a.n+"%",mk("input",{type:"range",min:1,max:100,value:a.n,onchange:e=>{a.n=+e.target.value;ch()}})));
+    if(a.t=="color")ed.append(row("Colour",mk("input",{type:"color",value:a.c,onchange:e=>{a.c=e.target.value;ch()}})));
+    if(a.t=="toy"){const s=mk("select",{onchange:()=>{a.n=+s.value;ch()}});for(const[g,l]of last.show?last.show.modes:[]){const og=mk("optgroup",{label:g});for(const[k,v]of l){const o=new Option(v,k);if(k==a.n)o.selected=true;og.append(o)}s.append(og)}ed.append(row("Mode",s))}
+    if(a.t=="aimlight")ed.append(row("Light",selOf([[0,"All ticked lights"],...last.settings.lights.map((l,i)=>[i+1,l.name])],a.n,v=>{a.n=+v;ch()})));
+    if(a.t=="json")ed.append(row("Command",mk("input",{type:"text",value:a.b,style:"flex:1;min-width:180px",onchange:e=>{try{if(typeof JSON.parse(e.target.value)!="object")throw 0;a.b=e.target.value;ch()}catch(x){e.target.style.borderColor="var(--bad)"}}})));
+    ed.append(row("Name on the key",mk("input",{type:"text",maxLength:14,value:it.label,placeholder:"(what it does)",onchange:e=>{it.label=e.target.value;ch()}})));
+    ed.append(row("Number-pad key",selOf(PI.nums.map(x=>[x,x===""?"None":x]),it.num,v=>{if(v!=="")for(const k of PAD.keys)if(k.num===v)k.num="";it.num=v;ch()})))}
+  ed.append(mk("button",{text:"Remove this "+pSel.kind,onclick:()=>{if(pSel.kind=="key")PAD.keys=PAD.keys.filter(k=>k.id!=it.id);else PAD.dials=PAD.dials.filter(d=>d.id!=it.id);pSel=null;ch()}}))}
+function padAdd(kind){const b=padBounds(),m=PI.mm,all=[...PAD.keys,...PAD.dials],id=Math.max(kind=="key"?0:100,...all.map(x=>x.id))+1;
+  if(kind=="key"){if(PAD.keys.length>=PI.max_keys)return;const ys=PAD.keys.map(k=>k.y),y=ys.length?Math.max(...ys):0,rowx=PAD.keys.filter(k=>k.y==y).map(k=>k.x);
+    PAD.keys.push({id,x:rowx.length?+(Math.max(...rowx)+m.pitch).toFixed(2):0,y,label:"",act:{t:"none"},num:""})}
+  else{if(PAD.dials.length>=PI.max_dials)return;PAD.dials.push({id,x:+(b.x1+m.dial/2+6).toFixed(2),y:+(b.y0+m.dial/2).toFixed(2),role:"bri"})}
+  pSel={kind,id};padSave();padDraw()}
+// The drawing for the case, at real size in millimetres: a 14 mm square hole per key switch, a 7 mm hole per dial.
+function padShapes(){const m=PI.mm,b=padBounds(),sq=[],ci=[];for(const k of PAD.keys)sq.push({x:k.x-b.x0-m.cutout/2,y:k.y-b.y0-m.cutout/2,s:m.cutout});
+  for(const d of PAD.dials)ci.push({x:d.x-b.x0,y:d.y-b.y0,r:m.hole/2,knob:m.dial/2});return{w:b.x1-b.x0,h:b.y1-b.y0,sq,ci}}
+function padSvg(){const s=padShapes(),f=v=>+v.toFixed(3);let o='<svg xmlns="http://www.w3.org/2000/svg" width="'+f(s.w)+'mm" height="'+f(s.h)+'mm" viewBox="0 0 '+f(s.w)+' '+f(s.h)+'" fill="none" stroke="#000" stroke-width="0.1">\n';
+  for(const q of s.sq)o+='<rect x="'+f(q.x)+'" y="'+f(q.y)+'" width="'+q.s+'" height="'+q.s+'"/>\n';
+  for(const c of s.ci)o+='<circle cx="'+f(c.x)+'" cy="'+f(c.y)+'" r="'+c.r+'"/>\n<circle cx="'+f(c.x)+'" cy="'+f(c.y)+'" r="'+c.knob+'" stroke-dasharray="1 1"/>\n';
+  return o+"</svg>\n"}
+function padDxf(){const s=padShapes(),f=v=>(+v.toFixed(3)).toString(),Y=y=>s.h-y;let e="";
+  const line=(x1,y1,x2,y2)=>{e+="0\nLINE\n8\nCUTOUTS\n10\n"+f(x1)+"\n20\n"+f(Y(y1))+"\n11\n"+f(x2)+"\n21\n"+f(Y(y2))+"\n"};
+  for(const q of s.sq){line(q.x,q.y,q.x+q.s,q.y);line(q.x+q.s,q.y,q.x+q.s,q.y+q.s);line(q.x+q.s,q.y+q.s,q.x,q.y+q.s);line(q.x,q.y+q.s,q.x,q.y)}
+  for(const c of s.ci){e+="0\nCIRCLE\n8\nCUTOUTS\n10\n"+f(c.x)+"\n20\n"+f(Y(c.y))+"\n40\n"+f(c.r)+"\n0\nCIRCLE\n8\nKNOBS\n10\n"+f(c.x)+"\n20\n"+f(Y(c.y))+"\n40\n"+f(c.knob)+"\n"}
+  return"0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"+e+"0\nENDSEC\n0\nEOF\n"}
+function padDownload(name,text,type){const a=mk("a",{href:URL.createObjectURL(new Blob([text],{type})),download:name});document.body.append(a);a.click();a.remove()}
+function padShow(s){const p=s.pad;if(!p)return;PI=p;
+  const k=JSON.stringify(p.layout);if(k!=pKey&&Date.now()-pTouched>1500&&!pDrag){pKey=k;PAD=JSON.parse(k);padDraw()}
+  const ak=JSON.stringify(s.settings.lights.map(l=>l.name)),sel=$("#paim");if(ak!=pAimKey){pAimKey=ak;sel.textContent="";sel.append(new Option("All ticked lights",-1));s.settings.lights.forEach((l,i)=>sel.append(new Option(l.name,i)))}
+  if(document.activeElement!=sel)sel.value=String(p.aim);
+  const np=p.numpad,mb=$("#pmode");mb.textContent=np.mode?"Number pad: ON (click to turn off)":"Number pad: off (click to turn on)";mb.disabled=!np.available;mb.style.borderColor=np.mode?"var(--ok)":"";mb.dataset.on=np.mode?"1":"";
+  $("#pmodehint").textContent=!np.available?(np.error||"The number pad can only be used when the app runs on Windows."):np.error||(np.mode?"The number pad now runs the pad and won't type numbers anywhere until you turn this off. NumLock has to be on. + and − turn the first dial.":"Turn it on and the keyboard's number-pad keys press the pad's keys (the small number on each), from any program. Ctrl+Alt+numpad * switches it on and off.");
+  $("#pmsg").textContent=p.error||(s.settings.lights.some(l=>l.use)?"":"No lights ticked yet: find and tick them under Play on your lights.")}
+$("#paim").addEventListener("change",e=>post("/pad/aim",{i:+e.target.value}));
+$("#pmode").addEventListener("click",e=>post("/pad/mode",{on:!e.target.dataset.on}));
+$("#pedit").addEventListener("change",async e=>{pEdit=e.target.checked;pSel=null;padDraw();if(pEdit){try{pNames=await(await fetch("/pad/names")).json();padDraw()}catch(x){}}});
+$("#paddkey").addEventListener("click",()=>padAdd("key"));$("#padddial").addEventListener("click",()=>padAdd("dial"));
+$("#psvg").addEventListener("click",()=>padDownload("btl-pad-layout.svg",padSvg(),"image/svg+xml"));$("#pdxf").addEventListener("click",()=>padDownload("btl-pad-layout.dxf",padDxf(),"application/dxf"));
+fetch("/pad/names").then(r=>r.json()).then(n=>{pNames=n;padDraw()}).catch(()=>{});
 let dkey="",dTouched=0;
 function showDials(w){const box=$("#ldials"),key=w.mode+":"+w.dials.length;
   if(key!=dkey){dkey=key;box.textContent="";
