@@ -174,7 +174,9 @@ class Pad:
     def run(self, act):
         t = act.get("t")
         self.last = t or ""
-        if t == "toy": self.core.change(light_mode=act["n"], lights_on=True)
+        if t == "toy":
+            if self.core.show: self.core.show.touch()
+            self.core.change(light_mode=act["n"], lights_on=True)
         elif t == "toystop": self.core.change(lights_on=False)
         elif t == "aim":
             n = len(self.core.settings["lights"])

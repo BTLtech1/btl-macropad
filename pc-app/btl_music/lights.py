@@ -129,6 +129,18 @@ def dnrgb(px, timeout=RT_TIMEOUT_S):
     return [bytes((4, timeout, s >> 8, s & 255)) + px[s * 3:(s + DNRGB_MAX) * 3] for s in range(0, n, DNRGB_MAX)]
 
 
+def own_addresses():
+    """This computer's IPv4 addresses (to tell its own light show apart from a pad's)."""
+    out = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET): out.add(info[4][0])
+    except Exception: pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("10.255.255.255", 1)); out.add(s.getsockname()[0]); s.close()
+    except Exception: pass
+    return out
+
+
 def wall_list(s):
     """'120, 240' -> [120, 240]"""
     out = []
@@ -202,12 +214,14 @@ class Light:
         self.from_, self.to, self.walls = 0, -1, ""   # the part of the strip the toy plays on, and where it turns corners
         self.toy_len = 0               # how long its toy is (0 = make a new toy)
         self.walls_key = None          # the walls (and flip, and repeat) its toy was last given
+        self.held_until, self.held_by = 0.0, ""   # another sender (a BTL Macropad's toy) is playing on it: keep off until then
         self.finder = -1               # LED finder: the LED it's on, as the light counts it
         self.turned_on = False         # it was off and we switched it on: off again when we let go
         self.tried = 0.0
 
     def ip(self): return self.addr.split(":")[0]
-    def info(self): return {"addr": self.addr, "name": self.name, "leds": self.leds, "use": self.use, "state": self.state, "error": self.error, "finder": self.finder}
+    def info(self): return {"addr": self.addr, "name": self.name, "leds": self.leds, "use": self.use, "state": self.state, "error": self.error, "finder": self.finder,
+                "held": self.held_until > time.monotonic(), "held_by": self.held_by}
 
     def part(self):
         """(first LED, how many) of the strip the toy plays on."""
@@ -237,6 +251,8 @@ class Show(threading.Thread):
         self.repeat = False            # Music bars: every wall shows all the bars
         self.dials = clean_dials(None)
         self.packets = deque()
+        self.override_until = 0.0     # you used the app's own controls just now: it plays on, whoever else is sending
+        self.own = set(own_addresses())
         self.turns = deque()           # (which dial, clicks) from the page's mouse wheel, for the show thread
         self.last_sound = 0.0
         self.playing = False           # frames are going out right now
@@ -312,11 +328,36 @@ class Show(threading.Thread):
 
     def driving(self):
         """The lights being played on right now (their IPv4 addresses), for telling a pad to keep off them."""
-        return [L.ip() for L in self.lights if L.use and L.state == "on"] if self.playing else []
+        return [L.ip() for L in self.lights if L.use and L.state == "on" and not self.held(L)] if self.playing else []
+
+    # Sharing a light with a BTL Macropad. Whoever was used last gets the light: if the pad's toy is sending to a
+    # light (WLED reports where its realtime data comes from) and nobody has touched the app's controls in the
+    # last few seconds, the app stops sending there until the pad lets go. Touching the app's controls takes it
+    # back, and the pad, seeing the app playing there while its own dials are idle, steps aside.
+    def touch(self):
+        self.override_until = time.monotonic() + 4.0
+        for L in self.lights: L.held_until = 0.0
+
+    def held(self, L, now=None):
+        now = now or time.monotonic()
+        return L.held_until > now and now > self.override_until
+
+    def _watch(self):
+        while not self.stop:
+            time.sleep(0.8)
+            if not self.on: continue
+            with self.lock: ls = [L for L in self.lights if L.use and L.state == "on"]
+            for L in ls:
+                try: info = http_json(L.addr, "/json/info", timeout=0.8)
+                except Exception: continue
+                lip = str(info.get("lip") or "")
+                if info.get("live") and lip and lip != "0.0.0.0" and lip not in self.own and time.monotonic() > self.override_until:
+                    L.held_until = time.monotonic() + 2.5; L.held_by = lip
 
     def turn(self, which, clicks):
         """The mouse wheel on the page: turns one of the toy's two dials on every light."""
         if self.playing and clicks:
+            self.touch()
             self.turns.append((which & 1, max(-60, min(60, int(clicks)))))
             while len(self.turns) > 100: self.turns.popleft()
 
@@ -325,6 +366,7 @@ class Show(threading.Thread):
         return self.mode not in MUSIC_MODES or now - self.last_sound < QUIET_AFTER
 
     def run(self):
+        threading.Thread(target=self._watch, daemon=True).start()
         last = time.monotonic()
         while not self.stop:
             now = time.monotonic()
@@ -347,7 +389,7 @@ class Show(threading.Thread):
                 if L.state == "idle" or (L.state == "failed" and now - L.tried > 10):
                     L.state = "starting"; L.tried = now
                     threading.Thread(target=self._engage, args=(L,), daemon=True).start()
-                if L.state != "on": continue
+                if L.state != "on" or self.held(L, now): continue
                 try:
                     start, n = L.part()
                     if not L.toy or L.toy_len != n:             # new, or the part of the strip it plays on changed

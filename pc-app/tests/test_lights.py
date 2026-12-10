@@ -103,6 +103,7 @@ class FakeWled:
         self.state = {"on": on, "lor": 1}
         self.posts = []
         self.frames = []
+        self.live_from = None          # pretend another sender (a pad) is playing on it
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -113,7 +114,7 @@ class FakeWled:
                 self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
             def do_GET(self):
-                if self.path == "/json/info": return self._send({"ver": "0.15.0", "name": "Pretend strip", "leds": {"count": leds}})
+                if self.path == "/json/info": return self._send({"ver": "0.15.0", "name": "Pretend strip", "leds": {"count": leds}, "live": fake.live_from is not None, "lip": fake.live_from or ""})
                 if self.path == "/json/state": return self._send(fake.state)
                 self.send_response(404); self.end_headers()
 
@@ -179,6 +180,14 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     assert count() == 6
     core.settings = app.clean_settings(dict(core.settings, lights_flip=True)); core.apply_settings(); time.sleep(0.5)
     assert w.frames[-1][1][4:7] == b"\0\0\0" and w.frames[-1][1][-3:] != b"\0\0\0"
+    # a pad starts playing its toy on the light: the app keeps off it until the pad lets go, unless the app is used
+    show.override_until = 0; w.live_from = "192.168.1.160"; time.sleep(2.0)
+    n = len(w.frames); time.sleep(0.5)
+    assert len(w.frames) == n and show.state()["lights"][0]["held"] and show.driving() == []
+    show.touch(); time.sleep(0.5)                                                       # you use the app: it plays again
+    assert len(w.frames) > n + 10 and not show.state()["lights"][0]["held"]
+    show.override_until = 0; time.sleep(2.0); n = len(w.frames); time.sleep(0.4); assert len(w.frames) == n   # left alone: the pad has it again
+    w.live_from = None; time.sleep(3.2); assert len(w.frames) > n + 10                 # the pad lets go: the app takes over again
     # LED finder on part of the strip: the toy plays on LEDs 10-59 only, and the page is told which LED is lit
     lit = lambda: [i for i in range(90) if w.frames[-1][1][4 + i * 3:7 + i * 3] == b"\xff\xff\xff"]
     core.settings = app.clean_settings(dict(core.settings, light_mode=22, lights_flip=False, lights=[{"addr": w.addr, "use": True, "from": 10, "to": 59}])); core.apply_settings(); time.sleep(0.5)

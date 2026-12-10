@@ -264,12 +264,12 @@ function showLights(s){const w=s.show,box=$("#lights");if(!w){box.textContent=""
   if(Date.now()-touched>1500){m.value=w.mode;$("#lflip").checked=w.flip}
   showDials(w);
   const use=w.lights.filter(l=>l.use);
-  $("#lstat").textContent=!w.engine?w.engine_error:!w.on?(use.length?"Off. Tick the box above to start playing on your lights.":"Press Find my lights to get started."):!use.length?"No lights ticked yet. Press Find my lights.":w.playing?"Playing on "+use.filter(l=>l.state=="on").length+" light"+(use.filter(l=>l.state=="on").length==1?"":"s")+".":w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
+  $("#lstat").textContent=!w.engine?w.engine_error:!w.on?(use.length?"Off. Tick the box above to start playing on your lights.":"Press Find my lights to get started."):!use.length?"No lights ticked yet. Press Find my lights.":use.some(l=>l.held)&&!w.playing?"Paused: your BTL Macropad is playing its toy on "+(use.length>1?"these lights":"this light")+". Use any control here to take them back.":w.playing?"Playing on "+use.filter(l=>l.state=="on"&&!l.held).length+" light"+(use.filter(l=>l.state=="on"&&!l.held).length==1?"":"s")+(use.some(l=>l.held)?"; the others are paused while your BTL Macropad plays its toy on them.":"."):w.waiting?"Waiting for music. The lights are doing their own thing until then.":"Connecting…";
   $("#lstat").style.color=!w.engine?"var(--bad)":w.playing?"var(--ok)":"";
   showParts(w,s);const key=JSON.stringify(w.lights.map(l=>({...l,finder:0})));if(key==lkey)return;lkey=key;box.textContent="";
   for(const l of w.lights){const row=document.createElement("label");row.className="chk";row.style.marginTop="6px";
     const c=document.createElement("input");c.type="checkbox";c.checked=l.use;c.addEventListener("change",()=>setLights(x=>x.addr==l.addr?{...x,use:c.checked}:x));
-    const t=document.createElement("span");t.textContent=l.name+(l.leds?" · "+l.leds+" LEDs":"")+" · "+l.addr+(l.state=="failed"?" · "+l.error:"");if(l.state=="failed")t.style.color="var(--bad)";
+    const t=document.createElement("span");t.textContent=l.name+(l.leds?" · "+l.leds+" LEDs":"")+" · "+l.addr+(l.state=="failed"?" · "+l.error:"")+(l.held?" · paused: your BTL Macropad is playing its toy here":"");if(l.state=="failed")t.style.color="var(--bad)";
     const x=document.createElement("button");x.textContent="Remove";x.style.marginLeft="auto";x.style.padding="2px 8px";x.addEventListener("click",e=>{e.preventDefault();setLights(y=>y.addr==l.addr?null:y)});
     row.append(c,t,x);box.append(row)}}
 function setLights(f){if(!last)return;touched=Date.now();lkey="";post("/set",{lights:last.settings.lights.map(f).filter(Boolean)})}

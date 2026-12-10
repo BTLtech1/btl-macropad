@@ -398,6 +398,7 @@ def make_handler(core):
             try: body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
             except Exception: return self._send(400, "{}")
             if self.path == "/set":
+                if core.show and (body.get("lights_on") or "light_mode" in body or "light_dials" in body): core.show.touch()   # (you chose to play: it takes the lights)
                 merged = dict(core.settings); merged.update({k: v for k, v in body.items() if k in DEFAULTS})
                 core.settings = clean_settings(merged); core.apply_settings(); save_settings(core.settings)
                 if "autostart" in body: autostart_set(bool(body["autostart"]))
@@ -433,6 +434,7 @@ def make_handler(core):
                 threading.Thread(target=go, daemon=True).start()
                 return self._send(200, "{}")
             if self.path == "/dial":                   # one slider of the light show: {mode, which, value}
+                if core.show: core.show.touch()
                 d = {k: list(v) for k, v in core.settings["light_dials"].items()}
                 try: d[str(int(body["mode"]))][int(body["which"]) & 1] = int(body["value"])
                 except Exception: return self._send(400, "{}")
