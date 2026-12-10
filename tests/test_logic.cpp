@@ -136,6 +136,15 @@ int main() {
   payloadOffset(b, sizeof b, true, 45);
   CHECK(strcmp(b, "{\"seg\":{\"of\":45}}") == 0);
 
+  // Which light: all -> light 1 -> light 2 ... -> all; with one light (or none) there's nothing to pick
+  CHECK(nextAim(-1, 3) == 0 && nextAim(0, 3) == 1 && nextAim(1, 3) == 2 && nextAim(2, 3) == -1);
+  CHECK(nextAim(-1, 2) == 0 && nextAim(0, 2) == 1 && nextAim(1, 2) == -1);
+  CHECK(nextAim(-1, 1) == -1 && nextAim(0, 1) == -1 && nextAim(-1, 0) == -1 && nextAim(7, 3) == -1);
+  // held + a key: key 1 = light 1; a key past the last light = all
+  CHECK(aimForKey(0, 3) == 0 && aimForKey(2, 3) == 2 && aimForKey(3, 3) == -1 && aimForKey(8, 2) == -1 && aimForKey(0, 1) == -1 && aimForKey(-1, 3) == -1);
+  // a light that's been removed from the settings can't stay picked
+  CHECK(cleanAim(2, 3) == 2 && cleanAim(2, 2) == -1 && cleanAim(-1, 3) == -1 && cleanAim(0, 1) == -1 && cleanAim(-5, 3) == -1);
+
   printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
   return fails != 0;
 }

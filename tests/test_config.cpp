@@ -145,6 +145,7 @@ int main() {
     JsonDocument bd; deserializeJson(bd, "{\"toyTarget\":9}"); fromJson(bd, u); CHECK(u.toyTarget == 0); }
   CHECK(actFromId("toylight") == Act::ToyLight);
   CHECK(actFromId("music") == Act::Music && strcmp(actId(Act::Music), "music") == 0 && (int)Act::Music == (int)Act::Note + 1);
+  CHECK(actFromId("aim") == Act::Aim && actFromId("aimlight") == Act::AimLight && (int)Act::Aim == (int)Act::Mirror + 1 && (int)Act::AimLight == (int)Act::Aim + 1);
   CHECK(actFromId("mirror") == Act::Mirror && strcmp(actId(Act::Mirror), "mirror") == 0 && (int)Act::Mirror == (int)Act::Music + 1);   // added at the end: saved numbers stay put
   // Sleep timer
   char sb[80];

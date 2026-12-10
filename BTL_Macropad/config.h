@@ -34,6 +34,8 @@ enum class Act : uint8_t {
   Note,        // notepad: remember what the main light (or the toy) is showing right now, to look up later
   Music,       // n = a WLED sound-reactive effect id: lights dance to sound sent over the network; press again to go back
   Mirror,      // the other lights take on the main light's look and keep following it (WLED sync); press again to stop following
+  Aim,         // "which light": step what the keys and dials act on: all my lights -> light 1 -> light 2 ... -> all. Held, it shows which; held + a key = that light
+  AimLight,    // n = a light's number (0 = all my lights): the keys and dials act on that one from now on
   Count
 };
 
@@ -62,6 +64,8 @@ static const ActInfo ACTS[] = {
   {Act::Note,        "note",     "Notepad: remember this look"},
   {Act::Music,       "music",    "WLED music effect on/off"},
   {Act::Mirror,      "mirror",   "Other lights copy the main light (on/off)"},
+  {Act::Aim,         "aim",      "Which light: step to the next (hold + key 1-9 = jump to it)"},
+  {Act::AimLight,    "aimlight", "Which light: pick one"},
   {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
   {Act::Json,        "json",     "Custom WLED command"},
 };

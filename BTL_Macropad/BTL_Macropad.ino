@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.24.0"
+#define FW_VERSION "1.25.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -90,6 +90,7 @@ music::Link musicLink;
 uint8_t musicBpm = 0;                            // the tempo the app is following (0 = no steady beat)
 uint32_t musicSeenMs = 0;                        // when the app was last heard (0 = never)
 panel::LightState st;
+int aim = -1;                                  // which light the keys and dials act on: -1 = all my lights, else its index
 
 // Encoders
 portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
@@ -259,7 +260,8 @@ struct WledLink {
       int op = dec.feed((uint8_t)c.read());
       if (op == ws::OP_TEXT && !dec.truncated) {
         // WLED's state push. Skip echoes right after a local change so the dial doesn't jump back.
-        if (millis() - lastInputMs > ECHO_IGNORE_MS) panel::parseState(dec.msg, st);
+        // (while the keys and dials are aimed at another light, `st` is that light's, not the main one's)
+        if (aim <= 0 && millis() - lastInputMs > ECHO_IGNORE_MS) panel::parseState(dec.msg, st);
       } else if (op == ws::OP_PING) {
         uint8_t buf[140];
         size_t n = ws::encode(buf, sizeof(buf), ws::OP_PONG, (const uint8_t*)dec.msg, dec.msgLen > 125 ? 125 : dec.msgLen, esp_random());
@@ -358,6 +360,11 @@ bool postOne(const char* host, const char* body) {
 }
 // My lights (from settings). The main light goes over the live link when it's open.
 bool postMine(const char* body) {
+  if (aim >= 0 && aim < conf.lightCount) {      // aimed at one light: only that one
+    bool ok = (aim == 0 && live.send(body)) || postOne(conf.lights[aim], body);
+    if (!ok) flash(3);
+    return ok;
+  }
   bool any = false, all = true;
   for (int i = 0; i < conf.lightCount; i++) {
     bool ok = (i == 0 && live.send(body)) || postOne(conf.lights[i], body);
@@ -392,9 +399,10 @@ bool getJson(const char* host, const char* path, String& out, uint32_t timeout =
 // Brings `st` up to date. With the live link open, WLED already keeps it current.
 bool refreshState() {
   if (!conf.lightCount) return false;
-  if (live.up) return true;
+  int a = aim > 0 && aim < conf.lightCount ? aim : 0;
+  if (a == 0 && live.up) return true;
   String body;
-  return getJson(conf.lights[0], "/json/state", body) && panel::parseState(body.c_str(), st);
+  return getJson(conf.lights[a], "/json/state", body) && panel::parseState(body.c_str(), st);
 }
 // Ask a light for its name and LED count (WLED /json/info) and remember them
 int fetchInfo(const char* ip) {
@@ -614,6 +622,63 @@ bool saveLooks(JsonDocument& d) {
   bool ok = serializeJson(d, f) > 0; f.close();
   return ok;
 }
+// ---- Which light ----
+// The keys and dials normally act on all my lights. "Which light" narrows that to one of them. The light that
+// was picked says so itself with a wink (a quick dip in brightness); picking "all" winks them all. While the
+// "which light" key is held, every light but the picked one dims, so you can see which it is at any time.
+uint32_t winkAt[cfg::MAX_LIGHTS] = {}; int winkBri[cfg::MAX_LIGHTS] = {};
+panel::Button* aimShowBtn = nullptr; int showBri[cfg::MAX_LIGHTS] = {};
+bool lightBri(int i, int& bri) {                // its brightness, if it's on
+  String body; panel::LightState ls;
+  if (!getJson(conf.lights[i], "/json/state", body, 700) || !panel::parseState(body.c_str(), ls) || !ls.on) return false;
+  bri = ls.bri; return true;
+}
+void setBri(int i, int bri, int tenths) { char b[48]; snprintf(b, sizeof(b), "{\"bri\":%d,\"tt\":%d}", bri < 1 ? 1 : bri, tenths); sendTo(i, b); }
+void wink(int i) {
+  int b;
+  if (winkAt[i] || !lightBri(i, b)) return;
+  winkBri[i] = b; setBri(i, b / 6, 0);
+  winkAt[i] = millis() + 260; if (!winkAt[i]) winkAt[i] = 1;
+}
+void aimShowEnd() {
+  if (!aimShowBtn) return;
+  aimShowBtn = nullptr;
+  for (int i = 0; i < conf.lightCount; i++) if (showBri[i] > 0) { setBri(i, showBri[i], 2); showBri[i] = 0; }
+}
+void aimShowStart(panel::Button* b) {           // dim every light but the picked one, until the key is let go
+  aimShowEnd();
+  if (aim < 0) { for (int i = 0; i < conf.lightCount; i++) wink(i); return; }   // all: nothing to single out
+  for (int i = 0; i < conf.lightCount; i++) {
+    int bri; showBri[i] = 0;
+    if (i == aim || winkAt[i] || !lightBri(i, bri)) continue;
+    showBri[i] = bri; setBri(i, bri / 8, 2);
+  }
+  aimShowBtn = b;
+}
+void setAim(int to) {
+  panel::Button* showing = aimShowBtn;
+  aimShowEnd();
+  aim = panel::cleanAim(to, conf.lightCount);
+  { String body; int a = aim > 0 ? aim : 0;      // the dials now start from this light's brightness and speed
+    if (conf.lightCount && getJson(conf.lights[a], "/json/state", body, 700)) panel::parseState(body.c_str(), st); }
+  if (showing && !showing->stable && aim >= 0) aimShowStart(showing);           // still held: show the new pick
+  else if (aim >= 0) wink(aim);
+  else for (int i = 0; i < conf.lightCount; i++) wink(i);
+}
+void aimTick(uint32_t now) {
+  for (int i = 0; i < conf.lightCount; i++)
+    if (winkAt[i] && (int32_t)(now - winkAt[i]) >= 0) { winkAt[i] = 0; setBri(i, winkBri[i], 2); }
+  if (aimShowBtn && aimShowBtn->stable) aimShowEnd();
+}
+// the "which light" key (or dial push) that is being held down right now, if any
+panel::Button* aimHeld() {
+  for (int i = 0; i < conf.keyCount; i++)
+    if (conf.key[i].pin >= 0 && !keyBtn[i].stable && conf.key[i].press.a == cfg::Act::Aim) return &keyBtn[i];
+  for (int i = 0; i < 2; i++)
+    if (conf.dial[i].sw >= 0 && !dialBtn[i].stable && conf.dial[i].push.a == cfg::Act::Aim) return &dialBtn[i];
+  return nullptr;
+}
+
 // Mirror: every other light of mine takes on what the main light is showing right now (which also stops any
 // playlist it was running), and from then on follows it through WLED's own sync: the main light announces its
 // changes, the others listen. Off: the main light stops announcing; the others keep what they have.
@@ -777,6 +842,12 @@ bool runAction(const cfg::Action& a, int* cycle) {
     case Act::None: return true;
     case Act::Pause: setPaused(!paused, true); return true;
     case Act::Note: { bool ok = noteLook(); flash(ok ? 3 : 1); return ok; }   // 3 blinks = noted
+    case Act::Aim:
+      if (conf.lightCount < 2) { flash(3); return false; }
+      setAim(panel::nextAim(aim, conf.lightCount)); return true;
+    case Act::AimLight:
+      if (a.n > conf.lightCount || (a.n > 0 && conf.lightCount < 2)) { flash(3); return false; }
+      setAim(a.n <= 0 ? -1 : a.n - 1); return true;
     case Act::Mirror: { bool on = !mirrorOn; bool ok = setMirror(on); flash(!ok ? 3 : on ? 2 : 1); return ok; }
     case Act::Music: {                          // press again to go back to what was showing
       bool on = !musicOn;
@@ -954,6 +1025,7 @@ void handleButtons(uint32_t now) {
       continue;
     }
     bool hold = (p == Press::Long && conf.dial[i].hold.a != cfg::Act::None);
+    if (p == Press::Long && !hold && conf.dial[i].push.a == cfg::Act::Aim) { aimShowStart(&dialBtn[i]); lastInputMs = now; continue; }   // held: show which light
     runAction(hold ? conf.dial[i].hold : conf.dial[i].push, &cycleState[i][hold ? 1 : 0]);
     lastInputMs = now;
   }
@@ -966,7 +1038,17 @@ void handleButtons(uint32_t now) {
     if (conf.presetSave == 1 && dial1Down && !keyBtn[i].stable && conf.key[i].hold.a == cfg::Act::SavePreset)
       dialBtn[0].longFired = true;
     if (p == Press::None) continue;
+    // "Which light" held + this key: aim at that light (key 1 = light 1; a key past the last light = all)
+    if (panel::Button* hb = aimHeld(); hb && hb != &keyBtn[i]) {
+      hb->longFired = true;                    // that key's own release mustn't also step to the next light
+      if (!aimShowBtn) aimShowBtn = hb;        // and it now shows the pick until it's let go
+      setAim(panel::aimForKey(i, conf.lightCount));
+      keyBtn[i].longFired = true;
+      lastInputMs = now;
+      continue;
+    }
     bool hold = (p == Press::Long && conf.key[i].hold.a != cfg::Act::None);
+    if (p == Press::Long && !hold && conf.key[i].press.a == cfg::Act::Aim) { aimShowStart(&keyBtn[i]); lastInputMs = now; continue; }   // held: show which light
     if (hold && conf.key[i].hold.a == cfg::Act::SavePreset &&
         !(conf.presetSave == 2 || (conf.presetSave == 1 && dial1Down))) hold = false;   // not allowed: do the press action
     const cfg::Action& a = hold ? conf.key[i].hold : conf.key[i].press;
@@ -1182,6 +1264,7 @@ void setupWeb() {
     txBoost = false;
     applyTxPower();
     readLedCounts();
+    aim = panel::cleanAim(aim, conf.lightCount);
     { bool was = toyActive; stopToy(true, "settings saved");                 // move the toy to the chosen light(s), but don't start it
       toyTarget = cfg::validTarget(conf.toyTarget, conf.lightCount); saveToyTarget();
       if (was) startToy(); }
@@ -1226,6 +1309,14 @@ void setupWeb() {
   });
 
   // Notepad: list the remembered looks, show one again, delete one, or note the current one
+  // Which light the keys and dials act on: {"i": -1 for all my lights, or a light's index}
+  server.on("/api/aim", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    setAim(d["i"] | -1);
+    sendOk(true);
+  });
   server.on("/api/looks", HTTP_GET, []() {
     if (!authed()) return;
     JsonDocument d; loadLooks(d);
@@ -1259,7 +1350,7 @@ void setupWeb() {
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
-    d["mirror"] = mirrorOn; d["music"] = musicOn; d["musicLights"] = musicCount;
+    d["aim"] = aim; d["mirror"] = mirrorOn; d["music"] = musicOn; d["musicLights"] = musicCount;
     d["musicBpm"] = musicBpm;
     d["musicApp"] = musicSeenMs != 0 && millis() - musicSeenMs < 2000;   // the BTL Music app is broadcasting right now
     d["dual"] = conf.toyDual && toyActive && hasToyDial() && !dualOff;
@@ -1454,6 +1545,7 @@ void loop() {
   handleDials(now);
   handleButtons(now);
   sendPending(now);
+  aimTick(now);
   pollMusic(now);
   runToy();
   live.poll();

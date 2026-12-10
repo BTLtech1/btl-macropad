@@ -220,6 +220,16 @@ inline bool parseLedCount(const char* json, int& count) {
 
 // ---------- Button debounce ----------
 enum class Press : uint8_t { None, Short, Long };
+// ---- Which light the keys and dials act on: -1 = all my lights, else a light's index ----
+inline int nextAim(int aim, int count) {              // all -> 0 -> 1 ... -> all
+  if (count < 2) return -1;
+  if (aim < 0) return 0;
+  return aim + 1 >= count ? -1 : aim + 1;
+}
+// held "which light" + key number k (0 = the first key): that light, or all for a key past the last light
+inline int aimForKey(int k, int count) { return (k >= 0 && k < count && count > 1) ? k : -1; }
+inline int cleanAim(int aim, int count) { return (aim >= 0 && aim < count && count > 1) ? aim : -1; }
+
 struct Button {
   bool stable = true;       // true = released (pull-up)
   bool lastRaw = true;

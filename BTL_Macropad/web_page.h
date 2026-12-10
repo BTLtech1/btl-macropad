@@ -61,6 +61,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div id="lights"></div>
 <div class="row" style="margin-top:8px"><button class="sm" onclick="addLight()">Add light</button><button class="sm" onclick="findLights()">Find lights on my network</button></div>
 <div id="found" class="sub"></div>
+<div class="row" id="aimrow" style="margin-top:10px;display:none"><span>Keys and dials act on</span><select id="aimsel" onchange="setAim(+this.value)"></select></div>
+<div class="sub" id="aimhelp" style="display:none">Normally everything goes to all your lights at once. Pick one here, or give a key the <b>Which light</b> action, to change effects, presets and brightness on just that light. The light you pick winks so you can see which it is. The toy has its own choice of light, further down.</div>
 </section>
 
 <section id="padsec"><h2>Your pad</h2>
@@ -144,7 +146,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div id="bar"><div class="in"><span id="msg"></span><button class="pri" onclick="save()">Save</button></div></div>
 <script>
 const $=s=>document.querySelector(s);
-const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
+const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["aim","Which light: step to the next (hold + key 1-9 = jump to it)"],["aimlight","Which light: pick one"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"]];
 // WLED's sound-reactive effects that suit a strip (ids are fixed in WLED)
 const MUSICFX=[[132,"Gravimeter (volume bar)"],[156,"Gravcenter"],[157,"Gravcentric"],[158,"Gravfreq"],[159,"DJ Light"],[137,"Freqwave"],[138,"Freqmatrix"],[141,"Freqpixels"],[140,"Waterfall"],[130,"Juggles"],[131,"Matripix"],[135,"Midnoise"],[136,"Noisemeter"],[128,"Pixels"],[129,"Pixelwave"],[133,"Plasmoid"],[134,"Puddles"],[144,"Puddlepeak"],[148,"Ripple Peak"],[143,"Noisefire"],[145,"Noisemove"],[163,"Blurz"],[185,"Rocktaves"]];
@@ -187,6 +189,8 @@ function actEditor(a,title,testable){
     if(t=="fx"){params.append(el("label",{},"Effect"),numSel(FX,a.n||0,v=>a.n=v,0))}
     if(t=="pal"){params.append(el("label",{},"Palette"),numSel(PAL,a.n||0,v=>a.n=v,0))}
     if(t=="sleep"){params.append(el("label",{},"Minutes until every light fades off"),el("input",{type:"number",min:1,max:255,value:a.n||45,on:{input:e=>{a.n=Math.max(1,Math.min(255,+e.target.value||45));touch()}}}),el("div",{class:"sub"},"Press again to cancel. The timer runs on the lights themselves (WLED nightlight)."))}
+    if(t=="aimlight"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});s.append(opt(0,"All my lights",a.n||0));C.lights.forEach((h,i)=>{if(h)s.append(opt(i+1,"Light "+(i+1)+(NAMES[h]?": "+NAMES[h]:" ("+h+")"),a.n||0))});params.append(el("label",{},"Which"),s)}
+    if(t=="aim"){params.append(el("div",{class:"sub"},"Press: all my lights → light 1 → light 2 … → all. The light that's picked winks. Hold it: every other light dims so you can see which is picked. Hold it and press key 1-9: jump straight to that light."))}
     if(t=="music"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});if(!a.n)a.n=132;MUSICFX.forEach(([i,n])=>s.append(opt(i,n,a.n)));
       params.append(el("label",{},"Music effect"),s,el("div",{class:"sub"},"Press once and every light switches to this effect and listens for sound; press again and they go back to what they were showing. The first press also switches on \"receive sound\" in each light's own WLED settings, so nobody has to open them. The sound has to come from somewhere: an app on a computer that streams what it's playing to the lights, or a WLED light with a microphone set to send. The pad's LED blinks twice for on, once for off, three times if no light could do it (needs WLED 0.15 or newer on an ESP32)."))}
     if(t=="toy"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});toyOpts(s,a.n||0);params.append(el("label",{},"Mode"),s)}
@@ -266,7 +270,7 @@ function renderOrder(){const box=$("#toyOrder");if(!box)return;box.innerHTML="";
 function actText(a){if(!a||!a.t||a.t=="none")return"—";const n=a.n;
   switch(a.t){case"preset":return PRE[n]||("Preset "+n);case"save":return"Save to preset "+n;case"bri":return"Brightness "+Math.round((n||0)/2.55)+"%";
     case"color":return"Color #"+(a.s||"");case"fx":return FX[n]||("Effect "+n);case"pal":return PAL[n]||("Palette "+n);case"toy":return"Toy: "+(TOYS[n]||"Ball");
-    case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";case"note":return"Note this look";case"mirror":return"Others copy main light";case"music":return"Music mode"+((MUSICFX.find(x=>x[0]==n)||[])[1]?": "+MUSICFX.find(x=>x[0]==n)[1]:"");
+    case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";case"note":return"Note this look";case"mirror":return"Others copy main light";case"aim":return"Which light: next";case"aimlight":return"Aim at "+(n>0?(NAMES[C.lights[n-1]]||("light "+n)):"all my lights");case"music":return"Music mode"+((MUSICFX.find(x=>x[0]==n)||[])[1]?": "+MUSICFX.find(x=>x[0]==n)[1]:"");
     case"toylight":return"Toy: next light";case"url":return"Web address";case"json":return"Custom command";case"all":return"All lights on/off"}
   const f=ACTS.find(x=>x[0]==a.t);return f?f[1]:a.t}
 let padEls={},padPrev={},padTimer=null,padSeen=false;
@@ -373,6 +377,12 @@ async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue
     if(C&&C.dials[d]&&C.dials[d].rev)n=-n;                // the pad flips reversed dials; undo that so up is up
     mBusy=true;try{await post("/api/turn",{d,n})}catch(e){}mBusy=false}}
 setInterval(mPump,33);
+let aimKey="";
+function showAim(s){const n=(C&&C.lights||[]).filter(h=>h).length,row=$("#aimrow");if(!row)return;row.style.display=$("#aimhelp").style.display=n>1?"":"none";if(n<2)return;
+  const key=C.lights.join("|")+JSON.stringify(NAMES),sel=$("#aimsel");
+  if(key!=aimKey){aimKey=key;sel.innerHTML="";sel.append(opt(-1,"All my lights",-1));C.lights.forEach((h,i)=>{if(h)sel.append(opt(i,"Light "+(i+1)+(NAMES[h]?": "+NAMES[h]:" ("+h+")"),-1))})}
+  if(document.activeElement!=sel)sel.value=String(s.aim===undefined?-1:s.aim)}
+async function setAim(i){try{await post("/api/aim",{i});msg(i<0?"Keys and dials act on all your lights":"Aimed at light "+(i+1),"ok")}catch(e){msg(e.message,"err")}}
 async function revFx(on){try{await post("/api/test",{t:"json",b:JSON.stringify({seg:{rev:on}}),s2:"all"});msg(on?"Normal effects reversed":"Normal effects back to normal","ok")}catch(e){msg(e.message,"err")}}
 async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message,"err")}}
 (function(){const b=$("#mbox");
@@ -428,7 +438,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
-async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
+async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;showAim(s);{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
   wifiLine();
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
