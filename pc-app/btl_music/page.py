@@ -82,12 +82,14 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 
 <div class="card"><h2>Pad simulator</h2>
 <div class="sub">An on-screen BTL Macropad for your lights, with the same key actions as the real one. Click a key (hold it for its hold action); turn a dial by dragging round its edge or scrolling over it, and click it to push it in. It's also a way to try a layout before you build a real pad: arrange it, use it for a while, then save the drawing for the case.</div>
-<div class="row" style="justify-content:flex-start;margin-top:10px"><span>Acts on</span><select id="paim"></select><button id="pmode"></button></div>
+<div class="row" style="justify-content:flex-start;margin-top:10px"><span>Acts on</span><select id="paim"></select><button id="pmode"></button><button id="plock" title="Turns the mouse wheel into the pad's dials wherever the pointer is: the wheel turns the first dial, Shift + wheel the second. Esc (or this button) lets go.">Lock the mouse wheel to the pad</button></div>
 <div class="sub" id="pmodehint" style="margin-top:6px"></div>
 <div id="padbox"></div>
-<div class="sub" id="phint" style="text-align:center;min-height:1.4em;font-size:12px"></div>
+<div id="phint" style="text-align:center;min-height:2.6em;font-size:15px;color:var(--mute);line-height:1.35"></div>
 <div class="sub" id="pmsg"></div>
-<label class="chk"><input type="checkbox" id="pedit"> Arrange and set up</label>
+<input type="checkbox" id="pedit" hidden>
+<div class="row" style="justify-content:flex-start;margin-top:12px"><button id="parr" title="Design your own pad: add keys and dials, drag them where you want them, and click one to choose what it does (and what it does when held). The drawing for a 3D-printed case comes from this layout.">✎ Arrange and set up</button><span class="sub" id="parrsub">Add keys and dials, move them around, and choose what each one does.</span></div>
+<div id="pbanner" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--acc);border-radius:10px"><b>Setting up.</b> Drag a key or dial to move it (hold Alt for fine steps) · click one to choose what it does · the keys don't fire while you're here. <button id="pdone" style="margin-left:8px">Done</button></div>
 <div id="ptools" style="display:none">
 <div class="row" style="justify-content:flex-start;margin-top:10px"><button id="paddkey">Add a key</button><button id="padddial">Add a dial</button><button id="psvg">Save drawing (SVG)</button><button id="pdxf">Save drawing (DXF)</button></div>
 <div class="sub" id="ppins" style="margin-top:8px"></div>
@@ -175,13 +177,13 @@ function padDraw(){if(!PAD||!PI)return;const box=$("#padbox"),b=padBounds(),m=PI
     if(k.act.t=="color")e.style.background=k.act.c;
     e.append(mk("span",{text:k.label||actText(k.act)}));if(k.num!=="")e.append(mk("i",{text:k.num,title:"Number-pad key "+k.num}));
     padItem(e,k,"key");box.append(e)}
-  for(const d of PAD.dials){const e=mk("div",{className:"pd"+(pEdit&&pSel&&pSel.id==d.id?" sel":"")});place(e,d,m.dial);e.dataset.id=d.id;hint(e,()=>ROLEL[d.role]+": scroll over it or drag round its edge to turn · click to push it in · the little mouse locks the wheel to it");e.append(mk("span",{text:ROLEL[d.role]}));
+  for(const d of PAD.dials){const e=mk("div",{className:"pd"+(pEdit&&pSel&&pSel.id==d.id?" sel":"")});place(e,d,m.dial);e.dataset.id=d.id;hint(e,()=>{const o=PAD.dials.length>1?PAD.dials.find(x=>x.id==otherDial(d.id)):null;return ROLEL[d.role]+": keep the pointer on the knob and scroll to turn it"+(o?" (hold Shift to turn "+ROLEL[o.role]+")":"")+" · or drag round its edge · click to push it in · the little mouse (or the lock button) keeps the wheel on it, so the pointer can wander"});e.append(mk("span",{text:ROLEL[d.role]}));
     e.append(mk("div",{className:"notch",style:"transform:rotate("+(pRot[d.id]||0)+"deg)"}));
     if(!pEdit){const lk=mk("i",{className:"lock"+(pWheel==d.id?" on":""),title:pWheel==d.id?"The mouse wheel turns this dial wherever the pointer is. Click again (or Esc) to let go.":"Lock the mouse wheel to this dial: then scrolling anywhere turns it",
       innerHTML:'<svg viewBox="0 0 10 14" width="9" height="12"><rect x="1" y="1" width="8" height="12" rx="4" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="5" y1="3" x2="5" y2="6" stroke="currentColor" stroke-width="1.3"/></svg>'});
-      lk.addEventListener("pointerdown",ev=>ev.stopPropagation());lk.addEventListener("click",ev=>{ev.stopPropagation();pWheel=pWheel==d.id?null:d.id;padDraw()});e.append(lk);if(pWheel==d.id)e.classList.add("locked")}
+      lk.addEventListener("pointerdown",ev=>ev.stopPropagation());lk.addEventListener("click",ev=>{ev.stopPropagation();setLock(pWheel==d.id?null:d.id)});e.append(lk);if(pWheel==d.id)e.classList.add("locked")}
     if(!pEdit)e.append(mk("b",{text:"−",title:"Turn down",onclick:ev=>{ev.stopPropagation();padTurn(d.id,-1);spin(d.id,-1)}}),mk("b",{text:"+",title:"Turn up",style:"right:6px;left:auto",onclick:ev=>{ev.stopPropagation();padTurn(d.id,1);spin(d.id,1)}}));
-    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();ev.stopPropagation();let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));padTurn(d.id,n);spin(d.id,Math.sign(n))},{passive:false});
+    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();ev.stopPropagation();wheelTurn(ev,d.id)},{passive:false});
     padItem(e,d,"dial");box.append(e)}
   padTools()}
 function padItem(e,it,kind){e.addEventListener("pointerdown",ev=>{if(!pEdit||ev.button)return;ev.preventDefault();e.setPointerCapture(ev.pointerId);pDrag={it,e,kind,sx:ev.clientX,sy:ev.clientY,ox:it.x,oy:it.y,moved:false}});
@@ -201,9 +203,14 @@ function padItem(e,it,kind){e.addEventListener("pointerdown",ev=>{if(!pEdit||ev.
     e.addEventListener("pointerup",()=>{if(!g)return;const click=g.total<0.15&&performance.now()-g.t<700;g=null;
       if(click){e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),160);post("/pad/push",{id:it.id})}})}}
 // The wheel locked to a dial (its little mouse button): scrolling anywhere on the page turns it, until it's let go
-window.addEventListener("wheel",ev=>{if(pWheel==null||pEdit||mOn)return;if(!PAD.dials.some(d=>d.id==pWheel)){pWheel=null;return}ev.preventDefault();
-  let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));padTurn(pWheel,n);spin(pWheel,Math.sign(n))},{passive:false});
-document.addEventListener("keydown",ev=>{if(ev.key=="Escape"&&pWheel!=null){pWheel=null;padDraw()}});
+// One wheel notch = one click of the dial; with Shift held, the pad's other dial turns instead (its second controller)
+function otherDial(id){const ds=PAD.dials;if(ds.length<2)return id;const i=ds.findIndex(d=>d.id==id);return ds[(i+1)%ds.length].id}
+function wheelTurn(ev,id){let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;if(!dy)return;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));
+  const t=ev.shiftKey?otherDial(id):id;padTurn(t,n);spin(t,Math.sign(n))}
+window.addEventListener("wheel",ev=>{if(pWheel==null||pEdit||mOn)return;if(!PAD.dials.some(d=>d.id==pWheel)){setLock(null);return}ev.preventDefault();wheelTurn(ev,pWheel)},{passive:false});
+// The lock button: the wheel turns the pad's dials wherever the pointer is (first dial; Shift = the second), till Esc or a second click
+function setLock(id){pWheel=id;const b=$("#plock");if(b){const on=id!=null;b.textContent=on?"Mouse wheel: locked to the pad (Esc lets go)":"Lock the mouse wheel to the pad";b.style.borderColor=on?"var(--acc)":"";b.style.color=on?"var(--acc)":""}padDraw()}
+document.addEventListener("keydown",ev=>{if(ev.key=="Escape"&&pWheel!=null)setLock(null)});
 // A quiet line under the pad says how to use whatever the mouse is over (and the same as a tooltip)
 function hint(e,text){e.addEventListener("pointerenter",()=>{if(pEdit)return;const t=text();$("#phint").textContent=t;e.title=t});e.addEventListener("pointerleave",()=>{$("#phint").textContent=""})}
 // the notch on each dial turns as you turn it
@@ -283,6 +290,9 @@ function padShow(s){const p=s.pad;if(!p)return;PI=p;
   $("#pmsg").textContent=p.error||(s.settings.lights.some(l=>l.use)?"":"No lights ticked yet: find and tick them under Play on your lights.")}
 $("#paim").addEventListener("change",e=>post("/pad/aim",{i:+e.target.value}));
 $("#pmode").addEventListener("click",e=>post("/pad/mode",{on:!e.target.dataset.on}));
+function setEdit(on){const c=$("#pedit");c.checked=on;c.dispatchEvent(new Event("change"));$("#parr").style.display=$("#parrsub").style.display=on?"none":"";$("#pbanner").style.display=on?"":"none";if(on)setLock(null)}
+$("#parr").addEventListener("click",()=>setEdit(true));$("#pdone").addEventListener("click",()=>setEdit(false));
+$("#plock").addEventListener("click",()=>{if(pWheel!=null)setLock(null);else if(PAD&&PAD.dials.length)setLock(PAD.dials[0].id)});
 $("#pedit").addEventListener("change",async e=>{pEdit=e.target.checked;pSel=null;padDraw();if(pEdit){try{pNames=await(await fetch("/pad/names")).json();padDraw()}catch(x){}}});
 $("#paddkey").addEventListener("click",()=>padAdd("key"));$("#padddial").addEventListener("click",()=>padAdd("dial"));
 $("#psvg").addEventListener("click",()=>padDownload("btl-pad-layout.svg",padSvg(),"image/svg+xml"));$("#pdxf").addEventListener("click",()=>padDownload("btl-pad-layout.dxf",padDxf(),"application/dxf"));
