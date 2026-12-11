@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.26.3"
+#define FW_VERSION "1.27.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1349,6 +1349,27 @@ void setupWeb() {
     if (dialPlaysToy(i) && game.hasAlt()) { game.alt2 = !game.alt2; flash(game.alt2 ? 2 : 1); }   // eraser <-> trail
     else runAction(conf.dial[i].push, &cycleState[i][0]);
     sendOk(true, nullptr);
+  });
+  // The page's pad simulator pressing a key: {"k": key index, "hold": true for its hold action}.
+  // Same actions as the real key, so a phone can stand in for the pad.
+  server.on("/api/key", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    int i = d["k"] | -1;
+    if (i < 0 || i >= conf.keyCount) { sendOk(false, "No such key"); return; }
+    bool hold = (d["hold"] | false) && conf.key[i].hold.a != cfg::Act::None;
+    // Saving over a preset stays guarded like on the pad: a phone can't hold Dial 1 in, so it only
+    // works here when "Save from a key's hold" is set to work without Dial 1.
+    if (hold && conf.key[i].hold.a == cfg::Act::SavePreset && conf.presetSave != 2) {
+      sendOk(false, "Saving to a preset from a key is locked: see \"Save to preset\" by holding a key");
+      return;
+    }
+    lastInputMs = millis();
+    const cfg::Action& a = hold ? conf.key[i].hold : conf.key[i].press;
+    bool ok = runAction(a, &cycleState[2 + i][hold ? 1 : 0]);
+    if (hold && ok && a.a == cfg::Act::SavePreset) flash(2);
+    sendOk(ok, ok ? nullptr : "The light or address didn't answer");
   });
 
   // Notepad: list the remembered looks, show one again, delete one, or note the current one

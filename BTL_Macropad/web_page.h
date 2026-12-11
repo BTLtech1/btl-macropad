@@ -48,6 +48,14 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .mrow kbd{font:inherit;font-size:15px;padding:1px 8px;border:1px solid currentColor;border-radius:5px;margin-right:2px}.mrow.act{background:var(--acc);border-color:var(--acc);color:#fff}.mrow span{font-weight:400}
 .look{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.look span.t{flex:1;min-width:0;overflow-wrap:anywhere}.look b{color:var(--mute);font-weight:400;width:22px}
 .sw{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line);vertical-align:-2px;margin-right:2px}
+body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top:8px;font-size:13px}body.touch #mtouch{display:block}body.touch .mbox{min-height:132px}
+.mpair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:10px}.revl{display:flex;gap:6px;align-items:center;justify-content:center;font-size:13px;color:var(--mute);margin-top:4px}
+.sim{display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:12px}.simd{display:flex;gap:28px;justify-content:center;flex-wrap:wrap}.simd>div{text-align:center;max-width:150px}
+.sknob{width:104px;height:104px;margin:0 auto 6px;border-radius:50%;border:2px solid var(--line);background:var(--card);position:relative;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.sknob i{position:absolute;left:50%;top:7px;width:5px;height:20px;margin-left:-2.5px;border-radius:3px;background:var(--acc)}.sknob.down,.skeys button.down{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.simd .lab{font-size:13px;color:var(--mute)}.simd .lab b{color:var(--ink)}
+.skeys{display:grid;gap:8px;width:100%;max-width:440px}.skeys button{min-height:66px;padding:6px 4px;font-size:13px;line-height:1.25;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow-wrap:anywhere}
+.skeys button b{display:block;font-size:18px}.skeys .sub{font-size:12px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button.cur{background:var(--acc);border-color:var(--acc);color:#fff}.chips button.skip{opacity:.6}
 .ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -96,15 +104,23 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 <div class="sub"><b>Open shows "This site can't be reached"?</b> Then BTL Music isn't running on this computer. Open BTL-Music.exe (it's probably in your Downloads folder), give it a few seconds, then refresh that tab. To have it always running, tick "Start with Windows" in its Settings. On a phone, tablet or Mac neither button does anything useful: it's a Windows app.</div></section>
 <section><h2>Play with your mouse</h2>
 <div class="sub">No dial yet, or just for fun: click the box and your mouse wheel turns the toy dial. Works with any mouse or trackpad on this computer, or drag in the box on a phone.</div>
-<div id="mbox" class="mbox" tabindex="0" style="margin-top:10px"><b id="mtitle">Click here to take control</b>
+<div class="mpair"><div><div id="mbox" class="mbox" tabindex="0"><b id="mtitle">Click here to take control</b>
 <div class="mrows"><div class="mrow" id="mr1"><kbd>Scroll</kbd> <span id="m1name">toy dial</span><span id="m1what"></span></div><div class="mrow" id="mr2"><kbd>Shift</kbd> + <kbd>Scroll</kbd> or <kbd>A</kbd> <kbd>D</kbd> <span id="m2name">2nd dial</span><span id="m2what"></span></div></div>
 <b id="mfind" style="display:none;font-size:20px;color:var(--acc)"></b>
-<span id="mhint">Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go</span></div>
+<span id="mhint">Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go</span><span id="mtouch">Drag left or right to turn · tap = next mode</span></div>
+<label class="revl"><input type="checkbox" id="mrev1" onchange="setRev(0,this.checked)"> Reverse this box</label></div>
+<div><div id="mbox2" class="mbox"><b>Player 2: drag here</b><span id="b2what">the 2nd dial</span><span style="display:block;margin-top:8px;font-size:13px">Drag left or right to turn · tap = click it</span></div>
+<label class="revl"><input type="checkbox" id="mrev2" onchange="setRev(1,this.checked)"> Reverse this box</label></div></div>
 <div class="chips" id="mmodes" style="margin-top:10px"></div>
 <details id="mhelpbox" style="display:none;margin-top:4px"><summary id="mhelpsum"></summary><div class="sub" id="mhelp" style="margin-top:6px"></div></details>
 <div class="row mbtns" style="margin-top:8px"><button class="sm" onclick="webPush(toyDial())">Next mode</button><button class="sm" onclick="webPush(otherDial())">Click the 2nd dial</button><button class="sm" onclick="post('/api/test',{t:'toystop'})">Stop the toy</button></div>
 <div class="sub" style="margin-top:6px">Arrow keys work too (Shift + arrows = 2nd dial). Esc or a click outside the box lets go.</div>
-<div class="sub" style="margin-top:6px"><b>Two players:</b> on one computer, one person uses the mouse wheel and the other the <kbd>A</kbd> and <kbd>D</kbd> keys (a browser can't tell two mice apart, so a second mouse just moves the same dial). Or open this page on a second computer or phone and tick this there: <label style="white-space:nowrap"><input type="checkbox" id="mp2" onchange="setP2(this.checked)"> this device is player 2</label></div>
+<div class="sub" style="margin-top:6px"><b>Two players on one phone:</b> each person drags their own box, at the same time. Facing each other across the phone? Tick <b>Reverse this box</b> on one side so both of you push "away" the same way. <b>On one computer,</b> one person uses the mouse wheel and the other the <kbd>A</kbd> and <kbd>D</kbd> keys (a browser can't tell two mice apart, so a second mouse just moves the same dial). Or open this page on a second computer or phone and tick this there: <label style="white-space:nowrap"><input type="checkbox" id="mp2" onchange="setP2(this.checked)"> this device is player 2</label></div>
+</section>
+
+<section id="simsec"><h2>Pad simulator</h2>
+<div class="sub">The pad on your screen, for a phone or tablet as much as a computer. Tap a key; keep your finger on it for its hold action. Drag your finger round a dial to turn it, tap it to push it, keep your finger on it for its hold action. It uses your saved settings. Tip: add this page to your phone's home screen.</div>
+<div class="sim"><div class="simd" id="simd"></div><div class="skeys" id="skeys"></div></div>
 </section>
 
 <section><h2>Notepad</h2>
@@ -300,7 +316,7 @@ function renderPad(){const box=$("#pad");if(!box||!C)return;box.innerHTML="";pad
   const free=[...(M.ok||[]),...(M.warn||[])].filter(q=>!used.has(q));
   if(free.length){sp.append("Pins with nothing assigned: ");for(const q of free){const c=el("span",{class:"chip"},pinShort(q));reg(q,c);sp.append(c)}
     sp.append(el("div",{},"If pressing a key lights one of these up, that key is wired there: click the key above, then Detect pin."))}
-  applySel()}
+  applySel();renderSim()}
 // Renumber the keys by swapping their pins row by row (actions and names stay with the key numbers)
 function padFlip(mirror){const n=C.padCols||3,rows=[];for(let i=0;i<C.keys.length;i+=n)rows.push(C.keys.slice(i,i+n).map(k=>k.pin));
   if(mirror)rows.forEach(r=>r.reverse());else rows.reverse();
@@ -354,7 +370,11 @@ const toyDial=()=>{const i=C?C.dials.findIndex(x=>x.role=="toy"):-1;return i<0?1
 const otherDial=()=>1-toyDial();
 let p2=false;try{p2=localStorage.getItem("btlP2")=="1"}catch(e){}      // this device plays the 2nd dial
 const mMain=()=>p2?otherDial():toyDial(),mAlt=()=>p2?toyDial():otherDial();
+let mRev=[false,false];try{mRev=JSON.parse(localStorage.getItem("btlRev")||"[false,false]")}catch(e){}   // per box: flip left/right
+const rv=b=>mRev[b]?-1:1;
+function setRev(b,on){mRev[b]=on;try{localStorage.setItem("btlRev",JSON.stringify(mRev))}catch(e){}}
 function setP2(on){p2=on;try{localStorage.setItem("btlP2",on?"1":"0")}catch(e){}markMode()}
+const isTouch=()=>document.body.classList.contains("touch");   // phone or tablet: drag boxes, no keyboard hints
 let mOn=false,mAcc=[0,0],mPx=[0,0],mBusy=false,mDrag=null;
 let curMode=-1,toyOn=false;
 const shortMode=m=>(TOYS[m]||"").replace(/ \(.*$/,"");
@@ -370,13 +390,13 @@ function showModeHelp(){const h=$("#mhelp");if(!h)return;const name=toyOn&&curMo
   $("#mhelpbox").style.display=p?"":"none";if(!p)return;$("#mhelpsum").textContent="How "+name+" works";
   h.innerHTML=p.innerHTML.replace(/^<b>[^<]*<\/b>:\s*/,"").replace(/ id="[^"]*"/g,"")}
 function markMode(){showModeHelp();document.querySelectorAll("#mmodes button").forEach(b=>b.classList.toggle("cur",toyOn&&+b.dataset.m==curMode));
-  if(mOn)$("#mtitle").textContent="Your mouse wheel is the "+(p2?"2nd dial (player 2)":"toy dial")+(toyOn&&curMode>=0?" · "+shortMode(curMode):"");
+  if(mOn)$("#mtitle").textContent=(isTouch()?"Player 1: the ":"Your mouse wheel is the ")+(p2?"2nd dial (player 2)":"toy dial")+(toyOn&&curMode>=0?" · "+shortMode(curMode):"");
   $("#mp2").checked=p2;$("#m1name").textContent=p2?"2nd dial":"toy dial";$("#m2name").textContent=p2?"toy dial":"2nd dial";
   let w="";if(lastSt&&toyOn){if(!lastSt.dual){const o=C&&C.dials[otherDial()];w=o?ROLES.find(r=>r[0]==o.role)?.[1]||"":""}else w=curMode==12&&lastSt.alt?"trail length":curMode==21&&lastSt.alt?"tail length (click it: how many drops)":(SECOND[curMode]||"")}
-  w=w?": "+w.replace(" (move the light)","").toLowerCase():"";$("#m2what").textContent=p2?"":w;$("#m1what").textContent=p2?w:"";
+  w=w?": "+w.replace(" (move the light)","").toLowerCase():"";$("#m2what").textContent=p2?"":w;$("#m1what").textContent=p2?w:"";$("#b2what").textContent=p2?"the toy dial":"the 2nd dial"+w;
   $("#mr1").classList.toggle("act",mOn&&!shiftHeld);$("#mr2").classList.toggle("act",mOn&&shiftHeld)}
 function mSet(on){mOn=on;const b=$("#mbox");b.classList.toggle("on",on);
-  $("#mtitle").textContent=on?"Your mouse wheel is the toy dial":"Click here to take control";if(on)markMode();
+  $("#mtitle").textContent=isTouch()?"Player 1: drag here":on?"Your mouse wheel is the toy dial":"Click here to take control";if(on)markMode();
   $("#mhint").textContent=on?"Click = next mode · right-click = click the 2nd dial · Esc = let go":"Click to start · then click = next mode · right-click = click the 2nd dial · Esc = let go";
   markMode();if(on)b.focus()}
 let mLast=0;
@@ -411,7 +431,7 @@ function useFinder(what){if(!finderAt||!C)return;const h=C.lights[finderAt.l>=0?
   renderStrips();touch();msg("Filled in: press Save to keep it","")}
 async function revFx(on){try{await post("/api/test",{t:"json",b:JSON.stringify({seg:{rev:on}}),s2:"all"});msg(on?"Normal effects reversed":"Normal effects back to normal","ok")}catch(e){msg(e.message,"err")}}
 async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message,"err")}}
-(function(){const b=$("#mbox");
+(function(){const b=$("#mbox");if(matchMedia("(pointer:coarse)").matches){document.body.classList.add("touch");$("#mtitle").textContent="Player 1: drag here"}
   b.addEventListener("click",e=>{if(e.pointerType&&e.pointerType!="mouse")return;if(!mOn){mSet(true);return}webPush(toyDial())});   // touch is handled below
   b.addEventListener("contextmenu",e=>{e.preventDefault();if(mOn)webPush(otherDial())});
   document.addEventListener("click",e=>{if(mOn&&!b.contains(e.target)&&!e.target.closest("#mmodes,.mbtns"))mSet(false)});   // mode buttons keep control
@@ -423,11 +443,48 @@ async function webPush(d){try{await post("/api/push",{d})}catch(e){msg(e.message
     if(e.key==" "||e.key=="Enter"){e.preventDefault();webPush(toyDial())}});
   window.addEventListener("wheel",e=>{if(!mOn)return;e.preventDefault();sh(e);
     let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;else if(e.deltaMode==2)dy*=400;
-    mAdd(e.shiftKey?mAlt():mMain(),-dy)},{passive:false});   // wheel up = turn up
+    mAdd(e.shiftKey?mAlt():mMain(),-dy*rv(e.shiftKey?1:0))},{passive:false});   // wheel up = turn up
   b.addEventListener("pointerdown",e=>{if(e.pointerType=="mouse")return;const first=!mOn;if(first)mSet(true);mDrag={x:e.clientX,t:Date.now(),moved:false,first};b.setPointerCapture(e.pointerId)});
-  b.addEventListener("pointermove",e=>{if(!mDrag)return;const dx=e.clientX-mDrag.x;mDrag.x=e.clientX;if(Math.abs(dx)>0)mDrag.moved=true;mAdd(mMain(),dx*4)});
+  b.addEventListener("pointermove",e=>{if(!mDrag)return;const dx=e.clientX-mDrag.x;mDrag.x=e.clientX;if(Math.abs(dx)>0)mDrag.moved=true;mAdd(mMain(),dx*4*rv(0))});
   b.addEventListener("pointerup",e=>{if(!mDrag)return;const tap=!mDrag.moved&&!mDrag.first&&Date.now()-mDrag.t<300;mDrag=null;if(tap)webPush(toyDial())});
+  b.addEventListener("pointercancel",()=>{mDrag=null});
+  // Player 2's box: its own finger (or mouse drag) turns the other dial, at the same time as box 1
+  const b2=$("#mbox2");let d2=null;
+  b2.addEventListener("pointerdown",e=>{d2={x:e.clientX,t:Date.now(),moved:false};b2.classList.add("on");b2.setPointerCapture(e.pointerId)});
+  b2.addEventListener("pointermove",e=>{if(!d2)return;const dx=e.clientX-d2.x;d2.x=e.clientX;if(dx)d2.moved=true;mAdd(mAlt(),dx*4*rv(1))});
+  const up2=tap=>{if(!d2)return;const t=tap&&!d2.moved&&Date.now()-d2.t<300;d2=null;b2.classList.remove("on");if(t)webPush(mAlt())};
+  b2.addEventListener("pointerup",()=>up2(true));b2.addEventListener("pointercancel",()=>up2(false));
+  $("#mrev1").checked=mRev[0];$("#mrev2").checked=mRev[1];
 })();
+// Pad simulator: keys and dials you can tap on a phone. A press goes to /api/key (the key's own
+// action), a dial turn joins the play box's queue so it reaches the pad the same way.
+const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+function simPress(t,tap,hold){let tm=null,fired=false,on=false;
+  const end=go=>{if(!on)return;on=false;clearTimeout(tm);t.classList.remove("down");if(go&&!fired){buzz(8);tap()}};
+  t.addEventListener("pointerdown",e=>{on=true;fired=false;t.classList.add("down");t.setPointerCapture(e.pointerId);
+    if(hold)tm=setTimeout(()=>{fired=true;buzz(30);hold()},600)});
+  t.addEventListener("pointerup",()=>end(true));t.addEventListener("pointercancel",()=>end(false));
+  t.addEventListener("contextmenu",e=>e.preventDefault())}
+async function simKey(i,hold){if(dirty)msg("The pad uses your saved settings: press Save first to try your changes","");
+  try{await post("/api/key",{k:i,hold})}catch(e){msg(e.message,"err")}}
+function simKnob(k,i){let g=null,rot=0;const ang=e=>{const r=k.getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*57.3};
+  const spin=deg=>{rot+=deg;k.style.transform="rotate("+rot+"deg)"};
+  k.addEventListener("pointerdown",e=>{g={a:ang(e),acc:0,moved:false,fired:false,t:Date.now()};k.classList.add("down");k.setPointerCapture(e.pointerId);
+    g.tm=setTimeout(()=>{if(g&&!g.moved){g.fired=true;buzz(30);post("/api/push",{d:i,hold:true}).catch(err=>msg(err.message,"err"))}},600)});
+  k.addEventListener("pointermove",e=>{if(!g)return;const a=ang(e);let d=a-g.a;g.a=a;if(d>180)d-=360;if(d<-180)d+=360;   // clockwise = turn up
+    g.acc+=d;if(Math.abs(g.acc)>6&&!g.moved){g.moved=true;clearTimeout(g.tm)}if(!g.moved)return;
+    const n=Math.trunc(g.acc/15);if(n){g.acc-=n*15;mAcc[i]+=n;spin(n*15);buzz(4)}});
+  const end=tap=>{if(!g)return;clearTimeout(g.tm);const t=tap&&!g.moved&&!g.fired;g=null;k.classList.remove("down");if(t){buzz(8);webPush(i)}};
+  k.addEventListener("pointerup",()=>end(true));k.addEventListener("pointercancel",()=>end(false));
+  k.addEventListener("wheel",e=>{e.preventDefault();e.stopPropagation();let dy=e.deltaY||e.deltaX;if(e.deltaMode==1)dy*=33;mAdd(i,-dy);spin(dy<0?15:-15)},{passive:false});
+  k.addEventListener("contextmenu",e=>e.preventDefault())}
+function renderSim(){const d=$("#simd"),ks=$("#skeys");if(!d||!C)return;d.innerHTML="";ks.innerHTML="";
+  const has=a=>a&&a.t&&a.t!="none";
+  for(const i of(C.dial1Right?[1,0]:[0,1])){const x=C.dials[i];if(!x)continue;const r=ROLES.find(q=>q[0]==x.role),k=el("div",{class:"sknob",title:"Drag round to turn, tap to push"},el("i"));
+    d.append(el("div",{},k,el("div",{class:"lab"},el("b",{},"Dial "+(i+1)),el("div",{},r?r[1].replace(" (move the light)",""):""),el("div",{},"tap: "+actText(x.push)),has(x.hold)?el("div",{},"hold: "+actText(x.hold)):null)));simKnob(k,i)}
+  ks.style.gridTemplateColumns="repeat("+(C.padCols||3)+",minmax(0,1fr))";
+  C.keys.forEach((key,i)=>{const b=el("button",{type:"button"},el("b",{},String(i+1)),actText(key.press),has(key.hold)?el("div",{class:"sub"},"hold: "+actText(key.hold)):null);
+    simPress(b,()=>simKey(i,false),has(key.hold)?()=>simKey(i,true):null);ks.append(b)})}
 // Notepad: looks the pad was told to remember
 const hex=c=>"#"+[0,1,2].map(i=>((c&&c[i])||0).toString(16).padStart(2,"0")).join("");
 async function loadLooks(){const box=$("#looks");try{const L=await api("/api/looks");box.innerHTML="";

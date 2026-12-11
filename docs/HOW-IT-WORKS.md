@@ -132,6 +132,7 @@ While the toy plays, the dial that isn't the toy dial calls `game.input2()`. Wha
 | `GET /api/status` | Polled every few seconds: version, toy state, update state, found lights and their names |
 | `POST /api/test` | Run one action now (the "Test" buttons, mode buttons) |
 | `POST /api/turn` · `POST /api/push` | Turn or push a dial from the page ("Play with your mouse") |
+| `POST /api/key` | Press a key (or its hold action) from the page's pad simulator: `{"k": index, "hold": bool}` |
 | `GET /api/pins` | Live pin levels and change counts (Wiring checker, "Your pad" diagram) |
 | `GET /api/debug` | Dial and toy diagnostics |
 | `GET /api/looks` · `POST /api/looks` | Notepad: list remembered looks; show, delete or add one (stored in `/looks.json`) |
