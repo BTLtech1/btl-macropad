@@ -98,8 +98,12 @@ int main() {
 
   // Spring: the second dial moves where the band is tied; it snaps back to there
   { Toy t; t.begin(N); t.setMode(Mode::Spring);
-    for (int i = 0; i < 10; i++) t.input2(1);              // anchor 40 LEDs toward LED 0
-    CHECK(fabsf(t.anchor - 109.5f) < 0.1f);
+    for (int i = 0; i < 10; i++) t.input2(1);              // anchor 40 LEDs toward LED 0: it glides there
+    CHECK(fabsf(t.anchorTo - 109.5f) < 0.1f && t.anchor > 140);
+    { float lag = 0, over = 0; bool still = true;           // and the band keeps its bounce: it trails behind, then swings past
+      for (int f = 0; f < 150; f++) { t.step(0.02f); lag = std::max(lag, t.pos - t.anchor); over = std::max(over, t.anchorTo - t.pos); }
+      CHECK(lag > 2 && over > 1);
+      run(t, 400); CHECK(fabsf(t.anchor - 109.5f) < 0.1f && fabsf(t.pos - t.anchor) < 0.5f && !t.moving()); (void)still; }
     for (int i = 0; i < 5; i++) t.input(1);                // stretch
     run(t, 10);
     run(t, 700);                                           // let go: it wobbles, then settles

@@ -106,7 +106,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool two = false;          // second dot/brush/cursor/swarm/launcher/fire is in play
   float pos2 = 0, target2 = 0, prevPos2 = 0;
   int lastCell2 = 0; bool retracing2 = false;
-  float anchor = 0;          // Spring: where the band is tied
+  float anchor = 0;          // Spring: where the band is tied (it glides toward anchorTo, so the band swings along behind it)
+  float anchorTo = 0; float sinceStretch = 99;   // (and how long since the toy dial last stretched it: the second dial doesn't count)
   float trailMul = 1;        // Ball, Swing: tail length
   float gravMul = 1;         // Bounce: gravity
   float rate = 1;            // Rain, Rain vs Fire: how much
@@ -201,7 +202,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
     two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
-    anchor = center(); trailMul = gravMul = rate = beamMul = 1; beamWant = 6; fusHold = 0; pinCharge = 0; pinLock = pinGrow = 0; pinPlunge[0] = pinPlunge[1] = pinPlungeT[0] = pinPlungeT[1] = pinLaunch[0] = pinLaunch[1] = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
+    anchor = anchorTo = center(); sinceStretch = 99; trailMul = gravMul = rate = beamMul = 1; beamWant = 6; fusHold = 0; pinCharge = 0; pinLock = pinGrow = 0; pinPlunge[0] = pinPlunge[1] = pinPlungeT[0] = pinPlungeT[1] = pinLaunch[0] = pinLaunch[1] = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
     if (m == Mode::Campfire) fuel = 0.35f;                 // starts as a small fire
@@ -275,6 +276,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       case Mode::Swing:  vel += clicks * p.kick * 0.6f; return;
       case Mode::Spring: {
+        sinceStretch = 0;
         stretch += clicks * stride();
         float c = rest();
         if (c + stretch < 0) stretch = -c;
@@ -456,9 +458,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       }
       case Mode::Spring:                        // same direction as the second player in Follow
-        anchor -= clicks * stride();
-        if (anchor < 0) anchor = 0;
-        if (anchor > hi) anchor = hi;
+        anchorTo -= clicks * stride();
+        if (anchorTo < 0) anchorTo = 0;
+        if (anchorTo > hi) anchorTo = hi;
         return;
       case Mode::Ball: case Mode::Swing: scale(trailMul, 1.25f, 0.3f, 14.0f); return;   // longer or shorter tail
       case Mode::Bounce: scale(gravMul, 0.88f, 0.12f, 3.0f); return;                   // up = lighter (moon), down = heavier
@@ -1249,8 +1251,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     clampPos();
   }
   void stepSpring(float dt) {
+    // Moving where it's tied (the second dial): the knot glides to its new place and the band keeps its bounce,
+    // pulled along behind it, swinging past when the knot stops. Only the toy dial stretches it by hand.
+    sinceStretch += dt;
+    float g = dt * 9; if (g > 1) g = 1;
+    anchor += (anchorTo - anchor) * g;
     float rest = this->rest();
-    if (sinceInput < 0.25f) {                    // being stretched: follow the dial
+    if (sinceStretch < 0.25f) {                  // being stretched: follow the dial
       float tgt = rest + stretch, old = pos;
       float k = dt * 20; if (k > 1) k = 1;
       pos += (tgt - pos) * k;
@@ -1435,7 +1442,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman: case Mode::Matrix: case Mode::Finder:
         return true;                            // ambient: keeps going until you stop it
       case Mode::Swing:    return fabsf(vel) > 0.4f || fabsf(pos - center()) > 0.3f;
-      case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f;
+      case Mode::Spring:   return sinceInput < 0.25f || fabsf(vel) > 0.3f || fabsf(pos - rest()) > 0.05f || fabsf(anchorTo - anchor) > 0.05f;
       case Mode::Bounce:   return pos > 0.5f || vel != 0;
       case Mode::Campfire: return fuel > 0.02f || anySpark();
       case Mode::Pinball: {
