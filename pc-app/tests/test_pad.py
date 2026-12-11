@@ -167,6 +167,16 @@ def test_toy_mirror_names_and_state():
     assert fl.sent == [("192.168.1.11", look), ("192.168.1.12", look), ("192.168.1.10", {"udpn": {"send": True}})]
     n = p.fetch_names()
     assert n["fx"][3] == "Rainbow" and n["pal"] == ["Default", "Party"] and n["presets"] == {"1": "Sunset", "2": "Preset 2", "7": "Movie"}
+    assert len(n["lights"]) == 3 and n["lights"][0]["presets"]["1"] == {"name": "Sunset", "off": False, "playlist": False}
+    # each light's own list: the same number can be a different look, or switch a light off
+    other = {"1": {"on": False, "n": "Preset 1"}, "4": {"playlist": {"ps": [1]}, "n": "Mix"}}
+    old = p.get
+    p.get = lambda addr, path: other if path == "/presets.json" and addr == "192.168.1.11" else (_ for _ in ()).throw(OSError()) if addr == "192.168.1.12" and path == "/presets.json" else old(addr, path)
+    p.names = None; n = p.fetch_names()
+    by = {l["addr"]: l for l in n["lights"]}
+    assert by["192.168.1.11"]["presets"]["1"]["off"] and by["192.168.1.11"]["presets"]["4"]["playlist"] and not by["192.168.1.12"]["ok"]
+    assert n["presets"]["1"] == "Sunset"                                           # (the first light's names still label the keys)
+    p.get = old
     st = p.state()
     assert st["pins"] == 15 and st["pins_max"] == 15 and st["mm"]["cutout"] == 14.0 and st["layout"] == core.settings["pad"]
     json.dumps(core.state())                                                       # the whole state still goes out as JSON

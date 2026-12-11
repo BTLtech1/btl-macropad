@@ -94,6 +94,11 @@ def clean_layout(p):
     return out
 
 
+def preset_info(k, v):
+    """One WLED preset, briefly: its name, whether loading it switches the light off, and whether it's a playlist."""
+    return {"name": str(v.get("n") or ("Preset " + k))[:40], "off": v.get("on") is False, "playlist": isinstance(v.get("playlist"), dict)}
+
+
 def pins_needed(layout):
     return len(layout["keys"]) + 3 * len(layout["dials"])
 
@@ -362,16 +367,22 @@ class Pad:
     def fetch_names(self):
         if self.names and time.monotonic() - self.names_at < 60: return self.names
         ls = self.lights() or self.core.settings["lights"]
-        out = {"fx": [], "pal": [], "presets": {}}
+        out = {"fx": [], "pal": [], "presets": {}, "lights": []}
         if ls:
             a = ls[0]["addr"]
             try:
                 out["fx"] = [str(x)[:40] for x in self.get(a, "/json/eff")][:256]
                 out["pal"] = [str(x)[:40] for x in self.get(a, "/json/pal")][:256]
-                pre = self.get(a, "/presets.json")
-                out["presets"] = {k: str(v.get("n") or ("Preset " + k))[:40] for k, v in pre.items() if k.isdigit() and int(k) > 0 and isinstance(v, dict) and v}
-                self.names, self.names_at = out, time.monotonic()
             except Exception: pass
+            # Each WLED light keeps its own numbered presets, so the same number can be a different look (or "off")
+            # on each one. Read every light's list, so the page can show what a number does on each.
+            for i, d in enumerate(ls[:lightlib.MAX_LIGHTS]):
+                try: pre = self.get(d["addr"], "/presets.json")
+                except Exception: out["lights"].append({"addr": d["addr"], "name": d.get("name", d["addr"]), "ok": False, "presets": {}}); continue
+                mine = {k: preset_info(k, v) for k, v in pre.items() if k.isdigit() and int(k) > 0 and isinstance(v, dict) and v}
+                out["lights"].append({"addr": d["addr"], "name": d.get("name", d["addr"]), "ok": True, "presets": mine})
+                if i == 0: out["presets"] = {k: v["name"] for k, v in mine.items()}
+            if any(l["ok"] for l in out["lights"]): self.names, self.names_at = out, time.monotonic()
         return out
 
     def state(self):

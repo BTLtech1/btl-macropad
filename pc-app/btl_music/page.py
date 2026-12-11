@@ -225,13 +225,26 @@ function padTools(){const t=$("#ptools");t.style.display=pEdit?"":"none";if(!pEd
     ed.append(row("Name on the key",mk("input",{type:"text",maxLength:14,value:it.label,placeholder:"(what it does)",onchange:e=>{it.label=e.target.value;ch()}})));
     ed.append(row("Number-pad key",selOf(PI.nums.map(x=>[x,x===""?"None":x]),it.num,v=>{if(v!=="")for(const k of PAD.keys)if(k.num===v)k.num="";it.num=v;ch()})))}
   ed.append(mk("button",{text:"Remove this "+pSel.kind,onclick:()=>{if(pSel.kind=="key")PAD.keys=PAD.keys.filter(k=>k.id!=it.id);else PAD.dials=PAD.dials.filter(d=>d.id!=it.id);pSel=null;ch()}}))}
+// Presets: every ticked light has its own numbered list, and a key sends the number to every light it acts on.
+// So the picker shows each number with what it is on each light, and flags the ones that differ or switch a light off.
+const PL=()=>(pNames.lights||[]).filter(l=>l.ok);
+function presetIds(){const s=new Set(Object.keys(pNames.presets));for(const l of PL())for(const k of Object.keys(l.presets))s.add(k);return[...s].map(Number).sort((a,b)=>a-b)}
+function pDesc(p){return!p?"nothing saved":p.name+(p.off?" (turns the light off)":"")+(p.playlist?" (a playlist)":"")}
+function presetLabel(n){const L=PL();if(L.length<2){const p=L[0]?L[0].presets[n]:null;return n+": "+(p?pDesc(p):pNames.presets[n]||"nothing saved")}
+  const ps=L.map(l=>l.presets[n]),same=ps.every(p=>p&&ps[0]&&p.name==ps[0].name&&p.off==ps[0].off);
+  if(same)return n+": "+pDesc(ps[0]);return n+": "+L.map((l,i)=>l.name+": "+pDesc(ps[i])).join(" · ")}
+function presetDetail(n){const L=PL();if(L.length<2)return null;const ps=L.map(l=>l.presets[n]);if(ps.every(p=>p&&ps[0]&&p.name==ps[0].name&&p.off==ps[0].off&&!p.off))return null;
+  const bits=[mk("b",{text:"Preset "+n+" isn't the same on every light: "})];
+  L.forEach((l,i)=>bits.push((i?"; ":"")+l.name+": "+pDesc(ps[i])));
+  bits.push(". Each WLED light keeps its own presets. To make this key do the same everywhere, save the look you want under number "+n+" on each light, or set \"Acts on\" to one light.");return bits}
 // The settings for one action (pressed or held): what it does, and its details
 function actEd(label,a,setA,ch,row){const out=[];
   const ks=selOf(PI.acts.map(x=>[x,ACTL[x]]),a.t,v=>{const n={t:v};if(v=="preset"||v=="save")n.n=1;if(v=="bri")n.n=50;if(v=="fx"||v=="pal"||v=="aimlight")n.n=0;if(v=="light")n.n=1;if(v=="sleep")n.n=30;if(v=="toy")n.n=19;if(v=="color")n.c="#ff8800";if(v=="json")n.b='{"on":true}';if(v=="cycle")n.l="1,2,3";if(v=="url"){n.u="";n.m="GET";n.b=""}setA(n)});
   [...ks.options].forEach(o=>o.title=ACTH[o.value]||"");out.push(row(label,ks),mk("div",{className:"sub",style:"margin-top:4px",text:ACTH[a.t]||""}));
   const numIn=(lo,hi)=>mk("input",{type:"number",min:lo,max:hi,value:a.n,style:"width:90px",onchange:e=>{a.n=Math.max(lo,Math.min(hi,+e.target.value||lo));ch()}});
   const txt=(k,ph,w)=>mk("input",{type:"text",value:a[k]||"",placeholder:ph,style:"flex:1;min-width:"+(w||180)+"px",onchange:e=>{a[k]=e.target.value;ch()}});
-  if(a.t=="preset"||a.t=="save"){const ids=Object.keys(pNames.presets);out.push(row(a.t=="save"?"Into preset":"Preset",ids.length&&a.t=="preset"?selOf(ids.map(i=>[i,i+": "+pNames.presets[i]]),a.n,v=>{a.n=+v;ch()}):numIn(1,250)))}
+  if(a.t=="preset"||a.t=="save"){const ids=presetIds();out.push(row(a.t=="save"?"Into preset":"Preset",ids.length&&a.t=="preset"?selOf(ids.map(i=>[i,presetLabel(i)]),a.n,v=>{a.n=+v;ch()}):numIn(1,250)));
+    const det=presetDetail(a.n);if(det)out.push(mk("div",{className:"sub",style:"margin-top:4px"},...det))}
   if(a.t=="cycle")out.push(row("Presets, in order",txt("l","e.g. 1, 4, 7",120)));
   if(a.t=="fx"||a.t=="pal"){const L=pNames[a.t];out.push(row(a.t=="fx"?"Effect":"Palette",L.length?selOf(L.map((x,i)=>[i,x]).filter(x=>x[1]!="RSVD"&&x[1]!="-").sort((p,q)=>p[1].localeCompare(q[1])),a.n,v=>{a.n=+v;ch()}):numIn(0,255)))}
   if(a.t=="bri")out.push(row("Brightness "+a.n+"%",mk("input",{type:"range",min:1,max:100,value:a.n,onchange:e=>{a.n=+e.target.value;ch()}})));
