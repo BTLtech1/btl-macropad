@@ -28,7 +28,8 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 .pk{border-radius:7px}.pd{border-radius:50%;border-width:2px}.pk span,.pd span{max-height:100%;overflow:hidden;overflow-wrap:anywhere}
 .pk:hover,.pd:hover{border-color:var(--acc)}.pk.hit,.pd.hit{background:var(--acc);color:#fff}.pk.held{background:var(--ok);color:#fff}
 .pd .notch{position:absolute;inset:3px;border-radius:50%;pointer-events:none}.pd .notch:before{content:"";position:absolute;left:50%;top:0;width:4px;height:9px;margin-left:-2px;border-radius:2px;background:var(--acc)}
-.pd{touch-action:none}.pk.sel,.pd.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.pd{touch-action:none}.pd.locked{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.pd .lock{position:absolute;left:50%;bottom:4px;margin-left:-8px;width:16px;height:16px;display:flex;align-items:center;justify-content:center;color:var(--mute);opacity:.55;border-radius:50%}.pd .lock:hover{opacity:1;color:var(--acc)}.pd .lock.on{opacity:1;color:#fff;background:var(--acc)}.pk.sel,.pd.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .pk i{position:absolute;right:3px;bottom:1px;font-style:normal;font-size:9px;color:var(--mute)}
 .pd b{position:absolute;left:6px;bottom:2px;font-size:15px;padding:0 3px;color:var(--mute)}.pd b:hover{color:var(--acc)}
 .prow{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}.prow span{min-width:130px;font-weight:600}
@@ -84,6 +85,7 @@ button:hover{border-color:var(--acc)}#err{color:var(--bad);font-size:14px;margin
 <div class="row" style="justify-content:flex-start;margin-top:10px"><span>Acts on</span><select id="paim"></select><button id="pmode"></button></div>
 <div class="sub" id="pmodehint" style="margin-top:6px"></div>
 <div id="padbox"></div>
+<div class="sub" id="phint" style="text-align:center;min-height:1.4em;font-size:12px"></div>
 <div class="sub" id="pmsg"></div>
 <label class="chk"><input type="checkbox" id="pedit"> Arrange and set up</label>
 <div id="ptools" style="display:none">
@@ -157,7 +159,7 @@ const ROLEH={bri:"How bright the lights are. It stops at its dimmest rather than
   light:"Switches one light on or off.",toynext:"Starts this app's light show, or steps it to the next mode.",sleep:"The lights fade out over the minutes you set, then switch off (WLED's nightlight). Press again to cancel.",
   pause:"Freezes the effects where they are; press again to carry on.",url:"Calls a web address, to control something else on your network (a Shelly switch, say).",aim:"Steps which light the pad acts on: all, then each light in turn. The light it picks winks.",
   aimlight:"Makes the pad act on one light from now on (or all of them). It winks.",mirror:"The other ticked lights copy the first one's look and keep following it.",json:"Sends your own WLED command, for anything not listed here."};
-let PAD=null,PI=null,pSel=null,pEdit=false,pTouched=0,pNames={fx:[],pal:[],presets:{}},pKey="",pDrag=null,pOrg={x:0,y:0},pSaveT=0,pAimKey="",pAcc={},pBusy=false;
+let pWheel=null,PI=null,pSel=null,pEdit=false,pTouched=0,pNames={fx:[],pal:[],presets:{}},pKey="",pDrag=null,pOrg={x:0,y:0},pSaveT=0,pAimKey="",pAcc={},pBusy=false;
 const mk=(t,a,...kids)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a||{})){if(k=="style")e.style.cssText=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(k=="text")e.textContent=v;else e[k]=v}e.append(...kids);return e};
 function toyName(n){for(const[,l]of(last&&last.show?last.show.modes:[]))for(const[k,v]of l)if(k==n)return v.replace(/ \(.*/,"");return"Toy "+n}
 function lightName(i){const l=last&&last.settings.lights[i];return l?l.name:"Light "+(i+1)}
@@ -169,14 +171,17 @@ function padBounds(){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const m=PI.mm;for(const k
 function padDraw(){if(!PAD||!PI)return;const box=$("#padbox"),b=padBounds(),m=PI.mm,pad=pEdit?12:4;pOrg={x:b.x0-pad,y:b.y0-pad};box.textContent="";
   box.style.width=Math.max(200,(b.x1-b.x0+2*pad)*PX)+"px";box.style.height=(b.y1-b.y0+2*pad)*PX+"px";
   const place=(e,it,size)=>{e.style.left=(it.x-size/2-pOrg.x)*PX+"px";e.style.top=(it.y-size/2-pOrg.y)*PX+"px";e.style.width=e.style.height=size*PX+"px"};
-  for(const k of PAD.keys){const e=mk("div",{className:"pk"+(pEdit&&pSel&&pSel.id==k.id?" sel":"")});place(e,k,m.key);e.dataset.id=k.id;
+  for(const k of PAD.keys){const e=mk("div",{className:"pk"+(pEdit&&pSel&&pSel.id==k.id?" sel":"")});place(e,k,m.key);e.dataset.id=k.id;hint(e,()=>(k.label||actText(k.act)||ACTL[k.act.t])+": click"+(k.hold&&k.hold.t!="none"?" · hold for "+(actText(k.hold)||ACTL[k.hold.t]):"")+(k.num!==""?" · number-pad "+k.num:""));
     if(k.act.t=="color")e.style.background=k.act.c;
     e.append(mk("span",{text:k.label||actText(k.act)}));if(k.num!=="")e.append(mk("i",{text:k.num,title:"Number-pad key "+k.num}));
     padItem(e,k,"key");box.append(e)}
-  for(const d of PAD.dials){const e=mk("div",{className:"pd"+(pEdit&&pSel&&pSel.id==d.id?" sel":"")});place(e,d,m.dial);e.dataset.id=d.id;e.append(mk("span",{text:ROLEL[d.role]}));
+  for(const d of PAD.dials){const e=mk("div",{className:"pd"+(pEdit&&pSel&&pSel.id==d.id?" sel":"")});place(e,d,m.dial);e.dataset.id=d.id;hint(e,()=>ROLEL[d.role]+": scroll over it or drag round its edge to turn · click to push it in · the little mouse locks the wheel to it");e.append(mk("span",{text:ROLEL[d.role]}));
     e.append(mk("div",{className:"notch",style:"transform:rotate("+(pRot[d.id]||0)+"deg)"}));
+    if(!pEdit){const lk=mk("i",{className:"lock"+(pWheel==d.id?" on":""),title:pWheel==d.id?"The mouse wheel turns this dial wherever the pointer is. Click again (or Esc) to let go.":"Lock the mouse wheel to this dial: then scrolling anywhere turns it",
+      innerHTML:'<svg viewBox="0 0 10 14" width="9" height="12"><rect x="1" y="1" width="8" height="12" rx="4" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="5" y1="3" x2="5" y2="6" stroke="currentColor" stroke-width="1.3"/></svg>'});
+      lk.addEventListener("pointerdown",ev=>ev.stopPropagation());lk.addEventListener("click",ev=>{ev.stopPropagation();pWheel=pWheel==d.id?null:d.id;padDraw()});e.append(lk);if(pWheel==d.id)e.classList.add("locked")}
     if(!pEdit)e.append(mk("b",{text:"−",title:"Turn down",onclick:ev=>{ev.stopPropagation();padTurn(d.id,-1);spin(d.id,-1)}}),mk("b",{text:"+",title:"Turn up",style:"right:6px;left:auto",onclick:ev=>{ev.stopPropagation();padTurn(d.id,1);spin(d.id,1)}}));
-    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));padTurn(d.id,n);spin(d.id,Math.sign(n))},{passive:false});
+    e.addEventListener("wheel",ev=>{if(pEdit)return;ev.preventDefault();ev.stopPropagation();let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));padTurn(d.id,n);spin(d.id,Math.sign(n))},{passive:false});
     padItem(e,d,"dial");box.append(e)}
   padTools()}
 function padItem(e,it,kind){e.addEventListener("pointerdown",ev=>{if(!pEdit||ev.button)return;ev.preventDefault();e.setPointerCapture(ev.pointerId);pDrag={it,e,kind,sx:ev.clientX,sy:ev.clientY,ox:it.x,oy:it.y,moved:false}});
@@ -195,6 +200,12 @@ function padItem(e,it,kind){e.addEventListener("pointerdown",ev=>{if(!pEdit||ev.
       while(Math.abs(g.acc)>=STEP){const s=Math.sign(g.acc);g.acc-=s*STEP;padTurn(it.id,s);spin(it.id,s)}});
     e.addEventListener("pointerup",()=>{if(!g)return;const click=g.total<0.15&&performance.now()-g.t<700;g=null;
       if(click){e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),160);post("/pad/push",{id:it.id})}})}}
+// The wheel locked to a dial (its little mouse button): scrolling anywhere on the page turns it, until it's let go
+window.addEventListener("wheel",ev=>{if(pWheel==null||pEdit||mOn)return;if(!PAD.dials.some(d=>d.id==pWheel)){pWheel=null;return}ev.preventDefault();
+  let dy=ev.deltaY||ev.deltaX;if(ev.deltaMode==1)dy*=33;const n=-Math.sign(dy)*Math.max(1,Math.round(Math.abs(dy)/100));padTurn(pWheel,n);spin(pWheel,Math.sign(n))},{passive:false});
+document.addEventListener("keydown",ev=>{if(ev.key=="Escape"&&pWheel!=null){pWheel=null;padDraw()}});
+// A quiet line under the pad says how to use whatever the mouse is over (and the same as a tooltip)
+function hint(e,text){e.addEventListener("pointerenter",()=>{if(pEdit)return;const t=text();$("#phint").textContent=t;e.title=t});e.addEventListener("pointerleave",()=>{$("#phint").textContent=""})}
 // the notch on each dial turns as you turn it
 const pRot={};function spin(id,s){pRot[id]=(pRot[id]||0)+s*18;const n=document.querySelector('.pd[data-id="'+id+'"] .notch');if(n)n.style.transform="rotate("+pRot[id]+"deg)"}
 function padTurn(id,n){pAcc[id]=(pAcc[id]||0)+n}
