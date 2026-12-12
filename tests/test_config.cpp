@@ -116,6 +116,19 @@ int main() {
   // Every action id survives the name lookup
   for (int i = 0; i < ACT_COUNT; i++) CHECK(actFromId(actId(ACTS[i].a)) == ACTS[i].a);
   for (int i = 0; i < (int)Role::Count; i++) CHECK(roleFromId(roleId((Role)i)) == (Role)i);
+  // Effect-setting dials: which roles turn a WLED slider, their default step, and the saved step
+  CHECK(roleIsSlider(Role::Custom1) && roleIsSlider(Role::Intensity) && !roleIsSlider(Role::Speed));
+  CHECK(sliderAutoStep(Role::Custom3) == 2 && sliderAutoStep(Role::Custom1) == 16 && sliderAutoStep(Role::Intensity) == 8);
+  {
+    Config s; defaults(s, "esp32");
+    JsonDocument sd; deserializeJson(sd, "{\"dials\":[{\"role\":\"c1\",\"step\":32},{\"role\":\"ix\",\"step\":900}]}"); fromJson(sd, s);
+    CHECK(s.dial[0].role == Role::Custom1 && s.dial[0].step == 32);
+    CHECK(s.dial[1].role == Role::Intensity && s.dial[1].step == 64);   // clamped
+    JsonDocument back; toJson(s, back); Config s2; fromJson(back, s2);
+    CHECK(s2.dial[0].step == 32 && s2.dial[0].role == Role::Custom1);
+    JsonDocument old; deserializeJson(old, "{\"dials\":[{\"role\":\"bri\"}]}"); Config s3; defaults(s3, "esp32"); fromJson(old, s3);
+    CHECK(s3.dial[0].step == 0);                                           // old settings: auto
+  }
 
   // Preset cycling
   CHECK(cycleNext("3,5,7", 0) == 3);

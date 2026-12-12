@@ -27,7 +27,10 @@ NUMS = ("", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "*", "/")
 ACTS = ("none", "preset", "save", "cycle", "all", "allon", "alloff", "light", "toggle", "on", "off", "bri", "color",
         "fx", "fxnext", "fxprev", "pal", "palnext", "toy", "toynext", "toystop", "sleep", "pause",
         "aim", "aimlight", "mirror", "url", "json")
-ROLES = ("bri", "speed", "fx", "pal", "toy", "toy2")
+ROLES = ("bri", "speed", "fx", "pal", "toy", "toy2", "ix", "c1", "c2", "c3")
+# Effect-setting dials turn one of the WLED effect's other sliders, like the pad's roles of the same
+# name. Change per click (c3 only goes 0-31; 16 on c1 = half a PS Hourglass colour mode).
+SLIDER_STEP = {"ix": 8, "c1": 16, "c2": 8, "c3": 2}
 BRI_MIN = 5                        # the dial bottoms out here: it dims, it never switches the light off
 
 
@@ -282,6 +285,9 @@ class Pad:
                         self.post(a, {"bri": b}); self.bri[a] = (b, time.monotonic()); self.error = ""
                     except Exception: self.error = "Couldn't reach " + a
             elif role == "speed": self._send(addrs, {"seg": {"sx": "~" + str(max(-250, min(250, n * 10)))}})
+            elif role in SLIDER_STEP:
+                d = max(-255, min(255, n * SLIDER_STEP[role]))
+                self._send(addrs, {"seg": {role: ("" if role == "ix" else "w") + "~" + str(d)}})
             else:
                 for _ in range(min(abs(n), 6)): self._send(addrs, {"seg": {role: "~" if n > 0 else "~-"}})
 

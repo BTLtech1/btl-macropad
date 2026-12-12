@@ -190,6 +190,21 @@ def test_toy_mirror_names_and_state():
         np.set_mode(True); assert np.state()["mode"] is False                      # nothing to switch on here, and no crash
 
 
+
+def test_effect_setting_roles():
+    """Dials can turn a WLED effect's other sliders, relative so the app never needs their value."""
+    import threading
+    import btl_music.pad as padmod
+    assert {"ix", "c1", "c2", "c3"} <= set(padmod.ROLES)
+    sent = []
+    p = padmod.Pad.__new__(padmod.Pad)
+    p.lock = threading.Lock(); p.turns = {"c1": 2, "ix": -3, "c3": 1}
+    p.targets = lambda: ["192.0.2.5"]
+    p._send = lambda addrs, body: sent.append(body)
+    padmod.Pad._turns(p)
+    assert {"seg": {"c1": "w~32"}} in sent and {"seg": {"ix": "~-24"}} in sent and {"seg": {"c3": "w~2"}} in sent, sent
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"): fn(); print("ok", name)

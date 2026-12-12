@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.27.0"
+#define FW_VERSION "1.28.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -127,6 +127,7 @@ panel::Button dialBtn[2], keyBtn[cfg::MAX_KEYS];
 uint32_t lastTurnMs[2] = {0, 0};
 int cycleState[2 + cfg::MAX_KEYS][2];          // last preset used by each Cycle action
 int pendingSteps[2] = {0, 0};                   // effect/palette dial steps waiting to send
+int sliderSteps[2] = {0, 0};                    // effect-setting dial clicks (intensity, custom 1-3) waiting to send
 bool briDirty = false, speedDirty = false;
 uint32_t lastInputMs = 0, lastSendMs = 0, lastRefreshMs = 0, lastDiscoverMs = 0;
 uint32_t bothHeldSince = 0, wifiLostSince = 0, lastReconnectMs = 0;
@@ -1005,6 +1006,8 @@ void handleDials(uint32_t now) {
       case cfg::Role::Effect:
       case cfg::Role::Palette:
         pendingSteps[i] = panel::clampInt(pendingSteps[i] + c, -10, 10); break;
+      case cfg::Role::Intensity: case cfg::Role::Custom1: case cfg::Role::Custom2: case cfg::Role::Custom3:
+        sliderSteps[i] = panel::clampInt(sliderSteps[i] + steps, -64, 64); break;
       default: break;
     }
   }
@@ -1106,6 +1109,19 @@ void sendPending(uint32_t now) {
   char buf[64];
   if (briDirty)   { panel::payloadBrightness(buf, sizeof(buf), st.bri); postMine(buf); briDirty = false; }
   if (speedDirty) { panel::payloadSpeed(buf, sizeof(buf), true, st.speed); postMine(buf); speedDirty = false; }
+  // effect-setting dials: the turns so far in one message, relative ("~16"), so the pad never needs
+  // to know the setting's current value. The custom settings wrap ("w~") so a colour-mode dial can
+  // go round and round; intensity just stops at the ends.
+  for (int i = 0; i < 2; i++) {
+    if (!sliderSteps[i] || !cfg::roleIsSlider(conf.dial[i].role)) { sliderSteps[i] = 0; continue; }
+    cfg::Role r = conf.dial[i].role;
+    int per = conf.dial[i].step ? conf.dial[i].step : cfg::sliderAutoStep(r);
+    int d = panel::clampInt(sliderSteps[i] * per, -255, 255);
+    sliderSteps[i] = 0;
+    snprintf(buf, sizeof(buf), "{\"seg\":{\"%s\":\"%s~%d\"}}", cfg::roleId(r), r == cfg::Role::Intensity ? "" : "w", d);
+    stopToy(false, "an effect-setting dial was turned");
+    postMine(buf);
+  }
   for (int i = 0; i < 2; i++) {
     if (!pendingSteps[i]) continue;
     bool fwd = pendingSteps[i] > 0;

@@ -208,8 +208,13 @@ inline int nextTarget(int cur, int lights) {
 }
 
 // ---------------- Dials ----------------
-enum class Role : uint8_t { None = 0, Brightness, Toy, Speed, Effect, Palette, Count };
-static const char* ROLE_IDS[]    = {"none", "bri", "toy", "speed", "fx", "pal"};
+// Saved by name ("ix" etc.), so new roles go at the end. Intensity and Custom1-3 turn the WLED
+// effect's other sliders: for PS Hourglass, Custom1 is its colour mode (32 per mode).
+enum class Role : uint8_t { None = 0, Brightness, Toy, Speed, Effect, Palette, Intensity, Custom1, Custom2, Custom3, Count };
+static const char* ROLE_IDS[]    = {"none", "bri", "toy", "speed", "fx", "pal", "ix", "c1", "c2", "c3"};
+inline bool roleIsSlider(Role r) { return r == Role::Intensity || r == Role::Custom1 || r == Role::Custom2 || r == Role::Custom3; }
+// How far one click moves a slider when the dial's step is "auto" (0). Custom 3 only goes 0-31.
+inline int sliderAutoStep(Role r) { return r == Role::Custom3 ? 2 : r == Role::Custom1 ? 16 : 8; }
 inline const char* roleId(Role r) { return ROLE_IDS[(int)r < (int)Role::Count ? (int)r : 0]; }
 inline Role roleFromId(const char* id) {
   for (int i = 0; i < (int)Role::Count; i++) if (id && strcmp(ROLE_IDS[i], id) == 0) return (Role)i;
@@ -225,6 +230,7 @@ struct Dial {
   int8_t a = -1, b = -1, sw = -1;
   bool rev = false;
   Role role = Role::None;
+  uint8_t step = 0;             // effect-setting roles: change per click (0 = auto, see sliderAutoStep)
   Action push, hold;
 };
 
@@ -381,6 +387,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
     d["a"] = c.dial[i].a; d["b"] = c.dial[i].b; d["sw"] = c.dial[i].sw;
     d["rev"] = c.dial[i].rev;
     d["role"] = roleId(c.dial[i].role);
+    d["step"] = c.dial[i].step;
     actionToJson(c.dial[i].push, d["push"].to<JsonObject>());
     actionToJson(c.dial[i].hold, d["hold"].to<JsonObject>());
   }
@@ -453,6 +460,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
       x.a = d["a"] | x.a; x.b = d["b"] | x.b; x.sw = d["sw"] | x.sw;
       x.rev = d["rev"] | x.rev;
       if (d["role"].is<const char*>()) x.role = roleFromId(d["role"]);
+      { int s = d["step"] | (int)x.step; x.step = (uint8_t)(s < 0 ? 0 : s > 64 ? 64 : s); }
       if (!d["push"].isNull()) actionFromJson(d["push"], x.push);
       if (!d["hold"].isNull()) actionFromJson(d["hold"], x.hold);
     }
