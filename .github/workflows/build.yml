@@ -154,11 +154,28 @@ jobs:
           FWSHA=$(git log -1 --format=%h --abbrev=7 -- BTL_Macropad)
           echo "#define FW_BUILD \"$FWSHA\"" > BTL_Macropad/build_id.h
           arduino-cli compile --fqbn esp32:esp32:esp32 --export-binaries --output-dir build/esp32 BTL_Macropad
+          # C3 and S3 use the "minimal SPIFFS" layout (1.9 MB for the firmware, 128 KB for files): the C3
+          # firmware outgrew the default 1.25 MB. The classic ESP32 keeps the default layout, because pads
+          # already in use can't change layout over Wi-Fi.
           # C3 and S3 in DIO flash mode: the core's default (QIO) boot-loops on boards whose flash chip can't
           # do it (the Seeed XIAO ESP32C3, many SuperMinis). DIO works on all of them.
-          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio --export-binaries --output-dir build/c3 BTL_Macropad
-          arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashMode=dio --export-binaries --output-dir build/s3 BTL_Macropad
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=min_spiffs --export-binaries --output-dir build/c3 BTL_Macropad
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=min_spiffs --export-binaries --output-dir build/s3 BTL_Macropad
           ls -la build/esp32 build/c3 build/s3
+          # The real firmware file (with its padding) must fit the space for it, or the board refuses to
+          # start it. Arduino's "Sketch uses N%" doesn't count the padding, so check the file itself.
+          python3 - <<'PY'
+          import struct, os, sys
+          bad = False
+          for b in ("esp32", "c3", "s3"):
+              pt = open(f"build/{b}/BTL_Macropad.ino.partitions.bin", "rb").read()
+              room = min(struct.unpack("<I", pt[i+8:i+12])[0] for i in range(0, len(pt), 32)
+                         if pt[i:i+2] == b"\xaa\x50" and pt[i+2] == 0 and pt[i+3] in (0x10, 0x11))
+              size = os.path.getsize(f"build/{b}/BTL_Macropad.ino.bin")
+              print(f"{b}: firmware {size} bytes, room {room}, {room - size} left")
+              if size > room - 16384: print(f"::error::{b} firmware doesn't fit (or has under 16 KB to spare)"); bad = True
+          sys.exit(1 if bad else 0)
+          PY
 
       - name: Assemble install page
         run: |
