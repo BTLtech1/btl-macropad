@@ -6,9 +6,12 @@
 (function (root) {
   "use strict";
   // LED PWM values look much brighter to the eye than the same numbers on a screen. A gentle curve
-  // brings low values up so the preview reads like the real thing.
-  const LUT = new Uint8ClampedArray(256);
-  for (let i = 0; i < 256; i++) LUT[i] = Math.round(255 * Math.pow(i / 255, 1 / 1.8));
+  // lifts dim LEDs, applied to brightness only (all three channels by the same factor) so the
+  // colour itself stays what the pattern asked for: a deep amber stays amber, not yellow.
+  const LUT = new Float32Array(256);
+  for (let i = 1; i < 256; i++) LUT[i] = Math.pow(i / 255, 1 / 1.8) * 255 / i;
+  const css = (R, G, B) => { const m = R > G ? (R > B ? R : B) : (G > B ? G : B), k = LUT[m];
+    return "rgb(" + (R * k | 0) + "," + (G * k | 0) + "," + (B * k | 0) + ")"; };
 
   class LedView {
     constructor(canvas, opts) {
@@ -65,7 +68,7 @@
       ctx.globalAlpha = 1;
       ctx.fillStyle = "#0b0c0e"; ctx.fillRect(0, 0, w, h);
       // the strip itself (PCB / channel), drawn faintly
-      const rad = Math.max(1.2 * dpr, Math.min(pitch * (d === "bare" ? 0.3 : 0.45), 7 * dpr));
+      const rad = Math.max(1.6 * dpr, Math.min(pitch * (d === "bare" ? 0.38 : 0.48), 8 * dpr));
       ctx.strokeStyle = d === "channel" ? "#2a2d31" : "#17191c";
       ctx.lineWidth = Math.max(2 * dpr, rad * (d === "channel" ? 3.2 : 2.4));
       ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -82,29 +85,41 @@
       g.globalCompositeOperation = "source-over";
       g.clearRect(0, 0, gw, gh);
       g.globalCompositeOperation = "lighter";
-      const gsz = Math.max(1, (d === "channel" ? pitch * 1.1 : pitch * 0.9) / gs);
+      const gsz = Math.max(1.3, (d === "channel" ? pitch * 1.1 : pitch * 1.0) / gs);
       for (let i = 0; i < N; i++) {
         const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
         if ((R | G | B) === 0) continue;
-        g.fillStyle = "rgb(" + LUT[R] + "," + LUT[G] + "," + LUT[B] + ")";
+        g.fillStyle = css(R, G, B);
         g.fillRect(this.px[i] / gs - gsz / 2, this.py[i] / gs - gsz / 2, gsz, gsz);
       }
       ctx.globalCompositeOperation = "lighter";
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      const glowA = d === "channel" ? 1 : d === "frosted" ? 0.95 : 0.75;
+      const glowA = d === "channel" ? 1 : d === "frosted" ? 1 : 0.9;
       ctx.globalAlpha = glowA;
       ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs);
       ctx.globalAlpha = glowA * 0.6;   // a second, wider pass for bloom
       const s2 = gs * 1.8, ox = (gw * s2 - gw * gs) / 2, oy = (gh * s2 - gh * gs) / 2;
       ctx.drawImage(this.g, 0, 0, gw, gh, -ox, -oy, gw * s2, gh * s2);
+      // light spilling onto the wall behind a strip or shelf: the glow stretched tall and faint
+      if (L.kind === "strip") {
+        // squeeze the glow into a very small canvas first so the wash is soft in every direction
+        const w2 = this.w2 || (this.w2 = document.createElement("canvas")), x2 = w2.getContext("2d");
+        const ww = Math.max(2, Math.ceil(gw / 5)), wh = 3;
+        if (w2.width !== ww || w2.height !== wh) { w2.width = ww; w2.height = wh; }
+        x2.globalCompositeOperation = "copy"; x2.imageSmoothingEnabled = true;
+        x2.drawImage(this.g, 0, 0, gw, gh, 0, 0, ww, wh);
+        const hh = Math.min(h * 1.6, pitch * 60 + 40 * dpr), cy = this.box.y;
+        ctx.globalAlpha = glowA * 0.45;
+        ctx.drawImage(w2, 0, 0, ww, wh, -w * 0.02, cy - hh / 2, w * 1.04, hh);
+      }
       // the LEDs themselves
       ctx.globalAlpha = d === "bare" ? 1 : d === "frosted" ? 0.55 : 0.35;
       const r0 = d === "channel" ? rad * 1.1 : rad;
       for (let i = 0; i < N; i++) {
         const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
         if ((R | G | B) === 0) continue;
-        ctx.fillStyle = "rgb(" + LUT[R] + "," + LUT[G] + "," + LUT[B] + ")";
+        ctx.fillStyle = css(R, G, B);
         ctx.beginPath();
         if (d === "channel" && L.kind !== "matrix") ctx.rect(this.px[i] - pitch * 0.55, this.py[i] - r0, pitch * 1.1, r0 * 2);
         else ctx.arc(this.px[i], this.py[i], r0, 0, Math.PI * 2);

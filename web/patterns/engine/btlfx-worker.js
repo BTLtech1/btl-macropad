@@ -56,6 +56,9 @@ self.addEventListener("message", (ev) => {
       headerLines = p.headerLines || 0;
       const layout = BT.makeLayout(m.layoutKind || "strip", m.N || 60);
       inst = BT.instantiate(m.text, compile, { layout, params: m.params, seed: m.seed });
+      // run ahead silently so a preview opens mid-action (sand already piled, etc.)
+      const warm = Math.min(60, Math.max(0, m.warmup || 0)), dt = 1 / 30;
+      for (let k = 0; k < warm * 30; k++) inst.frame(dt, k * dt);
       send({ type: "ready", meta: inst.meta, mode: inst.mode, N: inst.N });
     } else if (m.type === "params") {
       if (inst) inst.setParams(m.params || {});

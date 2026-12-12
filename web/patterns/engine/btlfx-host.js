@@ -56,7 +56,7 @@
           }
         };
         w.onerror = (e) => { clearTimeout(timer); log("error", this.name + " worker error", e.message); this.kill(null); reject(new Error(e.message || "Worker error")); };
-        w.postMessage({ type: "load", text, N: opts.N || 60, layoutKind: opts.layoutKind || "strip", params: opts.params || {}, seed: opts.seed });
+        w.postMessage({ type: "load", text, N: opts.N || 60, layoutKind: opts.layoutKind || "strip", params: opts.params || {}, seed: opts.seed, warmup: opts.warmup || 0 });
       });
     }
     _msg(m) {
