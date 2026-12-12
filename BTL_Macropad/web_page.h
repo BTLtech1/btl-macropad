@@ -250,8 +250,12 @@ window.addEventListener("message",async e=>{if(!patFrame||e.source!==patFrame.co
   else if(m.type=="ask"){patShow("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy.",true)}
   else if(m.type=="error"){patShow(String(m.why||"Something went wrong").slice(0,160))}
   else if(m.type=="stop"){patNext=null;patStart=false;post("/api/frame/stop",{}).catch(()=>{})}});
-async function api(p,o){const r=await fetch(p,o);if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
-function post(p,b){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}
+// Every request gives up after a while (20 s, or what's asked), so one stuck request can't hold up the
+// ones after it (the simulator's dials wait for each turn to be answered before sending the next).
+async function api(p,o,ms){o=Object.assign({},o||{});let t=null;if(window.AbortController){const c=new AbortController();o.signal=c.signal;t=setTimeout(()=>c.abort(),ms||20000)}
+  let r;try{r=await fetch(p,o)}catch(e){if(e&&e.name=="AbortError")throw new Error("The pad didn't answer in time");throw e}finally{if(t)clearTimeout(t)}
+  if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
+function post(p,b,ms){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)},ms)}
 function pinName(n){n=+n;if(n<0)return"— not used —";if(M.board=="esp32"){if(n==16)return"RX2 (GPIO 16)";if(n==17)return"TX2 (GPIO 17)";return"D"+n}return"GPIO "+n}
 function pinSel(val,set){const s=el("select",{on:{change:e=>{set(+e.target.value);touch()}}});s.append(opt(-1,"— not used —",val));for(const p of M.ok)s.append(opt(p,pinName(p),val));for(const p of M.warn)s.append(opt(p,pinName(p)+" (boot pin, avoid)",val));return s}
 function numSel(list,val,set,first){// list: array of names (index=id) or object id->name
@@ -472,7 +476,7 @@ function mAdd(d,px){let per=curMode==22?100:50;  // a mouse notch (100) = 2 clic
   mPx[d]+=px;const n=Math.trunc(mPx[d]/per);if(n){mPx[d]-=n*per;mAcc[d]+=n}}
 async function mPump(){if(mBusy)return;for(const d of[0,1]){if(!mAcc[d])continue;let n=mAcc[d];mAcc[d]=0;
     if(C&&C.dials[d]&&C.dials[d].rev)n=-n;                // the pad flips reversed dials; undo that so up is up
-    mBusy=true;try{await post("/api/turn",{d,n})}catch(e){}mBusy=false}}
+    mBusy=true;try{await post("/api/turn",{d,n},3000)}catch(e){}mBusy=false}}   // a turn that takes over 3 s is dropped, so later ones still go
 setInterval(mPump,33);
 let aimKey="";
 function showAim(s){const n=(C&&C.lights||[]).filter(h=>h).length,row=$("#aimrow");if(!row)return;row.style.display=$("#aimhelp").style.display=n>1?"":"none";if(n<2)return;
