@@ -613,6 +613,20 @@ int main() {
       for (int f = 0; f < 20; f++) w.step(0.02f); CHECK(w.pongWin > 0 && w.pongScore[0] == 5 && w.moving());
       render(w, px.data(), 0.02f); int blue = 0; for (int i = 0; i < N; i++) blue += px[i*3+2] > px[i*3] && px[i*3+2] > 40; CHECK(blue > N / 4);
       for (int f = 0; f < 50 * 5; f++) w.step(0.02f); CHECK(w.pongWin == 0 && w.pongScore[0] == 0 && w.pongScore[1] == 0); }
+    // ice: two pushes back into your own wall fire a shard; when it meets the ball, the ball slows right down and stays slow
+    { Toy c; c.begin(N); c.setMode(Mode::Pong); c.two = true; c.pongPause = 0; c.pongX = 200; c.pongV = -400;
+      c.input(-1); for (int f = 0; f < 15; f++) c.step(0.02f); CHECK(!c.iceOn[0] && c.pos < 0.1f);   // one push: no shard, and the paddle didn't swing
+      render(c, px.data(), 0.02f); CHECK(px[2] > px[0]);                                            // ...but its end glows blue
+      c.input(-1); CHECK(c.iceOn[0]);
+      float v0 = fabsf(c.pongV); bool chilled = false;
+      for (int f = 0; f < 100 && !chilled; f++) { c.step(0.02f); chilled = c.pongChill > 0; }
+      CHECK(chilled && fabsf(c.pongV) < v0 * 0.5f);
+      printf("Pong ice: %.0f -> %.0f LEDs/s\n", v0, fabsf(c.pongV));
+      c.input(-1); for (int f = 0; f < 15; f++) c.step(0.02f); c.input(-1); CHECK(!c.iceOn[0]);          // recharging: no second shard yet
+      for (int f = 0; f < 50 * 5; f++) c.step(0.02f);
+      c.input(-1); for (int f = 0; f < 15; f++) c.step(0.02f); c.input(-1); CHECK(c.iceOn[0] || c.pongPause > 0 || c.pos > 0.8f);
+      Toy e; e.begin(N); e.setMode(Mode::Pong); e.input2(-1); for (int f = 0; f < 15; f++) e.step(0.02f); e.input2(-1); CHECK(e.iceOn[1] && e.iceV[1] < 0);   // the far player too
+      Toy g; g.begin(N); g.setMode(Mode::Pong); g.input(3); CHECK(g.target > 0); }                     // turning out still swings
     // tiny strips and long idle: nothing breaks, and the toy can end once you stop
     { Toy s2; s2.begin(12); s2.setMode(Mode::Pong); for (int f = 0; f < 4000; f++) { if (f % 9 == 0) s2.input(1); if (f % 13 == 0) s2.input2(-1); s2.step(0.02f); render(s2, px.data(), 0.02f); }
       Toy q; q.begin(N); q.setMode(Mode::Pong); for (int f = 0; f < 50 * 30; f++) q.step(0.02f); CHECK(!q.moving() || q.pongWin > 0); } }

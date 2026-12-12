@@ -68,7 +68,11 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 .patstrip{height:12px;border-radius:6px;margin:2px 0 12px;background:radial-gradient(circle,transparent 0 3px,#0b0b0b 4px) 0 0/14px 12px,linear-gradient(90deg,#ff4f4f,#ffb02e,#ffe14d,#4cd964,#2ec5ff,#8a5cff,#ff4f8b,#ff4f4f) 0 0/200% 100%;box-shadow:0 0 16px rgba(255,110,170,.35);animation:patdrift 20s linear infinite}
 @keyframes patdrift{to{background-position:0 0,-200% 0}}
 @media (prefers-reduced-motion:reduce){.patstrip{animation:none}}
-#patopen{background:linear-gradient(90deg,#ffb02e,#ff4f8b,#8a5cff);color:#fff;border:0;font-weight:700;padding:10px 18px;border-radius:6px;box-shadow:0 2px 14px rgba(255,79,139,.35)}
+.patbtn{display:inline-block;background:linear-gradient(90deg,#ffb02e,#ff4f8b,#8a5cff);color:#fff;font-weight:700;padding:10px 18px;border-radius:6px;box-shadow:0 2px 14px rgba(255,79,139,.35);text-decoration:none}
+.patbtn.alt{background:linear-gradient(90deg,#2ec5ff,#8a5cff)}
+.patplayer{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:6px}
+.patplayer[hidden]{display:none}
+#patnow{font-weight:600}
 </style></head><body>
 <header><h1>BTL Macropad for WLED</h1><div class="sub" id="who">Loading…</div></header>
 <div id="updbanner" hidden><span id="updbtext"></span><button class="sm pri" onclick="updRun()">Update now</button><button class="sm" onclick="updLater()">Later</button></div>
@@ -132,11 +136,12 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div class="sim"><div class="simd" id="simd"></div><div class="skeys" id="skeys"></div></div>
 </section>
 
-<section id="patsec"><h2>Patterns</h2>
+<section id="patsec"><h2>Patterns and toys</h2>
 <div class="patstrip" aria-hidden="true"></div>
-<div class="sub">Light patterns from the <b>BTL Patterns</b> library, played on your lights. Pick one, then press <b>Play on my lights</b>. It plays where your light toy plays (same light, same part of the strip). This needs internet. The pattern runs sealed off inside this browser and this page passes its picture to the pad, so keep this page open while it plays (on a phone, keep the screen on). Turning the brightness dial still works; pressing a key for another look stops it.</div>
-<button type="button" id="patopen" style="margin-top:10px">Open the pattern library</button>
-<div id="patbox" style="margin-top:10px"></div>
+<div class="sub">Browse light patterns and light toys on the <b>BTL Patterns</b> website, try them on a virtual strip, then press <b>Play on my lights</b> there: this page opens and plays it on your lights.</div>
+<div class="row" style="justify-content:flex-start;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="patbtn" id="patopen" href="https://btltech1.github.io/btl-macropad/patterns/" target="_blank" rel="noopener">Browse light patterns</a><a class="patbtn alt" href="https://btltech1.github.io/btl-macropad/patterns/#/toys" target="_blank" rel="noopener">Light toys</a></div>
+<div id="patplayer" class="patplayer" hidden><div id="patnow"></div><div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" id="patgo" hidden>Play it</button><button type="button" id="patnext" hidden>Next</button><button type="button" id="patstop">Stop</button></div>
+<div class="sub" id="patnote" style="margin-top:6px">It plays where your light toy plays (same light, same part of the strip). The pattern runs in this page, so keep it open (on a phone, keep the screen on). The brightness dial still works; a key for another look stops it.</div></div>
 </section>
 
 <section><h2>Notepad</h2>
@@ -191,7 +196,7 @@ const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the
 const SLIDERS={ix:"The effect's 2nd slider in WLED (called Intensity, or the effect's own name for it). Stops at the ends.",c1:"The effect's 3rd slider in WLED. On PS Hourglass this is the colour mode: set Change per click to 32 to step through the 8 colour modes. Goes round from the end back to the start.",c2:"The effect's 4th slider in WLED. Goes round from the end back to the start.",c3:"The effect's 5th slider in WLED (it only goes from 0 to 31). Goes round from the end back to the start."};
 // WLED's sound-reactive effects that suit a strip (ids are fixed in WLED)
 const MUSICFX=[[132,"Gravimeter (volume bar)"],[156,"Gravcenter"],[157,"Gravcentric"],[158,"Gravfreq"],[159,"DJ Light"],[137,"Freqwave"],[138,"Freqmatrix"],[141,"Freqpixels"],[140,"Waterfall"],[130,"Juggles"],[131,"Matripix"],[135,"Midnoise"],[136,"Noisemeter"],[128,"Pixels"],[129,"Pixelwave"],[133,"Plasmoid"],[134,"Puddles"],[144,"Puddlepeak"],[148,"Ripple Peak"],[143,"Noisefire"],[145,"Noisemove"],[163,"Blurz"],[185,"Rocktaves"]];
-const TOYS=["Ball (flick it)","Follow","Paint",null,"Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up, slam it down)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase","Laser pointer (one red dot)","Pac-Man (eat the pellets, dodge the ghosts)","Beams (dials set speed and how many)","Fusion (ram, blend, absorb, burst)","Pinball (a paddle on each dial)","Pong (swing to hit it back)","Music (needs the BTL Music app)","Music bars (level bars, needs the BTL Music app)","Matrix (green code rain)","LED finder (for setting up)"];
+const TOYS=["Ball (flick it)","Follow","Paint",null,"Fireworks (flick to launch)","Swing (pump it)","Spring (stretch and let go)","Bounce (throw it up, slam it down)","Campfire (stoke it)","Rain and wind","Swarm (fireflies)","Rain vs Fire","Draw & erase","Laser pointer (one red dot)","Pac-Man (eat the pellets, dodge the ghosts)","Beams (dials set speed and how many)","Fusion (ram, blend, absorb, burst)","Pinball (a paddle on each dial)","Pong (swing out to hit it back, push into your wall twice for ice)","Music (needs the BTL Music app)","Music bars (level bars, needs the BTL Music app)","Matrix (green code rain)","LED finder (for setting up)"];
 const AUTO=[9,10,11,14,15,16,19,20,21];// these play by themselves and never time out
 function toyOpts(s,sel){const a=el("optgroup",{label:"You play these (they stop when left alone)"}),b=el("optgroup",{label:"Run on their own (until you stop them)"});
   TOYS.forEach((n,i)=>{if(n)(AUTO.includes(i)?b:a).append(opt(i,n,sel))});s.append(a,b)}
@@ -207,25 +212,32 @@ function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,
     "Each dial uses 3 pins, each key uses 1, so this board fits "+(M.board=="c3"?"2 dials + 4 keys, 1 dial + 7 keys, or 10 keys":"2 dials + 9 keys, 1 dial + 12 keys, or 15 keys")+". ",
     "Want more keys than pins? A key matrix (keys wired in rows and columns, one diode per key) could fit up to "+(M.board=="c3"?"25":"56")+", but it isn't supported yet: ",
     el("a",{href:"https://github.com/BTLtech1/btl-macropad/issues",target:"_blank"},"request it on GitHub"),".")}
-// Patterns: the BTL Patterns page in a frame. It runs the pattern sealed off (it's an https page and
-// can't reach anything on your home network) and sends each frame here by postMessage; this page passes
-// the newest one to the pad (/api/frame), dropping any that pile up, so the lights never lag behind.
+// Patterns: "Play on my lights" on the BTL Patterns website opens this page at #patterns/<route>. A hidden
+// copy of the website's player.html plays it, sealed off (it's an https page and can't reach anything on
+// your home network), and sends each frame here by postMessage; this page passes the newest one to the pad
+// (/api/frame), dropping any that pile up, so the lights never lag behind. #toy/<n> starts a light toy:
+// those run on the pad itself.
 const PAT_URL="https://btltech1.github.io/btl-macropad/patterns/",PAT_ORIGIN="https://btltech1.github.io";
-let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0;
-function patOpen(route){route=route||"/";if(patFrame){patFrame.src=PAT_URL+"?pad=1#"+route;return}
-  patFrame=el("iframe",{src:PAT_URL+"?pad=1#"+route,title:"BTL Patterns",referrerpolicy:"no-referrer",style:"width:100%;height:80vh;min-height:480px;border:1px solid #333;border-radius:8px;background:#0d0e10"});
-  const b=$("#patbox");b.innerHTML="";b.append(patFrame);$("#patopen").style.display="none"}
+let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0,patRoute="",patReady=false;
+function patShow(text,ask,many,toy){$("#patplayer").hidden=false;$("#patnote").hidden=!!toy;$("#patnow").textContent=text;$("#patgo").hidden=!ask;$("#patnext").hidden=!many;$("#patstop").hidden=!!ask}
+function patPlay(route,ok){patRoute=route;patShow("Getting the pattern…");
+  if(!patFrame){patFrame=el("iframe",{src:PAT_URL+"player.html",title:"BTL Patterns player",referrerpolicy:"no-referrer",style:"display:none"});document.body.append(patFrame)}
+  if(patReady)patSay({type:"play",route,ok:!!ok});else patFrame._pending={route,ok}}
 function patSay(m){try{patFrame.contentWindow.postMessage(Object.assign({btlfx:1},m),PAT_ORIGIN)}catch(e){}}
 function patB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 async function patSend(){if(patBusy||!patNext)return;const rgb=patNext;patNext=null;patBusy=true;
   try{const st=patStart;patStart=false;const j=await api("/api/frame"+(st?"?start=1":""),{method:"POST",headers:{"Content-Type":"text/plain"},body:patB64(rgb)});
-    if(!j.ok)patSay({type:"stopped",why:j.stopped||"Stopped on the pad"});
-    else if(j.len&&j.len!=patLen){patLen=j.len;patSay({type:"pad",len:patLen,name:(lastSt&&lastSt.name)||"BTL Macropad"})}}catch(e){}
+    if(!j.ok){patSay({type:"stopped",why:j.stopped});patShow(j.stopped||"Stopped on the pad")}
+    else if(j.len&&j.len!=patLen){patLen=j.len;patSay({type:"pad",len:patLen})}}catch(e){}
   patBusy=false;if(patNext)patSend()}
 window.addEventListener("message",async e=>{if(!patFrame||e.source!==patFrame.contentWindow||e.origin!==PAT_ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
-  if(m.type=="hello"){let s=lastSt;if(!s)try{s=await api("/api/status")}catch(x){}patLen=(s&&s.frameLen)||patLen||60;patSay({type:"pad",len:patLen,name:(s&&s.name)||"BTL Macropad"})}
+  if(m.type=="hello"){let s=lastSt;if(!s)try{s=await api("/api/status")}catch(x){}patLen=(s&&s.frameLen)||patLen||60;patReady=true;patSay({type:"pad",len:patLen});
+    const p=patFrame._pending;if(p){patFrame._pending=null;patSay({type:"play",route:p.route,ok:!!p.ok})}}
   else if(m.type=="start"){patStart=true}
   else if(m.type=="frame"&&ArrayBuffer.isView(m.rgb)&&m.rgb.length<=6144){patNext=new Uint8Array(m.rgb.buffer,m.rgb.byteOffset,m.rgb.byteLength);patSend()}
+  else if(m.type=="now"){patShow("Playing on your lights: "+String(m.name||"").slice(0,48)+(m.of>1?" ("+m.idx+" of "+m.of+")":""),false,m.of>1)}
+  else if(m.type=="ask"){patShow("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy.",true)}
+  else if(m.type=="error"){patShow(String(m.why||"Something went wrong").slice(0,160))}
   else if(m.type=="stop"){patNext=null;patStart=false;post("/api/frame/stop",{}).catch(()=>{})}});
 async function api(p,o){const r=await fetch(p,o);if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
 function post(p,b){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}
@@ -595,9 +607,15 @@ async function updRun(){if(!confirm("Install the newer firmware now? The pad res
   try{const r=await post("/api/update/run",{});if(!r.ok){msg(r.err,"err");return}updating=true;$("#updbanner").hidden=true;$("#updbox").open=true;$("#updbox").scrollIntoView({behavior:"smooth"});msg("Updating… leave the pad plugged in","ok");status()}catch(e){msg(e.message,"err")}}
 function updLater(){try{localStorage.setItem("updLater",lastSt?lastSt.updLatest:"")}catch(e){}$("#updbanner").hidden=true}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
-$("#patopen").onclick=()=>patOpen("/");
-// Opened from the BTL Patterns website's "Play on my lights" (#patterns/p/<id>, /s/<code>, or a playlist /l/<seconds>/<ids>)
-function patHash(){const h=location.hash;if(!h.startsWith("#patterns"))return;const r=h.slice(9);patOpen(/^\/((p|s)\/[A-Za-z0-9_-]+|l\/\d+\/[a-z0-9,-]+)$/.test(r)?r:"/");$("#patsec").scrollIntoView()}
+$("#patgo").onclick=()=>patPlay(patRoute,true);
+$("#patnext").onclick=()=>patSay({type:"next"});
+$("#patstop").onclick=()=>{patSay({type:"stop"});patNext=null;post("/api/frame/stop",{}).catch(()=>{});patShow("Stopped.")};
+// Opened from the website: #patterns/p/<id>, /s/<code> or /l/<seconds>/<ids> (+ "&ok": flashing already agreed there), or #toy/<n>
+async function patHash(){const h=location.hash;let m;
+  if((m=/^#patterns(\/(?:(?:p|s)\/[A-Za-z0-9_-]+|l\/\d+\/[a-z0-9,-]+))(&ok)?$/.exec(h))){patPlay(m[1],!!m[2]);$("#patsec").scrollIntoView()}
+  else if((m=/^#toy\/(\d+)$/.exec(h))){const n=+m[1],name=TOYS[n];if(!name){patShow("No toy number "+n);return}
+    try{const r=await post("/api/test",{t:"toy",n});patShow(r.ok?"Playing the "+name.replace(/ \(.*$/,"")+" toy on your lights: play it with your dials.":"Couldn't start the toy: "+(r.err||"no answer"),false,false,true)}catch(e){patShow("Couldn't start the toy: "+e.message)}
+    $("#patstop").onclick=async()=>{await post("/api/test",{t:"toystop"}).catch(()=>{});patShow("Stopped.");$("#patstop").onclick=null};$("#patsec").scrollIntoView()}}
 window.addEventListener("hashchange",patHash);patHash();
 (async()=>{try{M=await api("/api/meta");C=await api("/api/config");savedWifi=C.wifiPower||0;renderAll();status();
   const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);

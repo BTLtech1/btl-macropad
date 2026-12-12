@@ -27,7 +27,7 @@ enum class Mode : uint8_t {
   Beams,    // plays by itself: beams in random colours cross the strip from both ends, slow as they pass through each other and mix into a new colour (never white) where they overlap; the dials set speed and how many
   Fusion,   // balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts. The dial takes over one ball to ram the rest
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
-  Pong,     // a bouncy ball between two paddles: flick your dial to swing as it arrives; the harder the swing the faster it flies back. Miss and the other side scores
+  Pong,     // a bouncy ball between two paddles: flick your dial out to swing as it arrives (turn back into your wall twice: an ice shard that slows the ball); the harder the swing the faster it flies back. Miss and the other side scores
   Music,    // driven by the BTL Music app on a computer: bass hits, claps, hi-hats, soft notes and chord changes each get their own light
   MusicBars,// the BTL Music app again, as a row of level bars: the strip is split into sections with dark gaps, one bar per pitch range, bass to treble
   Matrix,   // plays by itself: green code rain. Bright pale-green heads fall along the strip leaving green trails that fade and flicker; the dials set speed and how many
@@ -169,6 +169,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   int pongWho = 0;                           // who scored last
   float pongPause = 0, pongWin = 0, pongClock = 0;   // seconds left: between points / winner's celebration
   uint8_t pongAi = 0; float pongAiAt = 0;    // the computer plays the far end until someone turns the second dial: 0 undecided, 1 will hit (at pongAiAt), 2 will miss
+  // Ice: turn your dial back into your own wall twice (two pushes within 1.5 s) and your paddle fires an ice shard.
+  // If it meets the ball, the ball slows right down and stays chilled (capped speed, pale blue) for a few seconds.
+  float iceX[2] = {0, 0}, iceV[2] = {0, 0}; bool iceOn[2] = {false, false};   // each player's shard in flight
+  float iceReady[2] = {0, 0};                // seconds until that player can fire again
+  float wallFirst[2] = {-9, -9}, wallLast[2] = {-9, -9}; uint8_t wallPushes[2] = {0, 0};
+  float pongChill = 0;                       // seconds the ball stays chilled
   static const int PONG_WIN = 5;
   int pmDir = 1;                                              // +1 running up the strip, -1 chasing the blue ghosts back
   float pmBoost = 0;                                          // extra speed from the dial, as a fraction of his normal speed; fades in under a second
@@ -213,7 +219,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::MusicBars) { musVol = 0; musAge = 99; musPunch = 1; musClock = 0; musBars = 6; for (int i = 0; i < 8; i++) musBar[i] = musPeak[i] = musHold[i] = 0; for (float& v : musBandIn) v = 0; }
     if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; for (float& v : musSince) v = 9; }
-    if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0; }
+    if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0;
+      for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
@@ -255,7 +262,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (musPunch < 0.3f) musPunch = 0.3f;
         if (musPunch > 2.5f) musPunch = 2.5f;
         return;
-      case Mode::Pong:                          // swing the near paddle: a flick either way sends it out from its end
+      case Mode::Pong:                          // swing the near paddle: a flick out sends it out from its end; back into the wall twice fires ice
+        if (clicks < 0 && pos < 0.8f) { pongWall(0); return; }
         target += ac * stride() * 1.5f;
         if (target > pongZone()) target = pongZone();
         return;
@@ -403,6 +411,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return;
       case Mode::Pong:                          // a second player takes over the far paddle from the computer
         two = true;
+        if (clicks < 0 && pos2 > hi - 0.8f) { pongWall(1); return; }
         target2 -= ac * stride() * 1.5f;
         if (target2 < hi - pongZone()) target2 = hi - pongZone();
         return;
@@ -913,6 +922,19 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   void pongServe() {                              // from the middle, gently, toward whoever lost the point
     pongX = center(); pongV = (pongWho == 0 ? 1.0f : -1.0f) * len * 0.30f; pongAi = 0;
   }
+  // A turn back into your own wall while your paddle rests there. Two separate pushes (a short pause between)
+  // within 1.5 s fire an ice shard, if that player's last one has had time to recharge.
+  void pongWall(int s) {
+    float now = pongClock;
+    if (now - wallLast[s] > 0.2f) {                       // a new push, not more clicks of the same one
+      if (now - wallFirst[s] > 1.5f) { wallFirst[s] = now; wallPushes[s] = 1; } else wallPushes[s]++;
+    }
+    wallLast[s] = now;
+    if (wallPushes[s] >= 2 && iceReady[s] <= 0 && !iceOn[s]) {
+      iceOn[s] = true; iceX[s] = s ? hiEnd() - 1 : 1; iceV[s] = (s ? -1.0f : 1.0f) * len * 1.1f;
+      iceReady[s] = 4.0f; wallPushes[s] = 0; wallFirst[s] = -9;
+    }
+  }
   void stepPong(float dt) {
     float hi = hiEnd(), zone = pongZone();
     pongClock += dt;
@@ -950,12 +972,27 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         if (pongAi == 1 && pongX >= pongAiAt) { target2 = pos2 = pongX + 1; pongSwing[1] = len * (0.25f + rand01() * 0.7f); pongAi = 0; }
       } else if (pongV < 0) pongAi = 0;
     }
+    if (pongChill > 0) { pongChill -= dt; top = len * 0.5f; }   // a chilled ball can't be hit hard
     // the ball rolls, losing speed, but never quite stops
     pongV *= powf(0.80f, dt);
     if (pongV > top) pongV = top;
     if (pongV < -top) pongV = -top;
     if (fabsf(pongV) < slow) pongV = pongV < 0 ? -slow : slow;
+    float ballWas = pongX;
     pongX += pongV * dt;
+    // ice shards fly toward the other end; one that meets the ball (they pass each other this frame) slows it right down
+    for (int s = 0; s < 2; s++) {
+      if (iceReady[s] > 0) iceReady[s] -= dt;
+      if (!iceOn[s]) continue;
+      float before = iceX[s] - ballWas;
+      iceX[s] += iceV[s] * dt;
+      float after = iceX[s] - pongX;
+      if ((before > 0) != (after > 0) || fabsf(after) < 1.0f) {
+        iceOn[s] = false; pongChill = 3.0f; flashGlow = 0.4f;
+        float sp = fabsf(pongV) * 0.35f; if (sp < slow) sp = slow;
+        pongV = pongV < 0 ? -sp : sp;
+      } else if (iceX[s] < 0 || iceX[s] > hi) iceOn[s] = false;
+    }
     // a paddle that's out from its end is a wall: the ball comes back with the swing added
     if (pos > 0.8f && pongV < 0 && pongX <= pos + 1) { pongX = pos + 1; pongV = -pongV * 0.6f + pongSwing[0] * 0.9f; flashGlow = 0.6f; }
     if (pos2 < hi - 0.8f && pongV > 0 && pongX >= pos2 - 1) { pongX = pos2 - 1; pongV = -(pongV * 0.6f + pongSwing[1] * 0.9f); flashGlow = 0.6f; }
@@ -1900,7 +1937,12 @@ inline void renderPong(const Toy& t, uint8_t* px) {
   int x = (int)(t.pongX + 0.5f);                    // the ball: white, with a short tail that grows with its speed
   int tail = (int)(fabsf(t.pongV) / (n * 0.25f)); if (tail > 6) tail = 6;
   for (int j = tail; j >= 1; j--) { uint8_t v = (uint8_t)(110 / j); int i = t.pongV > 0 ? x - j : x + j; if (i > a && i < b) set(i, {v, v, v}); }
-  set(x, {255, 255, 255});
+  for (int s = 0; s < 2; s++) if (t.iceOn[s]) {       // ice shards: pale blue, two LEDs
+    int ix = (int)(t.iceX[s] + 0.5f);
+    set(ix, {120, 200, 255}); set(ix + (s ? 1 : -1) < 0 ? 0 : (ix + (s ? 1 : -1) > hi ? hi : ix + (s ? 1 : -1)), {30, 70, 110});
+  }
+  for (int s = 0; s < 2; s++) if (t.wallPushes[s] == 1 && t.pongClock - t.wallFirst[s] < 1.5f && t.iceReady[s] <= 0) set(s ? hi : 0, {60, 140, 220});   // one push in: the end glows blue
+  set(x, t.pongChill > 0 ? RGB{150, 220, 255} : RGB{255, 255, 255});   // a chilled ball is pale blue
 }
 
 inline void renderPacman(const Toy& t, uint8_t* px) {
