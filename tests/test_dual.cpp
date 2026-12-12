@@ -627,6 +627,26 @@ int main() {
       c.input(-1); for (int f = 0; f < 15; f++) c.step(0.02f); c.input(-1); CHECK(c.iceOn[0] || c.pongPause > 0 || c.pos > 0.8f);
       Toy e; e.begin(N); e.setMode(Mode::Pong); e.input2(-1); for (int f = 0; f < 15; f++) e.step(0.02f); e.input2(-1); CHECK(e.iceOn[1] && e.iceV[1] < 0);   // the far player too
       Toy g; g.begin(N); g.setMode(Mode::Pong); g.input(3); CHECK(g.target > 0); }                     // turning out still swings
+    // Colour drop: bars fall and stack; matching the colour of the top bar pops both
+    { Toy d; d.begin(N); d.setSeed(9); d.setMode(Mode::Drop);
+      CHECK(d.dropFalling && d.dropN == 0 && d.dropFallLen >= d.dropUnit());
+      for (int f = 0; f < 50 * 20 && d.dropN == 0; f++) d.step(0.02f);
+      CHECK(d.dropN == 1);                                         // the first one landed
+      int c0 = d.dropCol[0];
+      for (int f = 0; f < 50 && !d.dropFalling; f++) d.step(0.02f);
+      while (d.dropFallCol != c0) d.input(1);                      // turn it to the same colour
+      bool popped = false;
+      for (int f = 0; f < 50 * 20 && !popped; f++) { d.step(0.02f); popped = d.dropPop > 0; }
+      CHECK(popped && d.dropPopN == 2);
+      render(d, px.data(), 0.02f);
+      for (int f = 0; f < 50; f++) d.step(0.02f); CHECK(d.dropN == 0 && d.dropScore == 1);
+      d.input(1); int cBefore = d.dropFallCol; d.input(1); CHECK(d.dropFallCol != cBefore);   // the dial cycles colours
+      float p0 = d.dropPos; d.input2(1); d.step(0.02f); float fast = p0 - d.dropPos;
+      Toy e; e.begin(N); e.setSeed(9); e.setMode(Mode::Drop); float q0 = e.dropPos; e.step(0.02f); CHECK(fast > (q0 - e.dropPos) * 2);   // the second dial drops it faster
+      // never matching: the stack fills, the game ends and a new one starts
+      Toy g; g.begin(60); g.setSeed(4); g.setMode(Mode::Drop); bool over = false;
+      for (int f = 0; f < 50 * 300 && !over; f++) { if (g.dropFalling && g.dropN && g.dropFallCol == g.dropCol[g.dropN - 1]) g.input(1); g.step(0.02f); over = g.dropOver > 0; }
+      CHECK(over); for (int f = 0; f < 100; f++) g.step(0.02f); CHECK(g.dropN == 0 && g.dropOver <= 0); }
     // tiny strips and long idle: nothing breaks, and the toy can end once you stop
     { Toy s2; s2.begin(12); s2.setMode(Mode::Pong); for (int f = 0; f < 4000; f++) { if (f % 9 == 0) s2.input(1); if (f % 13 == 0) s2.input2(-1); s2.step(0.02f); render(s2, px.data(), 0.02f); }
       Toy q; q.begin(N); q.setMode(Mode::Pong); for (int f = 0; f < 50 * 30; f++) q.step(0.02f); CHECK(!q.moving() || q.pongWin > 0); } }

@@ -1,9 +1,14 @@
 """The on-screen macropad: its layout, what each action sends to a light, the dials, and which lights it's aimed at."""
 import json, os, sys, time
+import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from btl_music import app, pad
 
-app.save_settings = lambda s, path=None: None            # nothing here should touch the real settings file
+
+@pytest.fixture(autouse=True)
+def no_settings_file(monkeypatch):
+    """Nothing here should touch the real settings file (only for these tests, so test_app can still save)."""
+    monkeypatch.setattr(app, "save_settings", lambda s, path=None: None)
 
 
 class FakeLights:

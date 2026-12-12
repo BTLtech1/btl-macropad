@@ -21,7 +21,7 @@ MODES = {19: "Music (follows what's playing)", 20: "Music bars (level bars, bass
          # the ones you play: the mouse wheel on the app's page is the pad's toy dial (see the page's "Play with your mouse")
          0: "Ball (flick it)", 1: "Follow", 2: "Paint", 4: "Fireworks (flick to launch)", 5: "Swing (pump it)", 6: "Spring (stretch and let go)",
          7: "Bounce (throw it up, slam it down)", 8: "Campfire (stoke it)", 12: "Draw & erase", 13: "Laser pointer (one red dot)",
-         17: "Pinball (a paddle on each dial)", 18: "Pong (swing out to hit it back, push into your wall twice for ice)", 22: "LED finder (shows an LED's number, for setting up)"}
+         17: "Pinball (a paddle on each dial)", 18: "Pong (swing out to hit it back, push into your wall twice for ice)", 22: "LED finder (shows an LED's number, for setting up)", 23: "Colour drop (turn to match colours and pop them)"}
 MODE_FINDER = 22
 SELF_RUNNING = (15, 16, 14, 10, 9, 11, 21)   # no input needed (the wheel still does something in most of them)
 def mode_groups():

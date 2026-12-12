@@ -43,7 +43,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.31.0"
+#define FW_VERSION "1.32.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -82,7 +82,22 @@ volatile uint8_t updJob = 0;                   // 1 = check, 2 = download and in
 uint32_t nextUpdCheckMs = 60000;               // first look a minute after start, then daily
 const cfg::Board& BOARD = cfg::board(BOARD_ID);
 String devId, hostName, apName, devName;
-WebServer server(80);
+// ESP32's WebServer serves one connection at a time, and waits up to 5 s for a connection that hasn't sent
+// its request yet. Browsers open spare connections they may never use, so with the page polling, the pad
+// simulator turning dials and a second tab open, requests could queue for 10-30 s (seen: a 28 s wait).
+// If another connection is waiting and the current one has sent nothing for 150 ms, drop the idle one.
+class PadServer : public WebServer {
+ public:
+  using WebServer::WebServer;
+  void handle() {
+    if (_currentStatus == HC_WAIT_READ && !_currentClient.available() && millis() - _statusChange > 150 && _server.hasClient()) {
+      _currentClient.stop(); _currentStatus = HC_NONE; idleDrops++;
+    }
+    handleClient();
+  }
+  uint32_t idleDrops = 0;
+};
+PadServer server(80);
 WiFiClient wifiClient;
 WiFiUDP udp;
 WiFiUDP musicUdp;                               // listens for the BTL Music app (pc-app/), see music_link.h
@@ -1553,6 +1568,7 @@ void setupWeb() {
     t["stops"] = toyStops; t["lastStop"] = toyStopWhy; t["lastStopAgoS"] = toyStops ? (long)((millis() - toyStopMs) / 1000) : -1L;
     d["resetReason"] = (int)esp_reset_reason();   // 1 power-on, 3 software restart (update/settings), 4 crash, 5-7 watchdog, 9 brown-out
     d["loopMaxMs"] = max(loopMaxUs, loopMaxPrevUs) / 1000.0;
+    d["idleDrops"] = server.idleDrops;   // spare browser connections dropped so they don't stall the page
     d["heap"] = ESP.getFreeHeap(); d["live"] = live.up; d["uptime"] = millis() / 1000;
     sendJson(d);
   });
@@ -1710,7 +1726,7 @@ void loop() {
   static uint32_t nameCheckMs = 0;           // keep btl-macropad.local pointing here if the IP changes
   if (now - nameCheckMs > 5000) { nameCheckMs = now; if (WiFi.status() == WL_CONNECTED) genericName(); }
   ledLoop(now);
-  server.handleClient();
+  server.handle();
   improvLoop();
 
   // Reopen the live link if it dropped (backs off up to a minute if the light is off), never mid-use
