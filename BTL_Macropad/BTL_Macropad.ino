@@ -29,6 +29,7 @@
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
+#include "mbedtls/base64.h"
 #include "driver/gpio.h"
 #include "panel_logic.h"
 #include "toy_logic.h"
@@ -42,7 +43,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.29.0"
+#define FW_VERSION "1.30.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -510,17 +511,21 @@ bool finderLed(int& light, int& led) {
   for (int i = 0; i < conf.lightCount; i++) { if (p < toyLeds(i)) { light = i; led = toyFrom(i) + p; return true; } p -= toyLeds(i); }
   return false;
 }
-void sendFrameAsIs();
+void sendPicture(int len);
+void stopStream(bool resumePlaylist, const char* why);
 void flipFrame(int len) {                      // swap the picture end for end, in place
   for (int a = 0, b = len - 1; a < b; a++, b--)
     for (int k = 0; k < 3; k++) { uint8_t x = frame[a * 3 + k]; frame[a * 3 + k] = frame[b * 3 + k]; frame[b * 3 + k] = x; }
 }
-void sendFrame() {
-  if (!conf.toyFlip) { sendFrameAsIs(); return; }
-  flipFrame(game.len); sendFrameAsIs(); flipFrame(game.len);   // (flipped back: some modes build on the last picture)
+void sendFrameAsIs(int len);
+void sendFrame() { sendPicture(game.len); }
+// The picture in `frame` (len pixels) to the light(s): the toy's, or a pattern streamed from the page
+void sendPicture(int len) {
+  if (!conf.toyFlip) { sendFrameAsIs(len); return; }
+  flipFrame(len); sendFrameAsIs(len); flipFrame(len);   // (flipped back: some modes build on the last picture)
 }
-void sendFrameAsIs() {
-  int t = curTarget(), len = game.len;
+void sendFrameAsIs(int len) {
+  int t = curTarget();
   if (t >= 0) { sendStrip(t, frame, len); return; }
   int off = 0;
   for (int i = 0; i < conf.lightCount; i++) {
@@ -566,6 +571,7 @@ bool dialPlaysToy(int i) { return dualActive(i) && !dualOff; }
 
 void startToy() {
   if (toyActive || !conf.lightCount) return;
+  stopStream(false, "the toy started");
   dualOff = false;
   memset(frame, 0, sizeof(frame));
   // a strip lengthened or shortened in the WLED app is picked up here (asked at most every 30 s)
@@ -591,6 +597,46 @@ void stopToy(bool resumePlaylist = true, const char* why = "other") {
     if (inToy[i] && savedPl[i] >= 0 && resumePlaylist) { char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPl[i]); sendTo(i, buf); }
     savedPl[i] = -1; inToy[i] = false;
   }
+}
+// ---------- Patterns streamed from the page ----------
+// The settings page can run a BTL Patterns pattern (in the browser, sandboxed) and send its frames to
+// /api/frame. The pad passes them on like toy frames: same light(s), toy part of each strip, flip.
+// It ends when the page stops sending (3 s), when the toy starts, or when a key picks another look;
+// after that, frames are refused until the page starts again, so the page can say it was stopped.
+bool streamOn = false;
+uint32_t streamMs = 0;
+int streamLen = 0;
+const char* streamStopWhy = "";
+void startStream() {
+  if (toyActive) stopToy(false, "pattern from the page");
+  if (millis() - lastLedReadMs > 30000) readLedCounts();
+  streamLen = toyLength();
+  memset(frame, 0, sizeof(frame));
+  for (int i = 0; i < conf.lightCount; i++) { inToy[i] = targeted(i); savedPl[i] = -1; if (inToy[i]) prepareLight(i); }
+  streamOn = true; streamMs = millis(); streamStopWhy = "";
+}
+void stopStream(bool resumePlaylist, const char* why) {
+  if (!streamOn) return;
+  streamOn = false; streamStopWhy = why;
+  for (int i = 0; i < conf.lightCount; i++) {
+    if (inToy[i] && savedPl[i] >= 0 && resumePlaylist) { char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPl[i]); sendTo(i, buf); }
+    savedPl[i] = -1; inToy[i] = false;
+  }
+}
+// One frame: base64 RGB. A different length than the toy's (the page hasn't caught up with a change) is stretched.
+bool streamFrame(const String& b64) {
+  static uint8_t raw[MAX_LEDS * 3];
+  size_t n = 0;
+  if (mbedtls_base64_decode(raw, sizeof(raw), &n, (const unsigned char*)b64.c_str(), b64.length()) != 0 || n < 3) return false;
+  int got = (int)(n / 3);
+  if (got == streamLen) memcpy(frame, raw, (size_t)got * 3);
+  else toy::scaleStrip(raw, got, frame, streamLen);
+  sendPicture(streamLen);
+  streamMs = millis();
+  return true;
+}
+void streamLoop(uint32_t now) {
+  if (streamOn && now - streamMs > 3000) stopStream(true, "the page stopped sending");
 }
 void saveToyTarget() { Preferences p; p.begin("btl", false); p.putChar("tgt", (int8_t)toyTarget); p.end(); }
 // Switch the toy to another light (or all). Blinks: light number, then lights+1 = all same, lights+2 = one strip.
@@ -876,6 +922,10 @@ bool runAction(const cfg::Action& a, int* cycle) {
   cfg::Target to;
   if (paused && a.a != Act::Pause && a.a != Act::None) setPaused(false, false);   // anything else resumes first
   // picking another look ends music mode without putting the old effect back over it
+  if (streamOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
+                   a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json || a.a == Act::Color || a.a == Act::Palette || a.a == Act::Music ||
+                   a.a == Act::Mirror || a.a == Act::AllOff || a.a == Act::AllToggle || a.a == Act::Sleep))
+    stopStream(false, "a key picked another look");
   if (musicOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
                   a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json)) {
     musicOn = false;
@@ -1355,6 +1405,27 @@ void setupWeb() {
     webClicks[i] += n;
     sendOk(true, nullptr);
   });
+  // A frame of a pattern running on the settings page: body = base64 RGB, "?start=1" on the first one.
+  // Replies with the length the pad wants ({"ok":true,"len":N}), or {"ok":false,"stopped":why} once a key,
+  // the toy or a long pause has ended it, so the page can say so instead of starting it again by itself.
+  server.on("/api/frame", HTTP_POST, []() {
+    if (!authed()) return;
+    char out[120];
+    if (!conf.lightCount) { server.send(200, "application/json", "{\"ok\":false,\"stopped\":\"No lights added yet\"}"); return; }
+    if (server.hasArg("start")) startStream();
+    if (!streamOn) {
+      snprintf(out, sizeof(out), "{\"ok\":false,\"stopped\":\"Stopped on the pad: %s\"}", streamStopWhy[0] ? streamStopWhy : "not started");
+      server.send(200, "application/json", out); return;
+    }
+    bool ok = streamFrame(server.arg("plain"));
+    snprintf(out, sizeof(out), "{\"ok\":%s,\"len\":%d}", ok ? "true" : "false", streamLen);
+    server.send(200, "application/json", out);
+  });
+  server.on("/api/frame/stop", HTTP_POST, []() {
+    if (!authed()) return;
+    stopStream(true, "stopped on the page");
+    sendOk(true, nullptr);
+  });
   server.on("/api/push", HTTP_POST, []() {
     if (!authed()) return;
     JsonDocument d;
@@ -1429,6 +1500,7 @@ void setupWeb() {
     d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = game.len; d["live"] = live.up;
     { int fl, fe; if (toyActive && game.mode == toy::Mode::Finder && finderLed(fl, fe)) { d["finderLight"] = fl; d["finderLed"] = fe; } }
     d["toyTarget"] = curTarget();
+    d["stream"] = streamOn; d["frameLen"] = streamOn ? streamLen : toyLength();
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
@@ -1630,6 +1702,7 @@ void loop() {
   aimTick(now);
   pollMusic(now);
   runToy();
+  streamLoop(now);
   live.poll();
   watchPins();
   checkDialType(now);

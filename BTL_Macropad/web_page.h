@@ -125,6 +125,12 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div class="sim"><div class="simd" id="simd"></div><div class="skeys" id="skeys"></div></div>
 </section>
 
+<section id="patsec"><h2>Patterns</h2>
+<div class="sub">Light patterns from the <b>BTL Patterns</b> library, played on your lights. Pick one, then press <b>Play on my lights</b>. It plays where your light toy plays (same light, same part of the strip). This needs internet. The pattern runs sealed off inside this browser and this page passes its picture to the pad, so keep this page open while it plays (on a phone, keep the screen on). Turning the brightness dial still works; pressing a key for another look stops it.</div>
+<button type="button" id="patopen" style="margin-top:10px">Open the pattern library</button>
+<div id="patbox" style="margin-top:10px"></div>
+</section>
+
 <section><h2>Notepad</h2>
 <div class="sub">Seen a look you like? Give a key the <b>Notepad: remember this look</b> action (its hold is a good place). Pressing it writes down what the main light is showing: effect, palette, colours, speed and brightness, or the toy mode if the toy is playing. The blue LED blinks 3 times. Notes stay through unplugging and updates; the newest is on top.</div>
 <div id="looks" style="margin-top:8px"></div>
@@ -193,6 +199,26 @@ function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,
     "Each dial uses 3 pins, each key uses 1, so this board fits "+(M.board=="c3"?"2 dials + 4 keys, 1 dial + 7 keys, or 10 keys":"2 dials + 9 keys, 1 dial + 12 keys, or 15 keys")+". ",
     "Want more keys than pins? A key matrix (keys wired in rows and columns, one diode per key) could fit up to "+(M.board=="c3"?"25":"56")+", but it isn't supported yet: ",
     el("a",{href:"https://github.com/BTLtech1/btl-macropad/issues",target:"_blank"},"request it on GitHub"),".")}
+// Patterns: the BTL Patterns page in a frame. It runs the pattern sealed off (it's an https page and
+// can't reach anything on your home network) and sends each frame here by postMessage; this page passes
+// the newest one to the pad (/api/frame), dropping any that pile up, so the lights never lag behind.
+const PAT_URL="https://btltech1.github.io/btl-macropad/patterns/",PAT_ORIGIN="https://btltech1.github.io";
+let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0;
+function patOpen(route){route=route||"/";if(patFrame){patFrame.src=PAT_URL+"?pad=1#"+route;return}
+  patFrame=el("iframe",{src:PAT_URL+"?pad=1#"+route,title:"BTL Patterns",referrerpolicy:"no-referrer",style:"width:100%;height:80vh;min-height:480px;border:1px solid #333;border-radius:8px;background:#0d0e10"});
+  const b=$("#patbox");b.innerHTML="";b.append(patFrame);$("#patopen").style.display="none"}
+function patSay(m){try{patFrame.contentWindow.postMessage(Object.assign({btlfx:1},m),PAT_ORIGIN)}catch(e){}}
+function patB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+async function patSend(){if(patBusy||!patNext)return;const rgb=patNext;patNext=null;patBusy=true;
+  try{const st=patStart;patStart=false;const j=await api("/api/frame"+(st?"?start=1":""),{method:"POST",headers:{"Content-Type":"text/plain"},body:patB64(rgb)});
+    if(!j.ok)patSay({type:"stopped",why:j.stopped||"Stopped on the pad"});
+    else if(j.len&&j.len!=patLen){patLen=j.len;patSay({type:"pad",len:patLen,name:(lastSt&&lastSt.name)||"BTL Macropad"})}}catch(e){}
+  patBusy=false;if(patNext)patSend()}
+window.addEventListener("message",async e=>{if(!patFrame||e.source!==patFrame.contentWindow||e.origin!==PAT_ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
+  if(m.type=="hello"){let s=lastSt;if(!s)try{s=await api("/api/status")}catch(x){}patLen=(s&&s.frameLen)||patLen||60;patSay({type:"pad",len:patLen,name:(s&&s.name)||"BTL Macropad"})}
+  else if(m.type=="start"){patStart=true}
+  else if(m.type=="frame"&&ArrayBuffer.isView(m.rgb)&&m.rgb.length<=6144){patNext=new Uint8Array(m.rgb.buffer,m.rgb.byteOffset,m.rgb.byteLength);patSend()}
+  else if(m.type=="stop"){patNext=null;patStart=false;post("/api/frame/stop",{}).catch(()=>{})}});
 async function api(p,o){const r=await fetch(p,o);if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
 function post(p,b){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}
 function pinName(n){n=+n;if(n<0)return"— not used —";if(M.board=="esp32"){if(n==16)return"RX2 (GPIO 16)";if(n==17)return"TX2 (GPIO 17)";return"D"+n}return"GPIO "+n}
@@ -561,6 +587,10 @@ async function updRun(){if(!confirm("Install the newer firmware now? The pad res
   try{const r=await post("/api/update/run",{});if(!r.ok){msg(r.err,"err");return}updating=true;$("#updbanner").hidden=true;$("#updbox").open=true;$("#updbox").scrollIntoView({behavior:"smooth"});msg("Updating… leave the pad plugged in","ok");status()}catch(e){msg(e.message,"err")}}
 function updLater(){try{localStorage.setItem("updLater",lastSt?lastSt.updLatest:"")}catch(e){}$("#updbanner").hidden=true}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
+$("#patopen").onclick=()=>patOpen("/");
+// Opened from the BTL Patterns website's "Play on my lights" (#patterns/p/<id> or #patterns/s/<code>): show that pattern
+function patHash(){const h=location.hash;if(!h.startsWith("#patterns"))return;const r=h.slice(9);patOpen(/^\/(p|s)\/[A-Za-z0-9_-]+$/.test(r)?r:"/");$("#patsec").scrollIntoView()}
+window.addEventListener("hashchange",patHash);patHash();
 (async()=>{try{M=await api("/api/meta");C=await api("/api/config");savedWifi=C.wifiPower||0;renderAll();status();
   const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);
   if(fx.status=="fulfilled"&&Array.isArray(fx.value))FX=fx.value;if(pal.status=="fulfilled"&&Array.isArray(pal.value))PAL=pal.value;

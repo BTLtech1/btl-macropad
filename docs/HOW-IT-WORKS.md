@@ -132,6 +132,7 @@ While the toy plays, the dial that isn't the toy dial calls `game.input2()`. Wha
 | `GET /api/status` | Polled every few seconds: version, toy state, update state, found lights and their names |
 | `POST /api/test` | Run one action now (the "Test" buttons, mode buttons) |
 | `POST /api/turn` · `POST /api/push` | Turn or push a dial from the page ("Play with your mouse") |
+| `POST /api/frame` (`?start=1` first) · `POST /api/frame/stop` | A BTL Patterns pattern running on the page: body is base64 RGB. Played like the toy (same light, toy part, flip); ends after 3 s without frames, when the toy starts, or when a key picks another look. Replies `{"ok":true,"len":N}` or `{"ok":false,"stopped":"why"}` |
 | `POST /api/key` | Press a key (or its hold action) from the page's pad simulator: `{"k": index, "hold": bool}` |
 | `GET /api/pins` | Live pin levels and change counts (Wiring checker, "Your pad" diagram) |
 | `GET /api/debug` | Dial and toy diagnostics |
