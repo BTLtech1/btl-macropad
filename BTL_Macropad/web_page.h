@@ -190,6 +190,17 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 </main>
 <div id="bar"><div class="in"><span id="msg"></span><button class="pri" onclick="save()">Save</button></div></div>
 <script>
+// Opened as btl-macropad.local, the page moves to the pad's number (http://192.168.x.x/) once it knows it.
+// On Windows, looking the .local name up again after a minute or so can take 10-30 s, and every request
+// waited for it (dials and the simulator felt stuck). This page's saved choices come along in the address.
+const KEEP=["btlP2","btlRev","updLater"];
+(()=>{try{const q=new URLSearchParams(location.search),k=q.get("keep");if(k){const o=JSON.parse(k);KEEP.forEach(n=>{if(typeof o[n]=="string"&&localStorage.getItem(n)==null)localStorage.setItem(n,o[n])});history.replaceState(null,"",location.pathname+location.hash)}}catch(e){}})();
+function goByNumber(ip){
+  if(!/\.local$/i.test(location.hostname)||!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip||"")||ip=="0.0.0.0")return;
+  let keep={};try{KEEP.forEach(n=>{const v=localStorage.getItem(n);if(v!=null)keep[n]=v})}catch(e){}
+  const qs=Object.keys(keep).length?"?keep="+encodeURIComponent(JSON.stringify(keep)):"";
+  location.replace("http://"+ip+location.pathname+qs+location.hash);
+}
 const $=s=>document.querySelector(s);
 const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["aim","Which light: step to the next (hold + key 1-9 = jump to it)"],["aimlight","Which light: pick one"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"],["ix","Effect setting: intensity"],["c1","Effect setting: custom 1 (e.g. Hourglass colours)"],["c2","Effect setting: custom 2"],["c3","Effect setting: custom 3"]];
@@ -576,7 +587,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
-async function status(){let fast=false;try{const s=await api("/api/status");lastSt=s;showAim(s);showFinder(s);if(s.toy&&s.toyMode==22)fast=true;{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
+async function status(){let fast=false;try{const s=await api("/api/status");if(!lastSt)goByNumber(s.ip);lastSt=s;showAim(s);showFinder(s);if(s.toy&&s.toyMode==22)fast=true;{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
   wifiLine();
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)||fast}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}

@@ -280,12 +280,21 @@ int main() {
         if (r > 200 && g > 200 && bl < 20) sawMix = true; } }
     CHECK(sawRed && sawGreen && sawMix);
     int live = 0; for (auto& q : t.parts) live += q.live; CHECK(live == 0);   // both left the strip
-    // they slow down while passing through each other, and are back at full speed once clear
-    { Toy c; c.begin(N); c.setMode(Mode::Beams); c.spawnAcc[0] = 99; c.fireBeam(false, 60, 0); c.fireBeam(true, 60, 85);
+    // a beam that slows for a crossing eases down while passing through, and is back at full speed once clear
+    { Toy c; c.begin(N); c.setMode(Mode::Beams); c.beamSlowOdds = 1; c.spawnAcc[0] = 99; c.fireBeam(false, 60, 0); c.fireBeam(true, 60, 85);
       float most = 0; bool met = false;
       for (int f = 0; f < 600; f++) { c.step(0.02f); int l = 0; for (auto& q : c.parts) if (q.live) { l++; if (q.decay > most) most = q.decay; if (q.decay > 0.3f) met = true; }
         if (met && l == 2) { bool clear = true; for (auto& q : c.parts) if (q.live && q.decay > 0.02f) clear = false; if (clear) { met = false; most = -most; break; } } }
       CHECK(most < -0.5f && most >= -0.61f); }
+    // only some slow down: over many crossings, some beams slow and some go straight through
+    { int slowed = 0, straight = 0;
+      for (int trial = 0; trial < 40; trial++) {
+        Toy c; c.begin(N); c.setSeed(100 + trial); c.setMode(Mode::Beams); c.spawnAcc[0] = 99; c.fireBeam(false, 60, 0); c.fireBeam(true, 60, 85);
+        float most[2] = {0, 0};
+        for (int f = 0; f < 600; f++) { c.step(0.02f); int k = 0; for (auto& q : c.parts) if (q.live && k < 2) { if (q.decay > most[k]) most[k] = q.decay; k++; } }
+        for (float m : most) { if (m > 0.3f) slowed++; else if (m < 0.01f) straight++; } }
+      printf("Beams: %d slowed, %d went straight through\n", slowed, straight);
+      CHECK(slowed >= 15 && straight >= 30); }
     // however many pile up, in any colours, nothing ever goes white or grey: one channel is always (near) off
     { Toy w; w.begin(N); w.setSeed(11); w.setMode(Mode::Beams); for (int i = 0; i < 14; i++) w.input2(1);
       int pale = 0, lit = 0;
