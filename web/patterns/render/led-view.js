@@ -24,7 +24,7 @@
       this.dpr = 1; this.w = 0; this.h = 0;
     }
     setLayout(layout) { this.layout = layout; this.measure(); }
-    setDiffuser(d) { this.diffuser = d; if (this.bytes) this.draw(this.bytes); }
+    setDiffuser(d) { this.diffuser = d; this.measure(); if (this.bytes) this.draw(this.bytes); }
     measure() {
       const r = this.c.getBoundingClientRect();
       const dpr = Math.min(2, root.devicePixelRatio || 1);
@@ -48,10 +48,15 @@
       this.pitch = pitch;
       this.px = new Float32Array(N); this.py = new Float32Array(N);
       for (let i = 0; i < N; i++) { this.px[i] = this.box.x + L.x[i] * bw; this.py[i] = this.box.y + L.y[i] * bh; }
-      // glow buffer: a small copy of the scene that gets stretched back up = cheap blur on every browser
-      const gs = this.diffuser === "channel" ? 5 : this.diffuser === "frosted" ? 9 : 7;
+      // glow buffer: a small copy of the scene that gets stretched back up = cheap blur on every browser.
+      // Its scale follows the LED spacing so each LED is about one soft pixel there (no blocky glow).
+      const k = this.diffuser === "channel" ? 0.9 : this.diffuser === "frosted" ? 1.4 : 1;
+      const gs = Math.max(4, Math.min(28, Math.round(pitch * k / 1.3)));
       this.gs = gs;
       this.g.width = Math.max(2, Math.ceil(w / gs)); this.g.height = Math.max(2, Math.ceil(h / gs));
+      // bloom buffer: the glow buffer squeezed 3x more
+      this.b = this.b || document.createElement("canvas");
+      this.b.width = Math.max(2, Math.ceil(this.g.width / 3)); this.b.height = Math.max(2, Math.ceil(this.g.height / 3));
     }
     draw(bytes) {
       this.bytes = bytes;
@@ -61,8 +66,7 @@
       if (Math.round(r.width * this.dpr) !== this.w || Math.round(r.height * this.dpr) !== this.h) this.measure();
       const ctx = this.ctx, w = this.w, h = this.h, N = Math.min(L.N, bytes.length / 3 | 0);
       const d = this.diffuser, pitch = this.pitch, dpr = this.dpr;
-      const gs = d === "channel" ? 5 : d === "frosted" ? 9 : 7;
-      if (gs !== this.gs) this.measure();
+      const gs = this.gs;
       // background
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
@@ -85,7 +89,7 @@
       g.globalCompositeOperation = "source-over";
       g.clearRect(0, 0, gw, gh);
       g.globalCompositeOperation = "lighter";
-      const gsz = Math.max(1.3, (d === "channel" ? pitch * 1.1 : pitch * 1.0) / gs);
+      const gsz = Math.max(1, Math.min(3, (d === "channel" ? pitch * 1.1 : pitch) / gs));
       for (let i = 0; i < N; i++) {
         const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
         if ((R | G | B) === 0) continue;
@@ -98,9 +102,12 @@
       const glowA = d === "channel" ? 1 : d === "frosted" ? 1 : 0.9;
       ctx.globalAlpha = glowA;
       ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs);
-      ctx.globalAlpha = glowA * 0.6;   // a second, wider pass for bloom
-      const s2 = gs * 1.8, ox = (gw * s2 - gw * gs) / 2, oy = (gh * s2 - gh * gs) / 2;
-      ctx.drawImage(this.g, 0, 0, gw, gh, -ox, -oy, gw * s2, gh * s2);
+      // a second, wider pass for bloom (same alignment, just softer)
+      const bc = this.b.getContext("2d"), bw = this.b.width, bh = this.b.height;
+      bc.globalCompositeOperation = "copy"; bc.imageSmoothingEnabled = true;
+      bc.drawImage(this.g, 0, 0, gw, gh, 0, 0, bw, bh);
+      ctx.globalAlpha = glowA * 0.7;
+      ctx.drawImage(this.b, 0, 0, bw, bh, 0, 0, bw * (gw * gs / bw), bh * (gh * gs / bh));
       // light spilling onto the wall behind a strip or shelf: the glow stretched tall and faint
       if (L.kind === "strip") {
         // squeeze the glow into a very small canvas first so the wash is soft in every direction
