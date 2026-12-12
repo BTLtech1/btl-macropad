@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.2.0";
+  const APP_VERSION = "0.2.1";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -393,7 +393,12 @@
       h("div", { class: "stat" }, sPeak, h("span", {}, "recent peak")),
       h("div", { class: "stat" }, sFlash, h("span", {}, "flashes")),
       h("div", { class: "stat" }, sMs, h("span", {}, "per frame")));
-    stage.append(bar, stats);
+    // Plain-words note on what the page can and can't hear, next to the Sound picker
+    const soundNote = meta.audio ? h("p", { class: "soundnote" },
+      "About the sound: \"Demo beat\" is a pretend beat so you can see it move. \"Microphone\" hears whatever's playing in your room. ",
+      "This page only listens after you say yes, and only while it's open. ",
+      "If you want your lights to follow everything your computer plays, even in the background, use the BTL Music app.") : null;
+    stage.append(bar, soundNote, stats);
 
     // sliders
     const paramBox = h("div", {});
@@ -605,6 +610,9 @@
         li(h("b", {}, "Checked for strobing. "), "Each pattern gets a 20 second test run. More than 3 flashes a second over the whole strip or any quarter of it fails, because fast flashing can trigger seizures. Shared patterns that fail don't play unless you choose to."),
         li(h("b", {}, "Power estimate. "), "The test also estimates amps at full brightness, so you can size your power supply. Set WLED's Maximum PSU Current to match your supply."),
         li(h("b", {}, "Reviewed library. "), "Patterns in the library were read by BTL and passed the same checks in the build.")),
+      h("h2", { style: "margin-top:24px" }, "Music patterns"),
+      h("p", {}, "Patterns marked ♫ move to music. On this page they can use a pretend beat, or your microphone to hear the room. The page only listens after you allow it, and only while the page is open. Nothing you play is recorded or sent anywhere."),
+      h("p", {}, "This page can't quietly listen to everything your computer plays (like the Spotify app or a game) or keep going in the background. That's what the BTL Music app is for."),
       h("h2", { style: "margin-top:24px" }, "Sharing a pattern"),
       h("ol", {},
         li("Open it (from the library or ", h("a", { href: "#/make" }, "Make or check"), ") and press ", h("b", {}, "Copy share link"), " or ", h("b", {}, "Download file"), "."),
