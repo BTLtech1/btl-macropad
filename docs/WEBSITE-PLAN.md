@@ -2,6 +2,8 @@
 
 Where the BTL Patterns library is heading, and what's already built for it. Written December 2026.
 
+> **Update (December 2026):** the library has moved to its own public repo, [BTLtech1/BTL-Patterns](https://github.com/BTLtech1/BTL-Patterns). Its `site/` folder is published at btlstudios.org/patterns and, by this repo's build, at the install page's `/patterns/`. Paths below that start with `web/patterns/` now live under `site/` there.
+
 ## Now (version 0.1.0)
 
 The library lives inside this repo at `web/patterns/` and is published with the install page on GitHub Pages:

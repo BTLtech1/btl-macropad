@@ -138,15 +138,6 @@ jobs:
           arduino-cli lib install ArduinoJson@7.4.2
           pip install pyserial
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: BTL Patterns tests and library vetting (sandbox, strobe check, power estimate)
-        run: |
-          node --test tests/btlfx.test.mjs
-          node tools/btlfx-vet.mjs
-
       - name: Unit tests (toy physics, settings, actions, Improv, WebSocket)
         run: tests/run.sh "$HOME/Arduino/libraries/ArduinoJson/src"
 
@@ -189,8 +180,13 @@ jobs:
           cp build/esp32/BTL_Macropad.ino.bin site/firmware/btl-macropad-esp32-update.bin
           cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
           cp web/index.html web/wiring-esp32.png site/
-          # BTL Patterns library (web/patterns): copied as is, minus its README
-          rsync -a --exclude README.md web/patterns/ site/patterns/
+          # BTL Patterns lives in its own repo (BTLtech1/BTL-Patterns, tested there). Publish its site/ folder
+          # here too, with this page as the footer's home link. If GitHub can't be reached, skip it rather
+          # than block a firmware release.
+          if git clone -q --depth 1 https://github.com/BTLtech1/BTL-Patterns /tmp/btl-patterns; then
+            mkdir -p site/patterns && cp -r /tmp/btl-patterns/site/. site/patterns/
+            echo '{"home": {"name": "BTL Macropad", "url": "../"}}' > site/patterns/site.json
+          else echo "BTL Patterns not published this time"; fi
           mkdir -p site/downloads
           if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; echo "{\"version\": \"$(sed -n 's/^__version__ = "\(.*\)"/\1/p' pc-app/btl_music/__init__.py)\", \"sha256\": \"$(sha256sum site/downloads/BTL-Music.exe | cut -d' ' -f1)\", \"size\": $(stat -c %s site/downloads/BTL-Music.exe)}" > site/downloads/btl-music.json; cat site/downloads/btl-music.json; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi
           FW=$(grep -oP '^#define FW_VERSION "\K[^"]+' BTL_Macropad/BTL_Macropad.ino | head -1)
