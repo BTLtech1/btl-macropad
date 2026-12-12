@@ -21,6 +21,10 @@ int main() {
   CHECK(c3.keyCount == 4 && c3.led == 8 && c3.ledInv);
   CHECK(validate(c3, board("c3"), err, sizeof err));
   CHECK(!validate(d, board("c3"), err, sizeof err));   // ESP32 pins don't exist on C3
+  Config s3d; defaults(s3d, "s3");                     // ESP32-S3: 2 dials + 9 keys on pins every S3 board has, no LED
+  CHECK(s3d.keyCount == 9 && s3d.led == -1 && strcmp(board("s3").id, "s3") == 0);
+  CHECK(validate(s3d, board("s3"), err, sizeof err));
+  CHECK(!validate(d, board("s3"), err, sizeof err));   // ESP32 DevKit pins like 32/33 aren't on S3 boards
 
   // Validation catches bad wiring
   Config bad = d; bad.dial[0].b = 35;                 // D35: no pull-up

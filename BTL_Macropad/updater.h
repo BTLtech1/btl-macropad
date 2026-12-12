@@ -46,7 +46,7 @@ class Updater {
     return true;
   }
 
-  // boardId: "esp32" or "c3", picks the matching image
+  // boardId: "esp32", "c3" or "s3", picks the matching image
   bool run(const char* boardId) {
     set("downloading"); pct = 0; err[0] = 0;
     WiFiClientSecure c; c.setInsecure();

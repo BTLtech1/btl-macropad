@@ -146,7 +146,7 @@ jobs:
           arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all --build-property "compiler.cpp.extra_flags=-Wframe-larger-than=2048" --output-dir build/stack BTL_Macropad 2>&1 | tee stack.log
           if grep "BTL_Macropad/.*frame size" stack.log; then echo "A function uses too much stack"; exit 1; fi
 
-      - name: Compile (ESP32 DevKit and ESP32-C3 SuperMini)
+      - name: Compile (ESP32 DevKit, ESP32-C3 SuperMini, ESP32-S3)
         run: |
           # The commit this is built from: "Check for updates" on the pad compares it with version.json
           # It's the last commit that changed the firmware, so a push that only touches the PC app or the
@@ -155,7 +155,8 @@ jobs:
           echo "#define FW_BUILD \"$FWSHA\"" > BTL_Macropad/build_id.h
           arduino-cli compile --fqbn esp32:esp32:esp32 --export-binaries --output-dir build/esp32 BTL_Macropad
           arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --export-binaries --output-dir build/c3 BTL_Macropad
-          ls -la build/esp32 build/c3
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc --export-binaries --output-dir build/s3 BTL_Macropad
+          ls -la build/esp32 build/c3 build/s3
 
       - name: Assemble install page
         run: |
@@ -168,10 +169,14 @@ jobs:
           python3 "$ESPTOOL" --chip esp32c3 merge_bin -o build/c3-full.bin --flash_mode dio --flash_freq 80m --flash_size 4MB \
             0x0 build/c3/BTL_Macropad.ino.bootloader.bin 0x8000 build/c3/BTL_Macropad.ino.partitions.bin \
             0xe000 "$BOOTAPP" 0x10000 build/c3/BTL_Macropad.ino.bin
+          python3 "$ESPTOOL" --chip esp32s3 merge_bin -o build/s3-full.bin --flash_mode dio --flash_freq 80m --flash_size 4MB \
+            0x0 build/s3/BTL_Macropad.ino.bootloader.bin 0x8000 build/s3/BTL_Macropad.ino.partitions.bin \
+            0xe000 "$BOOTAPP" 0x10000 build/s3/BTL_Macropad.ino.bin
           # Trim the blank (0xFF) tail so the browser downloads less (same firmware).
           python3 - <<'PY'
           for src, dst in [('build/esp32-full.bin', 'site/firmware/btl-macropad-esp32.bin'),
-                           ('build/c3-full.bin', 'site/firmware/btl-macropad-c3.bin')]:
+                           ('build/c3-full.bin', 'site/firmware/btl-macropad-c3.bin'),
+                           ('build/s3-full.bin', 'site/firmware/btl-macropad-s3.bin')]:
               data = open(src, 'rb').read().rstrip(b'\xff')
               data += b'\xff' * (-len(data) % 4096)
               open(dst, 'wb').write(data)
@@ -179,6 +184,7 @@ jobs:
           PY
           cp build/esp32/BTL_Macropad.ino.bin site/firmware/btl-macropad-esp32-update.bin
           cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
+          cp build/s3/BTL_Macropad.ino.bin site/firmware/btl-macropad-s3-update.bin
           cp web/index.html web/wiring-esp32.png site/
           # BTL Patterns lives in its own repo (BTLtech1/BTL-Patterns, tested there). Publish its site/ folder
           # here too, with this page as the footer's home link. If GitHub can't be reached, skip it rather

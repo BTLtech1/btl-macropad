@@ -314,9 +314,15 @@ static const int8_t ESP32_WARN[] = {5, 15};                 // boot-strapping pi
 // ESP32-C3 SuperMini
 static const int8_t C3_OK[]   = {0, 1, 3, 4, 5, 6, 7, 10, 20, 21};
 static const int8_t C3_WARN[] = {2, 9};                     // 9 = BOOT button; 8 = LED (not offered)
+// ESP32-S3 boards (SuperMini, Zero, DevKitC): pins that are free on all of them. 0 = BOOT and 3 = a
+// strapping pin; 19/20 are USB, 43/44 serial, 26-37 the flash and PSRAM; the LED differs per board (some
+// have an RGB LED that isn't a plain on/off one), so none is used.
+static const int8_t S3_OK[]   = {1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21};
+static const int8_t S3_WARN[] = {0, 3};
 static const Board BOARDS[] = {
   {"esp32", "ESP32 DevKit",       ESP32_OK, sizeof(ESP32_OK), ESP32_WARN, sizeof(ESP32_WARN), 2, false},
   {"c3",    "ESP32-C3 SuperMini", C3_OK,    sizeof(C3_OK),    C3_WARN,    sizeof(C3_WARN),    8, true},
+  {"s3",    "ESP32-S3",           S3_OK,    sizeof(S3_OK),    S3_WARN,    sizeof(S3_WARN),    -1, false},
 };
 inline const Board& board(const char* id) {
   for (auto& b : BOARDS) if (strcmp(b.id, id) == 0) return b;
@@ -334,21 +340,22 @@ inline void defaults(Config& c, const char* boardId) {
   new (&c) Config();                 // reset in place (no 9 KB temporary)
   const Board& b = board(boardId);
   c.led = b.led; c.ledInv = b.ledInv;
-  bool c3 = strcmp(b.id, "c3") == 0;
+  bool c3 = strcmp(b.id, "c3") == 0, s3 = strcmp(b.id, "s3") == 0;
   // Dial 1: brightness, push = all lights, Dial 2: toy
-  c.dial[0].a = c3 ? 0 : 32;  c.dial[0].b = c3 ? 1 : 33;  c.dial[0].sw = c3 ? 3 : 25;
+  c.dial[0].a = c3 ? 0 : s3 ? 4 : 32;  c.dial[0].b = c3 ? 1 : s3 ? 5 : 33;  c.dial[0].sw = c3 ? 3 : s3 ? 6 : 25;
   c.dial[0].role = Role::Brightness;
   c.dial[0].push = makeAction(Act::AllToggle);
   c.dial[0].hold = makeAction(Act::Pause);
-  c.dial[1].a = c3 ? 4 : 26;  c.dial[1].b = c3 ? 5 : 27;  c.dial[1].sw = c3 ? 6 : 14;
+  c.dial[1].a = c3 ? 4 : s3 ? 7 : 26;  c.dial[1].b = c3 ? 5 : s3 ? 8 : 27;  c.dial[1].sw = c3 ? 6 : s3 ? 9 : 14;
   c.dial[1].role = Role::Toy;
   c.dial[1].push = makeAction(Act::ToyNext);
   c.dial[1].hold = makeAction(Act::ToyStop);
   static const int8_t esp32Keys[] = {23, 22, 21, 19, 18, 17, 16, 4, 13};
   static const int8_t c3Keys[]    = {7, 10, 20, 21};
+  static const int8_t s3Keys[]    = {10, 11, 12, 13, 14, 15, 16, 17, 18};
   c.keyCount = c3 ? 4 : 9;
   for (int i = 0; i < c.keyCount; i++) {
-    c.key[i].pin = c3 ? c3Keys[i] : esp32Keys[i];
+    c.key[i].pin = c3 ? c3Keys[i] : s3 ? s3Keys[i] : esp32Keys[i];
     snprintf(c.key[i].name, sizeof(c.key[i].name), "Key %d", i + 1);
     c.key[i].press = makeAction(Act::Preset, i + 1);
     c.key[i].hold  = Action();                 // no hold action out of the box (add "Save current look to preset" yourself if wanted)

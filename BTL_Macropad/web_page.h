@@ -220,8 +220,8 @@ function touch(){dirty=true;msg("Unsaved changes","");budget();if(C){renderPad()
 function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(p=>{if(p>=0)used.add(p)}));C.keys.forEach(k=>{if(k.pin>=0)used.add(k.pin)});
   const safe=M.ok.length,free=M.ok.filter(p=>!used.has(p)).length,b=$("#budget");b.innerHTML="";
   b.append(el("b",{},"Pins: "+used.size+" in use, "+free+" safe pin"+(free==1?"":"s")+" free on this "+M.boardName+". "),
-    "Each dial uses 3 pins, each key uses 1, so this board fits "+(M.board=="c3"?"2 dials + 4 keys, 1 dial + 7 keys, or 10 keys":"2 dials + 9 keys, 1 dial + 12 keys, or 15 keys")+". ",
-    "Want more keys than pins? A key matrix (keys wired in rows and columns, one diode per key) could fit up to "+(M.board=="c3"?"25":"56")+", but it isn't supported yet: ",
+    "Each dial uses 3 pins, each key uses 1, so this board fits 2 dials + "+(safe-6)+" keys, 1 dial + "+(safe-3)+" keys, or "+safe+" keys. ",
+    "Want more keys than pins? A key matrix (keys wired in rows and columns, one diode per key) could fit up to "+(Math.floor(safe/2)*Math.ceil(safe/2))+", but it isn't supported yet: ",
     el("a",{href:"https://github.com/BTLtech1/btl-macropad/issues",target:"_blank"},"request it on GitHub"),".")}
 // Patterns: "Play on my lights" on the BTL Patterns website opens this page at #patterns/<route>. A hidden
 // copy of the website's player.html plays it, sealed off (it's an https page and can't reach anything on
