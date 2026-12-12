@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.36.2"
+#define FW_VERSION "1.36.3"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1364,7 +1364,11 @@ void genericName() {
 void boardBench(JsonDocument& d) {
   d["chip"] = ESP.getChipModel(); d["mhz"] = ESP.getCpuFreqMHz(); d["leds"] = BENCH_LEDS; d["frames"] = BENCH_FRAMES;
   d["freeHeapBefore"] = ESP.getFreeHeap();
-  const uint32_t words = 16384;                       // 64 KB for the patterns' lists and records
+  // Memory for the patterns' code, lists and records: up to 64 KB, less when the biggest free block is
+  // smaller (the C3 has plenty free, but in smaller pieces). The test patterns need about 25 KB.
+  uint32_t biggest = ESP.getMaxAllocHeap(); d["biggestFreeBlock"] = biggest;
+  uint32_t bytes = biggest > 65536 + 24576 ? 65536 : (biggest > 24576 + 32768 ? biggest - 24576 : 32768);
+  const uint32_t words = bytes / 4; d["arenaBytes"] = words * 4;
   uint32_t* arena = (uint32_t*)malloc(words * 4);
   btl::Vm* vm = new (std::nothrow) btl::Vm();
   if (!arena || !vm) { d["error"] = "not enough memory for the test"; free(arena); delete vm; return; }
