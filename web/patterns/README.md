@@ -90,7 +90,8 @@ The library is reviewed by a person as well, and CI runs `tools/btlfx-vet.mjs` o
 
 - **Link:** "Copy share link" packs the whole pattern (compressed) into the part of the link after `#`. Browsers don't send that part to the server, so nothing is uploaded. Opening a link checks the pattern before it plays and marks it "not reviewed".
 - **File:** "Download file" saves the `.btlfx`. Drop it on "Make or check" to open it.
-- **Into the library:** add the file to `library/`, list it in `library/index.json`, and run:
+- **Send to BTL:** "Send to BTL for the library" (on patterns that aren't in the library yet) opens a pre-filled GitHub issue with the pattern's link and its check results. Only patterns that pass can be sent.
+- **Into the library (for reviewers):** add the file to `library/`, list it in `library/index.json`, and run:
 
 ```bash
 node tools/btlfx-vet.mjs                    # checks every library pattern

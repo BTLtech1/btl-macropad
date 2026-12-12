@@ -332,6 +332,24 @@
       } catch (e) { toast("Couldn't make a link: " + e.message); }
     } }, "Copy share link");
     const dlBtn = h("button", { class: "btn", type: "button", onclick: () => download(meta.id + ".btlfx", opts.text) }, "Download file");
+    // Send to BTL: opens a pre-filled GitHub issue holding the pattern's share link and its check
+    // results, so library submissions need no server. Only offered for patterns not in the library.
+    const submit = opts.origin !== "library" ? h("button", { class: "btn", type: "button", title: "Opens GitHub (free account needed) with the pattern filled in", onclick: async () => {
+      try {
+        const r = await fullCheck;
+        if (!r.ok) { toast("Fix what the safety check found first: patterns that fail can't go in the library."); return; }
+        const code = await BT.encodeShare(opts.text);
+        const link = location.href.split("#")[0] + "#/s/" + code;
+        const st = r.stats || {};
+        const body = "Pattern: " + meta.name + " (" + meta.id + " v" + meta.version + ")\nAuthor: " + (meta.author || "") + "\n\n" +
+          (meta.description || "") + "\n\nCheck on this page (engine " + BT.VERSION + "): passed. Flashes " + (st.flashPerSec || 0).toFixed(1) +
+          "/s, about " + fmtA(st.ampsAvg || 0) + " average on 300 LEDs.\n\nOpen and preview it: " + link + "\n\nI agree to share this pattern under CC BY 4.0.";
+        if (body.length > 7000) { toast("This pattern is too long to send this way. Download the file and attach it to a GitHub issue instead."); return; }
+        const url = "https://github.com/BTLtech1/btl-macropad/issues/new?labels=pattern&title=" + encodeURIComponent("Pattern submission: " + meta.name) + "&body=" + encodeURIComponent(body);
+        log("info", "Submission link opened", { id: meta.id, chars: url.length });
+        window.open(url, "_blank", "noopener");
+      } catch (e) { toast("Couldn't prepare the submission: " + e.message); }
+    } }, "Send to BTL for the library") : null;
     const remix = opts.origin !== "editor" ? h("button", { class: "btn", type: "button", onclick: () => { stopAll(); store.set("draft", opts.text); location.hash = "#/make"; } }, "Open in editor") : null;
 
     const side = h("div", { class: "side" },
@@ -339,7 +357,7 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, "by " + (meta.author || "unknown") + " · version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, shareBtn, dlBtn, remix)),
+        h("div", { class: "actions" }, shareBtn, dlBtn, remix, submit)),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));
@@ -475,7 +493,7 @@
       h("ol", {},
         li("Open it (from the library or ", h("a", { href: "#/make" }, "Make or check"), ") and press ", h("b", {}, "Copy share link"), " or ", h("b", {}, "Download file"), "."),
         li("Whoever opens the link sees the preview and its safety check, marked as not reviewed."),
-        li("To get it into the library, send the file to BTL (a GitHub pull request into ", h("code", {}, "web/patterns/library"), " works)."),
+        li("To get it into the library, press ", h("b", {}, "Send to BTL for the library"), ". It opens a GitHub issue (free account) with the pattern's link and check results filled in. BTL reviews it and adds it."),
       ),
       h("h2", { style: "margin-top:24px" }, "Coming next"),
       h("ul", {},
