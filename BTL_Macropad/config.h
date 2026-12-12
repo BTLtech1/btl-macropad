@@ -36,6 +36,7 @@ enum class Act : uint8_t {
   Mirror,      // the other lights take on the main light's look and keep following it (WLED sync); press again to stop following
   Aim,         // "which light": step what the keys and dials act on: all my lights -> light 1 -> light 2 ... -> all. Held, it shows which; held + a key = that light
   AimLight,    // n = a light's number (0 = all my lights): the keys and dials act on that one from now on
+  PatNext,     // play the next pattern stored on the pad (round and round); a key for another look stops it
   Count
 };
 
@@ -58,6 +59,7 @@ static const ActInfo ACTS[] = {
   {Act::Toy,         "toy",      "Start light toy"},
   {Act::ToyNext,     "toynext",  "Next toy mode"},
   {Act::ToyStop,     "toystop",  "Stop light toy"},
+  {Act::PatNext,     "patnext",  "Next stored pattern"},
   {Act::ToyLight,    "toylight", "Toy: next light (or all)"},
   {Act::Sleep,       "sleep",    "Sleep timer: all lights off after a set time"},
   {Act::Pause,       "pause",    "Pause / resume motion (toy and all lights)"},

@@ -80,6 +80,15 @@ The toy ends 8 s after you stop (once it's still). Ambient modes keep going unti
 ![Fireworks, simulated](images/toy-fireworks.png)
 ![Draw & erase, simulated](images/toy-draw-erase.png)
 
+## Patterns stored on the pad
+
+The pad can keep up to 12 light patterns from the [BTL Patterns](https://btltech1.github.io/btl-macropad/patterns/) library and play them by itself: no page open, no internet.
+
+- **Save one:** on a pattern's page on the website, press **Save to my pad**. Your pad's page opens and stores it. With no internet where the pad is, download the pattern's **Board file (.btlp)** on the website first and load it on the pad's page (Patterns and toys, **Load a board file**).
+- **Play one:** press **Play** next to it on the pad's page, or give a key the action **Next stored pattern** to step through them from the pad.
+- It plays where the light toy plays (same light, same part of the strip). A key for another look, the toy, or Stop ends it.
+- The pad and the lights still need to be on the same Wi-Fi network: the pad sends the picture to WLED over it.
+
 ## Wiring
 
 Every switch goes between its pin and a shared ground wire. On each encoder, the middle pin of the 3-pin side goes to ground; one of the 2 push pins goes to its pin and the other to ground.

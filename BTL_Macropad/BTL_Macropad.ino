@@ -40,12 +40,11 @@
 #include "setup_portal.h"
 #include "web_page.h"
 #include "btlvm.h"         // the BTL board pattern player (copied from btl-patterns/board)
-#include "board_bench.h"   // test patterns as board code (made by btl-patterns/tools/board-embed.mjs)
 #include "updater.h"
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.36.3"
+#define FW_VERSION "1.37.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -627,7 +626,9 @@ bool streamOn = false;
 uint32_t streamMs = 0;
 int streamLen = 0;
 const char* streamStopWhy = "";
+void storedFree();
 void startStream() {
+  storedFree();                                  // a pattern from the page takes over from a stored one
   if (toyActive) stopToy(false, "pattern from the page");
   if (millis() - lastLedReadMs > 30000) readLedCounts();
   streamLen = toyLength();
@@ -635,7 +636,9 @@ void startStream() {
   for (int i = 0; i < conf.lightCount; i++) { inToy[i] = targeted(i); savedPl[i] = -1; if (inToy[i]) prepareLight(i); }
   streamOn = true; streamMs = millis(); streamStopWhy = "";
 }
+void storedFree();
 void stopStream(bool resumePlaylist, const char* why) {
+  storedFree();
   if (!streamOn) return;
   streamOn = false; streamStopWhy = why;
   for (int i = 0; i < conf.lightCount; i++) {
@@ -657,6 +660,123 @@ bool streamFrame(const String& b64) {
 }
 void streamLoop(uint32_t now) {
   if (streamOn && now - streamMs > 3000) stopStream(true, "the page stopped sending");
+}
+
+// ---------- Patterns stored on the pad ----------
+// A pattern saved from the BTL Patterns website is kept as a small board file (/p/<id>.btlp: "BTLP", 1,
+// meta length, meta JSON {id,name,flashing,params}, board code) and played here by the board player
+// (btlvm.h), with no page open. Its picture goes out exactly like a streamed pattern's: same light(s),
+// toy part of each strip, flip; and the same things stop it (a key for another look, the toy, Stop).
+const int STORED_MAX = 12;                      // patterns the pad keeps
+const size_t STORED_MAX_BYTES = 24 * 1024;      // one board file
+btl::Vm* padVm = nullptr;
+uint32_t* padArena = nullptr;
+bool storedOn = false;
+String storedId, storedName, storedErr;
+uint32_t storedLastMs = 0, storedFrameUs = 0, storedGapMs = 33;
+float storedT = 0;
+
+bool storedIdOk(const String& id) {
+  if (id.length() < 1 || id.length() > 48) return false;
+  for (size_t i = 0; i < id.length(); i++) { char c = id[i]; if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false; }
+  return true;
+}
+String storedPath(const String& id) { return "/p/" + id + ".btlp"; }
+void storedFree() {
+  storedOn = false;
+  if (padVm) { delete padVm; padVm = nullptr; }
+  if (padArena) { free(padArena); padArena = nullptr; }
+}
+// The meta part of a board file in `buf` (len bytes) into `meta`; returns where the board code starts, or 0.
+size_t storedMeta(const uint8_t* buf, size_t len, JsonDocument& meta) {
+  if (len < 16 || memcmp(buf, "BTLP", 4) != 0 || buf[4] != 1) return 0;
+  size_t n = buf[5] | (buf[6] << 8);
+  if (7 + n >= len || deserializeJson(meta, (const char*)buf + 7, n)) return 0;
+  return 7 + n;
+}
+// Loads a board file into a fresh player (memory from the biggest free block: the C3's comes in pieces).
+// On success the player is in padVm / padArena, set up for `leds` LEDs and ready for frames.
+bool storedLoad(const uint8_t* buf, size_t len, int leds, String& err, String* name) {
+  storedFree();
+  JsonDocument meta;
+  size_t at = storedMeta(buf, len, meta);
+  if (!at) { err = "Not a board pattern file"; return false; }
+  uint32_t biggest = ESP.getMaxAllocHeap();
+  uint32_t bytes = biggest > 65536 + 24576 ? 65536 : (biggest > 24576 + 32768 ? biggest - 24576 : 32768);
+  padArena = (uint32_t*)malloc(bytes);
+  padVm = new (std::nothrow) btl::Vm();
+  if (!padArena || !padVm) { storedFree(); err = "Not enough memory on the pad"; return false; }
+  padVm->begin(padArena, bytes / 4);
+  bool ok = padVm->load(buf + at, len - at) && padVm->setLayout(btl::STRIP, leds, nullptr, nullptr, 1, leds);
+  if (ok) for (JsonPair kv : meta["params"].as<JsonObject>()) padVm->setParam(kv.key().c_str(), kv.value().as<float>());
+  if (ok) ok = padVm->start(esp_random());
+  if (!ok) { err = padVm->error ? padVm->error : "Couldn't start it"; storedFree(); return false; }
+  if (name) *name = meta["name"] | "";
+  return true;
+}
+bool storedRead(const String& id, uint8_t*& buf, size_t& len, String& err) {
+  File f = LittleFS.open(storedPath(id), "r");
+  if (!f) { err = "No stored pattern called " + id; return false; }
+  len = f.size();
+  if (len < 16 || len > STORED_MAX_BYTES) { f.close(); err = "The stored file is damaged"; return false; }
+  buf = (uint8_t*)malloc(len);
+  if (!buf) { f.close(); err = "Not enough memory on the pad"; return false; }
+  f.read(buf, len); f.close();
+  return true;
+}
+bool storedPlay(const String& id) {
+  storedErr = "";
+  if (!storedIdOk(id)) { storedErr = "Bad pattern name"; return false; }
+  stopStream(false, "another pattern");
+  if (paused) setPaused(false, false);
+  uint8_t* buf = nullptr; size_t len = 0;
+  if (!storedRead(id, buf, len, storedErr)) return false;
+  startStream();                                 // takes the light(s) like a streamed pattern (and stops the toy)
+  String name;
+  bool ok = storedLoad(buf, len, streamLen, storedErr, &name);   // the player keeps its own copy of the code
+  free(buf);
+  if (!ok) { stopStream(true, "the stored pattern didn't start"); return false; }
+  storedOn = true; storedId = id; storedName = name; storedT = 0; storedLastMs = 0; storedGapMs = 33; storedFrameUs = 0;
+  return true;
+}
+// The stored ids, in name order, into `ids`; returns how many.
+int storedList(String* ids, int max) {
+  int n = 0;
+  File dir = LittleFS.open("/p");
+  if (!dir || !dir.isDirectory()) return 0;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    String nm = f.name(); int sl = nm.lastIndexOf('/'); if (sl >= 0) nm = nm.substring(sl + 1);
+    if (nm.endsWith(".btlp") && n < max) ids[n++] = nm.substring(0, nm.length() - 5);
+  }
+  for (int i = 1; i < n; i++) for (int j = i; j > 0 && ids[j] < ids[j - 1]; j--) { String t = ids[j]; ids[j] = ids[j - 1]; ids[j - 1] = t; }
+  return n;
+}
+bool storedNext() {
+  static String ids[STORED_MAX];
+  int n = storedList(ids, STORED_MAX);
+  if (!n) { storedErr = "No patterns stored on the pad yet"; return false; }
+  int at = -1;
+  if (storedOn) for (int i = 0; i < n; i++) if (ids[i] == storedId) at = i;
+  for (int k = 1; k <= n; k++) if (storedPlay(ids[(at + k + n) % n])) return true;   // skips one that won't start
+  return false;
+}
+void storedLoop(uint32_t now) {
+  if (!storedOn || !streamOn || !padVm) return;
+  if (paused) { streamMs = now; storedLastMs = now; return; }
+  if (storedLastMs && now - storedLastMs < storedGapMs) return;
+  float dt = storedLastMs ? (now - storedLastMs) / 1000.0f : 1.0f / 30; if (dt > 0.1f) dt = 0.1f;
+  storedLastMs = now;
+  uint32_t t0 = micros();
+  bool ok = padVm->frame(dt, storedT);
+  storedFrameUs = micros() - t0;
+  if (!ok) { storedErr = padVm->error ? padVm->error : "The pattern stopped"; stopStream(true, "the stored pattern stopped"); return; }
+  storedT += dt; if (storedT > 3600) storedT -= 3600;        // an hour, then round again: keeps 32-bit time sharp
+  const float* L = padVm->leds; int n = streamLen * 3;
+  for (int i = 0; i < n; i++) { float v = L[i]; frame[i] = v <= 0 ? 0 : v >= 1 ? 255 : (uint8_t)(v * 255 + 0.5f); }
+  sendPicture(streamLen);
+  streamMs = now;
+  // about 30 frames a second; a heavy pattern gets as much time again for the keys, dials and Wi-Fi
+  uint32_t ms = storedFrameUs / 1000; storedGapMs = ms * 2 > 33 ? ms * 2 : 33;
 }
 void saveToyTarget() { Preferences p; p.begin("btl", false); p.putChar("tgt", (int8_t)toyTarget); p.end(); }
 // Switch the toy to another light (or all). Blinks: light number, then lights+1 = all same, lights+2 = one strip.
@@ -944,7 +1064,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
   // picking another look ends music mode without putting the old effect back over it
   if (streamOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
                    a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json || a.a == Act::Color || a.a == Act::Palette || a.a == Act::Music ||
-                   a.a == Act::Mirror || a.a == Act::AllOff || a.a == Act::AllToggle || a.a == Act::Sleep))
+                   a.a == Act::ToyStop || a.a == Act::Mirror || a.a == Act::AllOff || a.a == Act::AllToggle || a.a == Act::Sleep))
     stopStream(false, "a key picked another look");
   if (musicOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
                   a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json)) {
@@ -970,6 +1090,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
     }
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(nextInOrder(game.mode), true); return true;
+    case Act::PatNext: if (storedNext()) return true; flash(3); return false;
     case Act::ToyStop: stopToy(true, "stop-toy action"); flash(1); return true;
     case Act::ToyLight: setToyTarget(cfg::nextTarget(curTarget(), conf.lightCount), true); return true;
     case Act::Sleep: {
@@ -1357,55 +1478,6 @@ void genericName() {
   if (mdns_delegate_hostname_add("btl-macropad", &a) == ESP_OK) genericIp = ip;
 }
 
-// ---------- Board pattern player test ----------
-// /api/vmbench runs the test patterns in board_bench.h through the board player (btlvm.h) on this chip:
-// time per frame at 300 LEDs, memory, and whether the last frame matches the computer's. The lights
-// aren't touched; the pad's other work pauses for the few seconds it takes.
-void boardBench(JsonDocument& d) {
-  d["chip"] = ESP.getChipModel(); d["mhz"] = ESP.getCpuFreqMHz(); d["leds"] = BENCH_LEDS; d["frames"] = BENCH_FRAMES;
-  d["freeHeapBefore"] = ESP.getFreeHeap();
-  // Memory for the patterns' code, lists and records: up to 64 KB, less when the biggest free block is
-  // smaller (the C3 has plenty free, but in smaller pieces). The test patterns need about 25 KB.
-  uint32_t biggest = ESP.getMaxAllocHeap(); d["biggestFreeBlock"] = biggest;
-  uint32_t bytes = biggest > 65536 + 24576 ? 65536 : (biggest > 24576 + 32768 ? biggest - 24576 : 32768);
-  const uint32_t words = bytes / 4; d["arenaBytes"] = words * 4;
-  uint32_t* arena = (uint32_t*)malloc(words * 4);
-  btl::Vm* vm = new (std::nothrow) btl::Vm();
-  if (!arena || !vm) { d["error"] = "not enough memory for the test"; free(arena); delete vm; return; }
-  d["playerBytes"] = (uint32_t)sizeof(btl::Vm);
-  JsonArray arr = d["patterns"].to<JsonArray>();
-  for (int k = 0; k < BENCH_COUNT; k++) {
-    const BenchPattern& b = BENCH_PATTERNS[k];
-    JsonObject o = arr.add<JsonObject>();
-    o["name"] = b.name; o["codeBytes"] = b.len;
-    vm->begin(arena, words);
-    bool ok = vm->load(b.code, b.len) && vm->setLayout(btl::STRIP, BENCH_LEDS, nullptr, nullptr, 1, BENCH_LEDS);
-    for (int i = 0; ok && b.params[i]; i++) vm->setParam(b.params[i], b.values[i]);
-    if (ok) ok = vm->start(BENCH_SEED);
-    uint32_t total = 0, worst = 0; int done = 0;
-    for (int f = 0; ok && f < BENCH_FRAMES; f++) {
-      uint32_t t0 = micros();
-      ok = vm->frame(1.0f / 30, f / 30.0f);
-      uint32_t us = micros() - t0; total += us; if (us > worst) worst = us; done++;
-      if (f % 10 == 9) delay(1);                       // let Wi-Fi and the watchdog breathe
-    }
-    o["ok"] = ok;
-    if (vm->error) o["error"] = vm->error;
-    if (done) { uint32_t avg = total / done; o["avgUs"] = avg; o["worstUs"] = worst; o["fpsPossible"] = avg ? 1000000 / avg : 0; }
-    o["memoryBytes"] = vm->heapUsed() * 4; o["maxSteps"] = vm->maxSteps;
-    if (ok) {                                          // same picture as the computer?
-      int diff = 0;
-      for (int i = 0; i < BENCH_LEDS * 3; i++) {
-        float v = vm->leds[i]; v = v < 0 ? 0 : v > 1 ? 1 : v;
-        int byte = (int)lroundf(v * 255), e = abs(byte - (int)b.last[i]); if (e > diff) diff = e;
-      }
-      o["lastFrameMaxDiff"] = diff;                    // 0-255; 0-2 = same picture
-    }
-  }
-  free(arena); delete vm;
-  d["freeHeapAfter"] = ESP.getFreeHeap();
-}
-
 void setupWeb() {
   server.on("/", HTTP_GET, []() { if (!authed()) return; server.send_P(200, "text/html", WEB_PAGE); });
 
@@ -1569,7 +1641,7 @@ void setupWeb() {
     d["toy"] = toyActive; d["toyMode"] = (int)game.mode; d["leds"] = game.len; d["live"] = live.up;
     { int fl, fe; if (toyActive && game.mode == toy::Mode::Finder && finderLed(fl, fe)) { d["finderLight"] = fl; d["finderLed"] = fe; } }
     d["toyTarget"] = curTarget();
-    d["stream"] = streamOn; d["frameLen"] = streamOn ? streamLen : toyLength();
+    d["stream"] = streamOn; d["frameLen"] = streamOn ? streamLen : toyLength(); d["stored"] = storedOn ? storedId : String("");
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
@@ -1602,9 +1674,101 @@ void setupWeb() {
     sendJson(d);
   });
 
+  // Patterns stored on the pad: list, save (a board file, base64), remove, play, and a speed test
+  server.on("/api/patterns", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d; JsonArray a = d["patterns"].to<JsonArray>();
+    static String ids[STORED_MAX];
+    int n = storedList(ids, STORED_MAX);
+    static uint8_t head[512];
+    for (int i = 0; i < n; i++) {
+      JsonObject o = a.add<JsonObject>(); o["id"] = ids[i];
+      File f = LittleFS.open(storedPath(ids[i]), "r");
+      size_t len = f ? f.size() : 0, got = f ? f.read(head, sizeof head) : 0; if (f) f.close();
+      o["bytes"] = len;
+      JsonDocument meta;
+      size_t ml = got >= 7 ? (size_t)(head[5] | (head[6] << 8)) : 0;
+      if (got >= 7 && memcmp(head, "BTLP", 4) == 0 && 7 + ml <= got && !deserializeJson(meta, (const char*)head + 7, ml)) { o["name"] = meta["name"] | ids[i].c_str(); o["flashing"] = meta["flashing"] | false; }
+      else o["name"] = ids[i];
+    }
+    d["max"] = STORED_MAX; d["freeBytes"] = (uint32_t)(LittleFS.totalBytes() - LittleFS.usedBytes());
+    d["playing"] = storedOn ? storedId : String(""); d["frameMs"] = storedOn ? storedFrameUs / 1000.0f : 0; d["error"] = storedErr;
+    sendJson(d);
+  });
+  server.on("/api/patterns/save", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    String id = d["id"] | ""; const char* b64 = d["file"] | "";
+    if (!storedIdOk(id)) { sendOk(false, "Bad pattern name"); return; }
+    size_t bl = strlen(b64), n = 0;
+    if (bl < 24 || bl > STORED_MAX_BYTES * 4 / 3 + 8) { sendOk(false, "That pattern is too big for the pad"); return; }
+    uint8_t* buf = (uint8_t*)malloc(bl * 3 / 4 + 4);
+    if (!buf) { sendOk(false, "Not enough memory on the pad"); return; }
+    if (mbedtls_base64_decode(buf, bl * 3 / 4 + 4, &n, (const unsigned char*)b64, bl) != 0 || n > STORED_MAX_BYTES) { free(buf); sendOk(false, "Bad file"); return; }
+    static String ids[STORED_MAX];
+    int have = storedList(ids, STORED_MAX); bool exists = false;
+    for (int i = 0; i < have; i++) if (ids[i] == id) exists = true;
+    if (!exists && have >= STORED_MAX) { free(buf); sendOk(false, "The pad is full (12 patterns). Remove one first."); return; }
+    // try it before keeping it: the player checks the code and runs one frame (not while one is playing)
+    String err;
+    if (!storedOn) {
+      bool ok = storedLoad(buf, n, toyLength(), err, nullptr) && padVm->frame(1.0f / 30, 0);
+      if (!ok && !err.length()) err = padVm && padVm->error ? padVm->error : "It didn't run";
+      storedFree();
+      if (!ok) { free(buf); sendOk(false, err.c_str()); return; }
+    } else { JsonDocument meta; if (!storedMeta(buf, n, meta)) { free(buf); sendOk(false, "Not a board pattern file"); return; } }
+    LittleFS.mkdir("/p");
+    File f = LittleFS.open(storedPath(id), "w");
+    bool wrote = f && f.write(buf, n) == n; if (f) f.close();
+    free(buf);
+    if (!wrote) { LittleFS.remove(storedPath(id)); sendOk(false, "Couldn't save it (the pad's storage is full?)"); return; }
+    sendOk(true, nullptr);
+  });
+  server.on("/api/patterns/delete", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    String id = d["id"] | "";
+    if (!storedIdOk(id)) { sendOk(false, "Bad pattern name"); return; }
+    if (storedOn && storedId == id) stopStream(true, "the pattern was removed");
+    sendOk(LittleFS.remove(storedPath(id)), "No stored pattern called that");
+  });
+  server.on("/api/patterns/play", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    String id = d["id"] | "";
+    bool ok = id.length() ? storedPlay(id) : storedNext();
+    sendOk(ok, storedErr.c_str());
+  });
+  // Speed test of the stored patterns on this chip (the lights aren't touched): time per frame, memory
   server.on("/api/vmbench", HTTP_GET, []() {
     if (!authed()) return;
-    JsonDocument d; boardBench(d); sendJson(d);
+    JsonDocument d;
+    d["chip"] = ESP.getChipModel(); d["mhz"] = ESP.getCpuFreqMHz(); int leds = toyLength(); d["leds"] = leds; d["frames"] = 90;
+    d["biggestFreeBlock"] = ESP.getMaxAllocHeap();
+    if (storedOn) stopStream(true, "the speed test");
+    JsonArray arr = d["patterns"].to<JsonArray>();
+    static String ids[STORED_MAX];
+    int n = storedList(ids, STORED_MAX);
+    for (int k = 0; k < n; k++) {
+      JsonObject o = arr.add<JsonObject>(); o["id"] = ids[k];
+      uint8_t* buf = nullptr; size_t len = 0; String err;
+      bool ok = storedRead(ids[k], buf, len, err);
+      if (ok) { ok = storedLoad(buf, len, leds, err, nullptr); free(buf); }
+      uint32_t total = 0, worst = 0; int done = 0;
+      for (int f = 0; ok && f < 90; f++) {
+        uint32_t t0 = micros(); ok = padVm->frame(1.0f / 30, f / 30.0f); uint32_t us = micros() - t0;
+        total += us; if (us > worst) worst = us; done++;
+        if (f % 10 == 9) delay(1);
+      }
+      if (!ok) o["error"] = err.length() ? err : String(padVm && padVm->error ? padVm->error : "stopped");
+      if (done) { o["avgUs"] = total / done; o["worstUs"] = worst; o["fpsPossible"] = total ? 1000000UL * done / total : 0; }
+      if (padVm) o["memoryBytes"] = padVm->heapUsed() * 4;
+      storedFree();
+    }
+    sendJson(d);
   });
 
   // What the dials and the toy are doing right now (Wiring checker shows it; handy for "it stopped" reports)
@@ -1778,6 +1942,7 @@ void loop() {
   pollMusic(now);
   runToy();
   streamLoop(now);
+  storedLoop(now);
   live.poll();
   watchPins();
   checkDialType(now);

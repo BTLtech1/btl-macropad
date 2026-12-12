@@ -142,6 +142,10 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div class="row" style="justify-content:flex-start;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="patbtn" id="patopen" href="https://btltech1.github.io/btl-macropad/patterns/" target="_blank" rel="noopener">Browse light patterns</a><a class="patbtn alt" href="https://btltech1.github.io/btl-macropad/patterns/#/toys" target="_blank" rel="noopener">Light toys</a></div>
 <div id="patplayer" class="patplayer" hidden><div id="patnow"></div><div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" id="patgo" hidden>Play it</button><button type="button" id="patnext" hidden>Next</button><button type="button" id="patstop">Stop</button></div>
 <div class="sub" id="patnote" style="margin-top:6px">It plays where your light toy plays (same light, same part of the strip). The pattern runs in this page, so keep it open (on a phone, keep the screen on). The brightness dial still works; a key for another look stops it.</div></div>
+<div class="patplayer" id="patsaved"><b>On this pad</b>
+<div class="sub" style="margin-top:4px">Patterns saved here play from the pad itself: no page open, no internet. Save one with <b>Save to my pad</b> on the BTL Patterns website, or load a board file (.btlp) you downloaded there. To step through them from the pad, give a key the action <b>Next stored pattern</b>.</div>
+<div id="patlist" style="margin-top:8px"></div>
+<div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" class="sm" id="patfilebtn">Load a board file</button><input type="file" id="patfile" accept=".btlp" hidden><span class="sub" id="patsavemsg"></span></div></div>
 </section>
 
 <section><h2>Notepad</h2>
@@ -202,7 +206,7 @@ function goByNumber(ip){
   location.replace("http://"+ip+location.pathname+qs+location.hash);
 }
 const $=s=>document.querySelector(s);
-const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["aim","Which light: step to the next (hold + key 1-9 = jump to it)"],["aimlight","Which light: pick one"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
+const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["patnext","Next stored pattern (saved on this pad)"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["aim","Which light: step to the next (hold + key 1-9 = jump to it)"],["aimlight","Which light: pick one"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"]];
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"],["ix","Effect setting: intensity"],["c1","Effect setting: custom 1 (e.g. Hourglass colours)"],["c2","Effect setting: custom 2"],["c3","Effect setting: custom 3"]];
 const SLIDERS={ix:"The effect's 2nd slider in WLED (called Intensity, or the effect's own name for it). Stops at the ends.",c1:"The effect's 3rd slider in WLED. On PS Hourglass this is the colour mode: set Change per click to 32 to step through the 8 colour modes. Goes round from the end back to the start.",c2:"The effect's 4th slider in WLED. Goes round from the end back to the start.",c3:"The effect's 5th slider in WLED (it only goes from 0 to 31). Goes round from the end back to the start."};
 // WLED's sound-reactive effects that suit a strip (ids are fixed in WLED)
@@ -229,11 +233,39 @@ function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,
 // (/api/frame), dropping any that pile up, so the lights never lag behind. #toy/<n> starts a light toy:
 // those run on the pad itself.
 const PAT_URL="https://btltech1.github.io/btl-macropad/patterns/",PAT_ORIGIN="https://btltech1.github.io";
-let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0,patRoute="",patReady=false;
+let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0,patRoute="",patReady=false,patMode="play";
 function patShow(text,ask,many,toy){$("#patplayer").hidden=false;$("#patnote").hidden=!!toy;$("#patnow").textContent=text;$("#patgo").hidden=!ask;$("#patnext").hidden=!many;$("#patstop").hidden=!!ask}
 function patPlay(route,ok){patRoute=route;patShow("Getting the pattern…");
   if(!patFrame){patFrame=el("iframe",{src:PAT_URL+"player.html",title:"BTL Patterns player",referrerpolicy:"no-referrer",style:"display:none"});document.body.append(patFrame)}
-  if(patReady)patSay({type:"play",route,ok:!!ok});else patFrame._pending={route,ok}}
+  patMode="play";if(patReady)patSay({type:"play",route,ok:!!ok});else patFrame._pending={type:"play",route,ok}}
+// Save to my pad: the website's player turns the pattern into a board file, this page hands it to the pad.
+function patSave(route,ok){patRoute=route;patMode="save";patShow("Getting the pattern ready for the pad…",false,false,true);$("#patstop").hidden=true;
+  if(!patFrame){patFrame=el("iframe",{src:PAT_URL+"player.html",title:"BTL Patterns player",referrerpolicy:"no-referrer",style:"display:none"});document.body.append(patFrame)}
+  if(patReady)patSay({type:"compile",route,ok:!!ok});else patFrame._pending={type:"compile",route,ok}}
+async function patStore(id,bytes,name){
+  try{const r=await post("/api/patterns/save",{id,file:patB64(bytes)});
+    if(r.ok){patShow("Saved to the pad: "+name+". Press Play in the list, or use a key set to Next stored pattern.",false,false,true);$("#patstop").hidden=true}
+    else patShow("Couldn't save "+name+": "+(r.err||"the pad said no"),false,false,true)}
+  catch(e){patShow("Couldn't save "+name+": "+e.message,false,false,true)}
+  loadStored()}
+async function loadStored(){const box=$("#patlist");if(!box)return;let d;try{d=await api("/api/patterns")}catch(e){box.textContent="";return}
+  box.innerHTML="";
+  if(!d.patterns.length){box.append(el("div",{class:"sub"},"Nothing saved yet."));return}
+  d.patterns.forEach(p=>{const on=d.playing==p.id;
+    const play=el("button",{type:"button",class:"sm"},on?"Stop":"Play");
+    play.onclick=async()=>{play.disabled=true;try{if(on)await post("/api/frame/stop",{});else{const r=await post("/api/patterns/play",{id:p.id});if(!r.ok)$("#patsavemsg").textContent=r.err||"It didn't start"}}catch(e){}loadStored()};
+    const rm=el("button",{type:"button",class:"sm"},"Remove");
+    rm.onclick=async()=>{if(rm.dataset.sure!="1"){rm.dataset.sure="1";rm.textContent="Remove: sure?";setTimeout(()=>{rm.dataset.sure="";rm.textContent="Remove"},3000);return}await post("/api/patterns/delete",{id:p.id}).catch(()=>{});loadStored()};
+    box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin:4px 0;align-items:center"},el("span",{style:"flex:1 1 auto"},(p.flashing?"⚠ ":"")+p.name+(on?"  (playing"+(d.frameMs?", "+Math.round(d.frameMs)+" ms a frame":"")+")":"")),play,rm))});
+  box.append(el("div",{class:"sub"},d.patterns.length+" of "+d.max+" saved."+(d.error?" Last problem: "+d.error:"")))}
+$("#patfilebtn").onclick=()=>$("#patfile").click();
+$("#patfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const msg=$("#patsavemsg");
+  if(f.size>24576){msg.textContent="That file is too big for a board pattern.";return}
+  try{const b=new Uint8Array(await f.arrayBuffer());if(b[0]!=0x42||b[1]!=0x54||b[2]!=0x4c||b[3]!=0x50)throw new Error("That isn't a board pattern file (.btlp).");
+    const n=b[5]|(b[6]<<8),meta=JSON.parse(new TextDecoder().decode(b.subarray(7,7+n)));
+    if(!/^[a-z0-9-]{1,48}$/.test(meta.id||""))throw new Error("The file has no proper pattern name.");
+    msg.textContent="Saving…";const r=await post("/api/patterns/save",{id:meta.id,file:patB64(b)});msg.textContent=r.ok?"Saved: "+(meta.name||meta.id):"Couldn't save it: "+(r.err||"the pad said no")}
+  catch(x){msg.textContent=x.message}loadStored()};
 function patSay(m){try{patFrame.contentWindow.postMessage(Object.assign({btlfx:1},m),PAT_ORIGIN)}catch(e){}}
 function patB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 async function patSend(){if(patBusy||!patNext)return;const rgb=patNext;patNext=null;patBusy=true;
@@ -243,12 +275,14 @@ async function patSend(){if(patBusy||!patNext)return;const rgb=patNext;patNext=n
   patBusy=false;if(patNext)patSend()}
 window.addEventListener("message",async e=>{if(!patFrame||e.source!==patFrame.contentWindow||e.origin!==PAT_ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
   if(m.type=="hello"){let s=lastSt;if(!s)try{s=await api("/api/status")}catch(x){}patLen=(s&&s.frameLen)||patLen||60;patReady=true;patSay({type:"pad",len:patLen});
-    const p=patFrame._pending;if(p){patFrame._pending=null;patSay({type:"play",route:p.route,ok:!!p.ok})}}
+    const p=patFrame._pending;if(p){patFrame._pending=null;patSay({type:p.type||"play",route:p.route,ok:!!p.ok})}}
+  else if(m.type=="compiled"&&ArrayBuffer.isView(m.file)&&m.file.length<=24576&&/^[a-z0-9-]{1,48}$/.test(m.id||"")){patStore(m.id,new Uint8Array(m.file.buffer,m.file.byteOffset,m.file.byteLength),String(m.name||m.id).slice(0,48))}
+  else if(m.type=="asksave"){patShow("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy. Save it to the pad anyway?",true);$("#patgo").textContent="Save it"}
   else if(m.type=="start"){patStart=true}
   else if(m.type=="frame"&&ArrayBuffer.isView(m.rgb)&&m.rgb.length<=6144){patNext=new Uint8Array(m.rgb.buffer,m.rgb.byteOffset,m.rgb.byteLength);patSend()}
   else if(m.type=="now"){patShow("Playing on your lights: "+String(m.name||"").slice(0,48)+(m.of>1?" ("+m.idx+" of "+m.of+")":""),false,m.of>1)}
   else if(m.type=="ask"){patShow("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy.",true)}
-  else if(m.type=="error"){patShow(String(m.why||"Something went wrong").slice(0,160))}
+  else if(m.type=="error"){const w=String(m.why||"Something went wrong").slice(0,200);if(patMode=="save"){patShow(w,false,false,true);$("#patstop").hidden=true}else patShow(w)}
   else if(m.type=="stop"){patNext=null;patStart=false;post("/api/frame/stop",{}).catch(()=>{})}});
 // Every request gives up after a while (20 s, or what's asked), so one stuck request can't hold up the
 // ones after it (the simulator's dials wait for each turn to be answered before sending the next).
@@ -622,15 +656,17 @@ async function updRun(){if(!confirm("Install the newer firmware now? The pad res
   try{const r=await post("/api/update/run",{});if(!r.ok){msg(r.err,"err");return}updating=true;$("#updbanner").hidden=true;$("#updbox").open=true;$("#updbox").scrollIntoView({behavior:"smooth"});msg("Updating… leave the pad plugged in","ok");status()}catch(e){msg(e.message,"err")}}
 function updLater(){try{localStorage.setItem("updLater",lastSt?lastSt.updLatest:"")}catch(e){}$("#updbanner").hidden=true}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
-$("#patgo").onclick=()=>patPlay(patRoute,true);
+$("#patgo").onclick=()=>{$("#patgo").textContent="Play it";if(patMode=="save")patSave(patRoute,true);else patPlay(patRoute,true)};
 $("#patnext").onclick=()=>patSay({type:"next"});
-$("#patstop").onclick=()=>{patSay({type:"stop"});patNext=null;post("/api/frame/stop",{}).catch(()=>{});patShow("Stopped.")};
+const patStopNow=()=>{patSay({type:"stop"});patNext=null;post("/api/frame/stop",{}).catch(()=>{});patShow("Stopped.");loadStored()};
+$("#patstop").onclick=patStopNow;loadStored();
 // Opened from the website: #patterns/p/<id>, /s/<code> or /l/<seconds>/<ids> (+ "&ok": flashing already agreed there), or #toy/<n>
 async function patHash(){const h=location.hash;let m;
   if((m=/^#patterns(\/(?:(?:p|s)\/[A-Za-z0-9_-]+|l\/\d+\/[a-z0-9,-]+))(&ok)?$/.exec(h))){patPlay(m[1],!!m[2]);$("#patsec").scrollIntoView()}
+  else if((m=/^#save(\/(?:p|s)\/[A-Za-z0-9_-]+)(&ok)?$/.exec(h))){patSave(m[1],!!m[2]);$("#patsec").scrollIntoView()}
   else if((m=/^#toy\/(\d+)$/.exec(h))){const n=+m[1],name=TOYS[n];if(!name){patShow("No toy number "+n);return}
     try{const r=await post("/api/test",{t:"toy",n});patShow(r.ok?"Playing the "+name.replace(/ \(.*$/,"")+" toy on your lights: play it with your dials.":"Couldn't start the toy: "+(r.err||"no answer"),false,false,true)}catch(e){patShow("Couldn't start the toy: "+e.message)}
-    $("#patstop").onclick=async()=>{await post("/api/test",{t:"toystop"}).catch(()=>{});patShow("Stopped.");$("#patstop").onclick=null};$("#patsec").scrollIntoView()}}
+    $("#patstop").onclick=async()=>{await post("/api/test",{t:"toystop"}).catch(()=>{});patShow("Stopped.");$("#patstop").onclick=patStopNow};$("#patsec").scrollIntoView()}}
 window.addEventListener("hashchange",patHash);patHash();
 (async()=>{try{M=await api("/api/meta");C=await api("/api/config");savedWifi=C.wifiPower||0;renderAll();status();
   const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);
