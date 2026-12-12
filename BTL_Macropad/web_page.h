@@ -588,8 +588,8 @@ async function updRun(){if(!confirm("Install the newer firmware now? The pad res
 function updLater(){try{localStorage.setItem("updLater",lastSt?lastSt.updLatest:"")}catch(e){}$("#updbanner").hidden=true}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
 $("#patopen").onclick=()=>patOpen("/");
-// Opened from the BTL Patterns website's "Play on my lights" (#patterns/p/<id> or #patterns/s/<code>): show that pattern
-function patHash(){const h=location.hash;if(!h.startsWith("#patterns"))return;const r=h.slice(9);patOpen(/^\/(p|s)\/[A-Za-z0-9_-]+$/.test(r)?r:"/");$("#patsec").scrollIntoView()}
+// Opened from the BTL Patterns website's "Play on my lights" (#patterns/p/<id>, /s/<code>, or a playlist /l/<seconds>/<ids>)
+function patHash(){const h=location.hash;if(!h.startsWith("#patterns"))return;const r=h.slice(9);patOpen(/^\/((p|s)\/[A-Za-z0-9_-]+|l\/\d+\/[a-z0-9,-]+)$/.test(r)?r:"/");$("#patsec").scrollIntoView()}
 window.addEventListener("hashchange",patHash);patHash();
 (async()=>{try{M=await api("/api/meta");C=await api("/api/config");savedWifi=C.wifiPower||0;renderAll();status();
   const [fx,pal,pre]=await Promise.allSettled([api("/api/wled?p=/json/eff"),api("/api/wled?p=/json/pal"),api("/api/wled?p=/presets.json")]);
