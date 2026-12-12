@@ -4,6 +4,8 @@ static const char WEB_PAGE[] = R"BTLPAGE(<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BTL Macropad for WLED</title>
+<!-- icon: a dial with a ring of light (same on the pad and the install page) -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ffb02e'/%3E%3Cstop offset='.5' stop-color='%23ff4f8b'/%3E%3Cstop offset='1' stop-color='%235b7cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%2315171c'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='url(%23g)' stroke-width='7'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23e9ebef'/%3E%3Crect x='29.5' y='20' width='5' height='10' rx='2.5' fill='%2315171c'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#f4f4f2;--card:#fff;--ink:#1b1b1b;--mute:#666;--line:#d6d6d2;--acc:#0b6bcb;--ok:#1a7f37;--bad:#c62828;--hi:#ffe08a}
 @media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--ink:#ececec;--mute:#9a9a9a;--line:#333;--acc:#5aa9ff;--ok:#4cc26a;--bad:#ff6b6b;--hi:#6b5500}}
