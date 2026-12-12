@@ -39,11 +39,13 @@
 #include "ws_proto.h"
 #include "setup_portal.h"
 #include "web_page.h"
+#include "btlvm.h"         // the BTL board pattern player (copied from btl-patterns/board)
+#include "board_bench.h"   // test patterns as board code (made by btl-patterns/tools/board-embed.mjs)
 #include "updater.h"
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.33.1"
+#define FW_VERSION "1.34.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1352,6 +1354,51 @@ void genericName() {
   if (mdns_delegate_hostname_add("btl-macropad", &a) == ESP_OK) genericIp = ip;
 }
 
+// ---------- Board pattern player test ----------
+// /api/vmbench runs the test patterns in board_bench.h through the board player (btlvm.h) on this chip:
+// time per frame at 300 LEDs, memory, and whether the last frame matches the computer's. The lights
+// aren't touched; the pad's other work pauses for the few seconds it takes.
+void boardBench(JsonDocument& d) {
+  d["chip"] = ESP.getChipModel(); d["mhz"] = ESP.getCpuFreqMHz(); d["leds"] = BENCH_LEDS; d["frames"] = BENCH_FRAMES;
+  d["freeHeapBefore"] = ESP.getFreeHeap();
+  const uint32_t words = 16384;                       // 64 KB for the patterns' lists and records
+  uint32_t* arena = (uint32_t*)malloc(words * 4);
+  btl::Vm* vm = new (std::nothrow) btl::Vm();
+  if (!arena || !vm) { d["error"] = "not enough memory for the test"; free(arena); delete vm; return; }
+  d["playerBytes"] = (uint32_t)sizeof(btl::Vm);
+  JsonArray arr = d["patterns"].to<JsonArray>();
+  for (int k = 0; k < BENCH_COUNT; k++) {
+    const BenchPattern& b = BENCH_PATTERNS[k];
+    JsonObject o = arr.add<JsonObject>();
+    o["name"] = b.name; o["codeBytes"] = b.len;
+    vm->begin(arena, words);
+    bool ok = vm->load(b.code, b.len) && vm->setLayout(btl::STRIP, BENCH_LEDS, nullptr, nullptr, 1, BENCH_LEDS);
+    for (int i = 0; ok && b.params[i]; i++) vm->setParam(b.params[i], b.values[i]);
+    if (ok) ok = vm->start(BENCH_SEED);
+    uint32_t total = 0, worst = 0; int done = 0;
+    for (int f = 0; ok && f < BENCH_FRAMES; f++) {
+      uint32_t t0 = micros();
+      ok = vm->frame(1.0f / 30, f / 30.0f);
+      uint32_t us = micros() - t0; total += us; if (us > worst) worst = us; done++;
+      if (f % 10 == 9) delay(1);                       // let Wi-Fi and the watchdog breathe
+    }
+    o["ok"] = ok;
+    if (vm->error) o["error"] = vm->error;
+    if (done) { uint32_t avg = total / done; o["avgUs"] = avg; o["worstUs"] = worst; o["fpsPossible"] = avg ? 1000000 / avg : 0; }
+    o["memoryBytes"] = vm->heapUsed() * 4; o["maxSteps"] = vm->maxSteps;
+    if (ok) {                                          // same picture as the computer?
+      int diff = 0;
+      for (int i = 0; i < BENCH_LEDS * 3; i++) {
+        float v = vm->leds[i]; v = v < 0 ? 0 : v > 1 ? 1 : v;
+        int byte = (int)lroundf(v * 255), e = abs(byte - (int)b.last[i]); if (e > diff) diff = e;
+      }
+      o["lastFrameMaxDiff"] = diff;                    // 0-255; 0-2 = same picture
+    }
+  }
+  free(arena); delete vm;
+  d["freeHeapAfter"] = ESP.getFreeHeap();
+}
+
 void setupWeb() {
   server.on("/", HTTP_GET, []() { if (!authed()) return; server.send_P(200, "text/html", WEB_PAGE); });
 
@@ -1546,6 +1593,11 @@ void setupWeb() {
     JsonDocument d; JsonArray a = d["pins"].to<JsonArray>();
     for (int i = 0; i < watchCount; i++) { JsonObject o = a.add<JsonObject>(); o["g"] = watch[i].g; o["v"] = watch[i].v; o["c"] = watch[i].changes; }
     sendJson(d);
+  });
+
+  server.on("/api/vmbench", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d; boardBench(d); sendJson(d);
   });
 
   // What the dials and the toy are doing right now (Wiring checker shows it; handy for "it stopped" reports)
