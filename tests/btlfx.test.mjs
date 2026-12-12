@@ -90,3 +90,21 @@ test("vetting tool: library passes, a frozen pattern is stopped", () => {
   assert.equal(r.status, 1);
   assert.match(r.stdout, /froze/);
 });
+
+test("choice settings validate and default to their option number", () => {
+  const head = (p) => '/* btlfx {"btlfx":1,"id":"c-test","name":"C","version":"1.0.0","params":[' + JSON.stringify(p) + ']} */\nfunction pixel(i){ rgb(0,0,0) }';
+  assert.deepEqual(BT.parse(head({ id: "mode", type: "choice", options: ["A", "B"], default: 1 })).errors, []);
+  assert.equal(BT.defaultParams(BT.parse(head({ id: "mode", type: "choice", options: ["A", "B"], default: 1 })).meta).mode, 1);
+  assert.match(BT.parse(head({ id: "mode", type: "choice", options: ["A"] })).errors.join(), /2 to 16/);
+  assert.match(BT.parse(head({ id: "mode", type: "choice", options: ["A", "B"], default: 5 })).errors.join(), /default/);
+});
+
+test("palettes: WLED Tertiary blends blue to red, names and numbers both work", () => {
+  const o = new Float32Array(3);
+  BT.paletteRgb(0, 0, o, 0); assert.ok(o[2] > 0.9 && o[0] < 0.05, "starts blue");
+  BT.paletteRgb("Tertiary (WLED 34)", 0.999, o, 0); assert.ok(o[0] > 0.95, "ends red");
+  BT.paletteRgb(8, 0.5, o, 0); assert.ok(o[0] > 0.9 && o[2] < 0.1, "amber sand is amber");
+  const inst = BT.instantiate(lib("btl-hourglass.btlfx"), compile, { N: 60 });
+  for (let k = 0; k < 90; k++) inst.frame(1 / 30, k / 30);
+  assert.ok(inst.frame(1 / 30, 3).some(v => v > 0.3), "hourglass draws with palettes");
+});

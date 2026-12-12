@@ -3,7 +3,7 @@
 Light patterns for LED strips that you can preview on a virtual strip, check for safety, and share as a file or a link.
 
 - **Live page:** https://btltech1.github.io/btl-macropad/patterns/
-- **Version:** page 0.1.1, engine 0.1.0, pattern format 1 (shown at the bottom of the page)
+- **Version:** page 0.2.0, engine 0.2.0, pattern format 1 (shown at the bottom of the page)
 
 ## What's in this folder
 
@@ -47,7 +47,7 @@ Header fields:
 | `author`, `description`, `tags` | no | Shown on the card |
 | `leds` | no | The LED count it looks best on |
 | `audio` | no | `true` if it reacts to music (the page then offers a demo beat or the microphone) |
-| `params` | no | Up to 12 sliders (`range`, with `min`, `max`, `default`, `step`, optional `unit`) or checkboxes (`toggle`) |
+| `params` | no | Up to 12 settings: sliders (`range`, with `min`, `max`, `default`, `step`, optional `unit`), checkboxes (`toggle`) or drop-down lists (`choice`, with `options` and the number of the `default` option, starting at 0). A choice's value is the option's number |
 
 ### Two ways to write one
 
@@ -71,6 +71,9 @@ Header fields:
 | `wave(v)`, `tri(v)` | Smooth and pointed waves, 0 to 1, repeating every 1 |
 | `noise(v)` | Smooth random hills, 0 to 1 |
 | `random()`, `randomInt(a, b)` | Repeatable random numbers (the same every time the page opens) |
+| `palette(p, t, v)` | Colour the current LED from palette `p` (a number or a name) at position `t` (0 to 1, wraps), brightness `v` |
+| `setPalette(i, p, t, v)`, `addPalette(i, p, t, v)` | The same for any LED |
+| `PALETTES` | The palette names, in order: Tertiary, Fire, Sunset, Icefire, Orange & Teal, Orangery, Aurora (all copied from WLED), Rainbow, Amber sand, Ocean |
 | `clamp`, `mix`, `smoothstep`, `PI2`, `Math` | The usual maths |
 
 ## How it's kept safe
@@ -98,6 +101,14 @@ node tools/btlfx-vet.mjs                    # checks every library pattern
 node tools/btlfx-vet.mjs my-pattern.btlfx   # checks one file
 node --test tests/btlfx.test.mjs            # engine tests
 ```
+
+## The library page
+
+- **What's new:** your browser remembers which version of each pattern you've seen. On your next visit, new patterns are marked **New**, changed ones **Updated**, and a "What's new" filter and banner list them (with "Download the new ones"). Opening a pattern or pressing "Mark all as seen" clears the marks. The first visit just remembers everything.
+- **Sort:** newest first (by the `added` or `updated` date in `library/index.json`), most votes, or name.
+- **Download all:** one .zip with every pattern file and a short README.
+- **Favourites (☆):** saved on your device only.
+- **Votes (▲):** 👍 reactions on one GitHub issue per pattern, titled `Vote: <pattern id>` with the label `pattern-vote`. The page reads the counts from GitHub's public API (one request, cached for 10 minutes); clicking the count opens the issue to vote. Patterns without an issue show no count.
 
 ## Troubleshooting
 

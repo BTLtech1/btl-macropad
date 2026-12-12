@@ -141,7 +141,7 @@
         const text = await fetch("library/" + encodeURIComponent(e.file), { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
         const p = BT.parse(text);
         if (p.errors.length) { log("warn", "Library file has errors: " + e.file, p.errors); return null; }
-        return { file: e.file, reviewed: !!e.reviewed, added: e.added, text, meta: p.meta };
+        return { file: e.file, reviewed: !!e.reviewed, added: e.added, updated: e.updated, text, meta: p.meta };
       } catch (err) { log("error", "Couldn't load " + e.file + ": " + err.message); return null; }
     }));
     library = items.filter(Boolean);
@@ -183,6 +183,86 @@
     return out;
   }
 
+  // ------------------------------------------------------------------ what's new, favourites, votes, zip
+  /* "Seen" remembers, on this device, which version of each pattern you've already been shown.
+   * The first visit just records everything; after that, patterns added since are "New" and
+   * patterns whose version changed are "Updated". Opening one, or "Mark all as seen", clears it. */
+  function seenMap(items) {
+    let m = store.get("seen", null);
+    if (!m) { m = {}; items.forEach(i => { m[i.meta.id] = i.meta.version; }); store.set("seen", m); log("info", "First visit: remembering " + items.length + " patterns as seen"); }
+    return m;
+  }
+  function markSeen(item) { const m = store.get("seen", {}) || {}; m[item.meta.id] = item.meta.version; store.set("seen", m); }
+  const statusOf = (m, i) => !(i.meta.id in m) ? "new" : m[i.meta.id] !== i.meta.version ? "updated" : null;
+  const favs = () => new Set(store.get("favs", []));
+  function toggleFav(id) { const f = favs(); if (f.has(id)) f.delete(id); else f.add(id); store.set("favs", [...f]); return f.has(id); }
+
+  /* Public votes are 👍 reactions on one GitHub issue per pattern, titled "Vote: <pattern id>" and
+   * labelled "pattern-vote". One read-only request (cached 10 minutes) gets all the counts; voting
+   * opens the issue on GitHub. No issues yet = no vote counts shown. */
+  let votesCache = null;
+  async function loadVotes() {
+    if (votesCache) return votesCache;
+    const cached = (() => { try { const c = JSON.parse(sessionStorage.getItem("btlfx.votes") || "null"); return c && Date.now() - c.at < 600000 ? c.v : null; } catch (e) { return null; } })();
+    if (cached) return (votesCache = new Map(cached));
+    try {
+      const r = await fetch("https://api.github.com/repos/BTLtech1/btl-macropad/issues?labels=pattern-vote&state=all&per_page=100", { headers: { Accept: "application/vnd.github+json" } });
+      if (!r.ok) throw new Error("GitHub " + r.status);
+      const list = await r.json();
+      const v = [];
+      for (const is of Array.isArray(list) ? list : []) {
+        const m = /^Vote:\s*([a-z0-9-]+)\s*$/.exec(String(is.title || ""));
+        if (m && is.html_url && String(is.html_url).startsWith("https://github.com/")) v.push([m[1], { count: (is.reactions && +is.reactions["+1"]) || 0, url: String(is.html_url) }]);
+      }
+      try { sessionStorage.setItem("btlfx.votes", JSON.stringify({ at: Date.now(), v })); } catch (e) { /* ignore */ }
+      log("info", "Votes loaded", { patterns: v.length });
+      return (votesCache = new Map(v));
+    } catch (e) { log("warn", "Votes unavailable: " + e.message); return (votesCache = new Map()); }
+  }
+
+  // Minimal .zip writer ("stored", no compression): pattern files are small text.
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    const d = new Date(), dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const f of files) {
+      const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(lh.buffer, name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(ch.buffer, name);
+      offset += 30 + name.length + data.length;
+    }
+    const csize = central.reduce((n, b) => n + (b.byteLength || b.length), 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
+  }
+  function downloadZip(name, items) {
+    const today = localDay();
+    const files = items.map(i => ({ name: i.file, text: i.text }));
+    files.push({ name: "README.txt", text: "BTL Patterns, downloaded " + today + " (" + items.length + " patterns).\n\nOpen any .btlfx file on " + location.href.split("#")[0] + "#/make\nto preview it, or keep them as a backup.\n" });
+    const a = h("a", { href: URL.createObjectURL(makeZip(files)), download: name });
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    log("info", "Downloaded " + name, { patterns: items.length });
+  }
+  // today's date on this device, YYYY-MM-DD (toISOString would give the UTC date)
+  function localDay() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function fmtDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+    if (!m) return "";
+    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+
   let cardObserver = null;
   async function showLibrary() {
     setNav("library");
@@ -190,45 +270,76 @@
     let items;
     try { items = await loadLibrary(); }
     catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the library: " + e.message + ". Try reloading.")); log("error", "Library failed", e.message); return; }
+    const seen = seenMap(items);
+    const fresh = () => items.filter(i => statusOf(seen, i));
+    let votes = new Map();
     const tags = [...new Set(items.flatMap(i => i.meta.tags || []))].sort();
-    let tagSel = null, q = "";
+    let filter = fresh().length ? "new" : "all", q = "", sort = prefs.sort || "newest";
     const grid = h("div", { class: "grid" });
     const shapeSel = h("select", { "aria-label": "Preview shape", onchange: e => { prefs.shape = e.target.value; savePrefs(); render(); } },
       ["strip", "ring", "shelves", "matrix"].map(s => h("option", { value: s, selected: prefs.shape === s }, { strip: "Straight strip", ring: "Ring", shelves: "3 shelves", matrix: "Matrix" }[s])));
     const diffSel = h("select", { "aria-label": "Diffuser", onchange: e => { prefs.diffuser = e.target.value; savePrefs(); players.forEach(p => p.view.setDiffuser(prefs.diffuser)); } },
       [["bare", "Bare LEDs"], ["frosted", "Frosted cover"], ["channel", "Diffuser channel"]].map(([v, l]) => h("option", { value: v, selected: prefs.diffuser === v }, l)));
-    const chips = h("div", { class: "chips" }, h("button", { class: "chip", type: "button", "aria-pressed": "true", onclick: e => pickTag(null, e.target) }, "All"),
-      tags.map(t => h("button", { class: "chip", type: "button", "aria-pressed": "false", onclick: e => pickTag(t, e.target) }, t)));
-    function pickTag(t, el) { tagSel = t; chips.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", c === el ? "true" : "false")); render(); }
+    const sortSel = h("select", { "aria-label": "Sort", onchange: e => { sort = prefs.sort = e.target.value; savePrefs(); render(); } },
+      [["newest", "Newest first"], ["votes", "Most votes"], ["name", "Name A–Z"]].map(([v, l]) => h("option", { value: v, selected: sort === v }, l)));
+    const chips = h("div", { class: "chips" });
+    const newBox = h("div", {});
+    function paintChips() {
+      const n = fresh().length, f = favs().size;
+      const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; paintChips(); render(); } }, label);
+      put(chips, chip("all", "All " + items.length), n ? chip("new", "What's new " + n) : null, f ? chip("favs", "★ Favourites " + f) : null, tags.map(t => chip("tag:" + t, t)));
+      const fr = fresh();
+      put(newBox, fr.length ? h("div", { class: "banner", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center" },
+        h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below."),
+        h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-new-" + localDay() + ".zip", fr) }, "Download the new ones"),
+        h("button", { class: "btn", type: "button", onclick: () => { fr.forEach(markSeen); Object.assign(seen, store.get("seen", {})); if (filter === "new") filter = "all"; paintChips(); render(); } }, "Mark all as seen")) : null);
+    }
     const search = h("input", { type: "search", placeholder: "Search", "aria-label": "Search patterns", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
-    put(app, 
+    put(app,
       h("div", { class: "intro" },
         h("div", {}, h("h1", {}, "Light patterns, tested before they touch your lights"),
           h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip. Each one is checked for strobing and its power draw is estimated, so you know what your power supply needs. Tap one to try its settings.")),
-        h("div", { class: "actions cta", style: "justify-content:flex-end" }, h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
-      h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), search, chips),
-      grid);
+        h("div", { class: "actions cta", style: "justify-content:flex-end" },
+          h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all (" + items.length + ")"),
+          h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
+      newBox,
+      h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
+      grid,
+      h("p", { class: "muted mobile-dl", style: "margin-top:18px" }, h("button", { class: "link", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all " + items.length + " patterns"), " as one .zip file."));
+    paintChips();
+    loadVotes().then(v => { votes = v; if (v.size) render(); });
     function render() {
       stopAll();
       if (cardObserver) cardObserver.disconnect();
       put(grid);
-      const shown = items.filter(i => (!tagSel || (i.meta.tags || []).includes(tagSel)) &&
+      const fv = favs();
+      const dateOf = i => i.updated || i.added || "";
+      let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4)))) &&
         (!q || (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ")).toLowerCase().includes(q)));
-      if (!shown.length) grid.append(h("p", { class: "muted" }, "Nothing matches."));
+      shown = shown.slice().sort(sort === "name" ? (a, b) => a.meta.name.localeCompare(b.meta.name)
+        : sort === "votes" ? (a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0) || dateOf(b).localeCompare(dateOf(a))
+        : (a, b) => dateOf(b).localeCompare(dateOf(a)));
+      if (!shown.length) grid.append(h("p", { class: "muted" }, filter === "favs" ? "No favourites yet: tap ☆ on a pattern." : "Nothing matches."));
       cardObserver = new IntersectionObserver(entries => entries.forEach(en => {
         const c = en.target._card;
         if (en.isIntersecting) c.start(); else c.stop();
       }), { rootMargin: "100px" });
       for (const item of shown) {
+        const st = statusOf(seen, item), vote = votes.get(item.meta.id);
         const canvas = h("canvas", { "aria-label": "Preview of " + item.meta.name, role: "img" });
         const badges = h("div", { class: "badges" }, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
-        const card = h("a", { class: "card" + (prefs.shape === "strip" ? "" : " tall"), href: "#/p/" + item.meta.id },
-          canvas,
-          h("div", { class: "body" },
-            h("div", { class: "name" }, h("span", {}, item.meta.name), item.meta.audio ? h("span", { class: "badge", title: "Reacts to music" }, "♫") : null),
-            h("div", { class: "desc" }, item.meta.description || ""),
-            h("div", { class: "muted", style: "font-size:13px" }, "by " + (item.meta.author || "unknown") + " · v" + item.meta.version),
-            badges));
+        const favBtn = h("button", { class: "fav", type: "button", "aria-pressed": fv.has(item.meta.id) ? "true" : "false", title: "Favourite (saved on this device)", "aria-label": "Favourite " + item.meta.name,
+          onclick: () => { const on = toggleFav(item.meta.id); favBtn.setAttribute("aria-pressed", on ? "true" : "false"); favBtn.textContent = on ? "★" : "☆"; paintChips(); } }, fv.has(item.meta.id) ? "★" : "☆");
+        const card = h("div", { class: "card" + (prefs.shape === "strip" ? "" : " tall") },
+          h("a", { class: "cardlink", href: "#/p/" + item.meta.id }, canvas,
+            h("div", { class: "body" },
+              h("div", { class: "name" }, h("span", {}, item.meta.name),
+                st ? h("span", { class: "badge new" }, st === "new" ? "New" : "Updated") : item.meta.audio ? h("span", { class: "badge", title: "Reacts to music" }, "♫") : null),
+              h("div", { class: "desc" }, item.meta.description || ""),
+              h("div", { class: "muted", style: "font-size:13px" }, "by " + (item.meta.author || "unknown") + " · v" + item.meta.version + (dateOf(item) ? " · " + (item.updated ? "updated " : "added ") + fmtDate(dateOf(item)) : "")),
+              badges)),
+          h("div", { class: "cardbar" }, favBtn,
+            vote ? h("a", { class: "vote", href: vote.url, target: "_blank", rel: "noopener", title: "Vote on GitHub with a 👍 (free account)" }, "▲ " + vote.count) : null));
         let pl = null;
         card._card = {
           start() {
@@ -379,6 +490,7 @@
     try { items = await loadLibrary(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the library: " + e.message)); return; }
     const item = items.find(i => i.meta.id === id);
     if (!item) { put(app, h("div", { class: "banner" }, "No pattern called \"" + id + "\". ", h("a", { href: "#/" }, "Back to the library"))); return; }
+    markSeen(item);   // opening a pattern clears its New / Updated mark
     const v = patternView({ text: item.text, meta: item.meta, reviewed: item.reviewed, origin: "library" });
     put(app, h("p", {}, h("a", { href: "#/" }, "← Library")), v.root);
     v.startPlaying();
