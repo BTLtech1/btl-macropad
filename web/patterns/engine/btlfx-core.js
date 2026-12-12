@@ -14,7 +14,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "0.1.0";   // engine version (shown in the page footer and logs)
+  const VERSION = "0.2.0";   // engine version (shown in the page footer and logs)
   const FORMAT = 1;          // .btlfx format version this engine reads
   const MAX_BYTES = 32768;   // pattern files bigger than this are refused
   const MAX_LEDS = 2048;
@@ -67,7 +67,11 @@
             if (p.default !== undefined && (typeof p.default !== "number" || p.default < min || p.default > max)) e.push(w + "default must be between min and max");
           } else if (type === "toggle") {
             if (p.default !== undefined && typeof p.default !== "boolean") e.push(w + "toggle default must be true or false");
-          } else e.push(w + "type must be range or toggle");
+          } else if (type === "choice") {
+            if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 16 || !p.options.every(o => typeof o === "string" && o.length && o.length <= 40))
+              e.push(w + "choice needs 2 to 16 \"options\" (short words)");
+            else if (p.default !== undefined && !(Number.isInteger(p.default) && p.default >= 0 && p.default < p.options.length)) e.push(w + "choice default is the number of an option, starting at 0");
+          } else e.push(w + "type must be range, toggle or choice");
         });
       }
     }
@@ -78,7 +82,7 @@
     const out = {};
     for (const p of (meta && meta.params) || []) {
       const type = p.type || "range";
-      out[p.id] = type === "toggle" ? !!p.default : (p.default ?? ((p.min ?? 0) + (p.max ?? 1)) / 2);
+      out[p.id] = type === "toggle" ? !!p.default : type === "choice" ? (p.default | 0) : (p.default ?? ((p.min ?? 0) + (p.max ?? 1)) / 2);
     }
     return out;
   }
@@ -146,6 +150,37 @@
     return { kind, N, x, y, aspect, rows, cols };
   }
 
+  // ---------------------------------------------------------------- palettes
+  // Gradient palettes as [position 0-255, r, g, b] stops. The first ones are copied from WLED so a
+  // pattern can match a WLED effect's look (WLED palette numbers in brackets).
+  const PALETTES = [
+    ["Tertiary (WLED 34)", [0, 0, 25, 255, 63, 38, 140, 117, 127, 86, 255, 0, 191, 167, 140, 19, 255, 255, 25, 41]],
+    ["Fire (WLED 35)", [0, 0, 0, 0, 46, 77, 0, 0, 96, 177, 0, 0, 108, 196, 38, 9, 119, 215, 76, 19, 146, 235, 115, 29, 174, 255, 153, 41, 188, 255, 178, 41, 202, 255, 204, 41, 218, 255, 230, 41, 234, 255, 255, 41, 244, 255, 255, 143, 255, 255, 255, 255]],
+    ["Sunset (WLED 13)", [0, 181, 0, 0, 22, 218, 85, 0, 51, 255, 170, 0, 85, 211, 85, 77, 135, 167, 0, 169, 198, 73, 0, 188, 255, 0, 0, 207]],
+    ["Icefire (WLED 36)", [0, 0, 0, 0, 59, 0, 51, 117, 119, 0, 102, 255, 149, 38, 153, 255, 180, 86, 204, 255, 217, 167, 230, 255, 255, 255, 255, 255]],
+    ["Orange & Teal (WLED 44)", [0, 0, 150, 92, 55, 0, 150, 92, 200, 255, 72, 0, 255, 255, 72, 0]],
+    ["Orangery (WLED 47)", [0, 255, 95, 23, 30, 255, 82, 0, 60, 223, 13, 8, 90, 144, 44, 2, 120, 255, 110, 17, 150, 255, 69, 0, 180, 158, 13, 11, 210, 241, 82, 17, 255, 213, 37, 4]],
+    ["Aurora (WLED 50)", [0, 1, 5, 45, 64, 0, 200, 23, 128, 0, 255, 0, 170, 0, 243, 45, 200, 0, 135, 7, 255, 1, 5, 45]],
+    ["Rainbow", [0, 255, 0, 0, 42, 255, 255, 0, 85, 0, 255, 0, 128, 0, 255, 255, 170, 0, 0, 255, 213, 255, 0, 255, 255, 255, 0, 0]],
+    ["Amber sand", [0, 120, 30, 0, 90, 255, 85, 0, 170, 255, 120, 10, 230, 255, 150, 40, 255, 200, 70, 0]],
+    ["Ocean", [0, 0, 10, 60, 80, 0, 60, 160, 150, 0, 140, 200, 210, 60, 200, 220, 255, 0, 20, 90]],
+  ];
+  const PAL_INDEX = new Map(PALETTES.map((p, k) => [p[0].toLowerCase(), k]));
+  // Colour from palette `pal` (index or name) at position t (0..1, wraps), into out[o..o+2] as 0..1.
+  function paletteRgb(pal, t, out, o) {
+    let k = typeof pal === "number" ? pal | 0 : PAL_INDEX.get(String(pal).toLowerCase());
+    if (k === undefined || k < 0 || k >= PALETTES.length) k = 0;
+    const st = PALETTES[k][1];
+    let x = (t - Math.floor(t)) * 255;
+    let j = 0;
+    while (j + 4 < st.length && st[j + 4] < x) j += 4;
+    const a = j, b = Math.min(j + 4, st.length - 4);
+    const span = st[b] - st[a], f = span > 0 ? Math.max(0, Math.min(1, (x - st[a]) / span)) : 0;
+    out[o] = (st[a + 1] + (st[b + 1] - st[a + 1]) * f) / 255;
+    out[o + 1] = (st[a + 2] + (st[b + 2] - st[a + 2]) * f) / 255;
+    out[o + 2] = (st[a + 3] + (st[b + 3] - st[a + 3]) * f) / 255;
+  }
+
   // ---------------------------------------------------------------- helpers given to patterns
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -185,6 +220,10 @@
       setHSV(i, h, s, v) { i |= 0; if (i < 0 || i >= N) return; hsvToRgb(h, s, v, leds, i * 3); },
       add(i, r, g, b) { i |= 0; if (i < 0 || i >= N) return; const o = i * 3; leds[o] += r; leds[o + 1] += g; leds[o + 2] += b; },
       addHSV(i, h, s, v) { i |= 0; if (i < 0 || i >= N) return; const t = state.tmp; hsvToRgb(h, s, v, t, 0); const o = i * 3; leds[o] += t[0]; leds[o + 1] += t[1]; leds[o + 2] += t[2]; },
+      palette(p, t, v) { const o = state.cur * 3; paletteRgb(p, t, leds, o); if (v !== undefined) { leds[o] *= v; leds[o + 1] *= v; leds[o + 2] *= v; } },
+      setPalette(i, p, t, v) { i |= 0; if (i < 0 || i >= N) return; const o = i * 3; paletteRgb(p, t, leds, o); if (v !== undefined) { leds[o] *= v; leds[o + 1] *= v; leds[o + 2] *= v; } },
+      addPalette(i, p, t, v) { i |= 0; if (i < 0 || i >= N) return; const tm = state.tmp; paletteRgb(p, t, tm, 0); const o = i * 3, k = v === undefined ? 1 : v; leds[o] += tm[0] * k; leds[o + 1] += tm[1] * k; leds[o + 2] += tm[2] * k; },
+      PALETTES: PALETTES.map(p => p[0]),
       get(i, c) { i |= 0; if (i < 0 || i >= N) return 0; return leds[i * 3 + (c | 0)]; },
       fade(k) { for (let j = 0; j < leds.length; j++) leds[j] *= k; },
       clear() { leds.fill(0); },
@@ -203,7 +242,8 @@
   // The pattern's code runs inside this wrapper. The helpers arrive as plain local names; the
   // pattern's own functions (render, pixel, setup) are read back after its code has run.
   const NAMES = ["N", "leds", "layout", "params", "audio", "PI2", "rgb", "hsv", "set", "setHSV", "add", "addHSV", "get",
-    "fade", "clear", "clamp", "mix", "smoothstep", "wave", "tri", "noise", "random", "randomInt"];
+    "fade", "clear", "clamp", "mix", "smoothstep", "wave", "tri", "noise", "random", "randomInt",
+    "palette", "setPalette", "addPalette", "PALETTES"];
   const PREAMBLE_LINES = 3;
   function wrapSource(body) {
     return "\"use strict\";\nreturn function (api) { const {" + NAMES.join(",") + "} = api; const now = () => api.time;\n" +
@@ -379,7 +419,7 @@
     throw new Error("Not a BTL pattern link");
   }
 
-  const API = { VERSION, FORMAT, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, validateMeta, defaultParams, staticCheck, stripCode,
+  const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, validateMeta, defaultParams, staticCheck, stripCode,
     makeLayout, instantiate, wrapSource, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
   root.BTLFX = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;

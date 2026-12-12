@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.1.1";
+  const APP_VERSION = "0.2.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -288,7 +288,11 @@
     const paramBox = h("div", {});
     for (const p of meta.params || []) {
       const id = "p_" + p.id;
-      if ((p.type || "range") === "toggle") {
+      if (p.type === "choice") {
+        paramBox.append(h("div", { class: "param" }, h("label", { for: id }, p.label || p.id),
+          h("select", { id, style: "grid-column:1/-1;width:100%", onchange: e => { params[p.id] = +e.target.value; player.setParams({ [p.id]: params[p.id] }); } },
+            p.options.map((o, k) => h("option", { value: k, selected: params[p.id] === k }, o)))));
+      } else if ((p.type || "range") === "toggle") {
         paramBox.append(h("div", { class: "param toggle" },
           h("input", { type: "checkbox", id, checked: !!params[p.id], onchange: e => { params[p.id] = e.target.checked; player.setParams({ [p.id]: params[p.id] }); } }),
           h("label", { for: id }, p.label || p.id)));
@@ -302,7 +306,7 @@
           } })));
       }
     }
-    const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); paramBox.querySelectorAll("input").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
+    const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); paramBox.querySelectorAll("input,select").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else if (inp.tagName === "SELECT") inp.value = params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
 
     // safety report (full check: 300 LEDs, 20 seconds)
     const report = h("div", { class: "report" }, h("div", { class: "head" }, h("span", { class: "dot wait" }), "Checking safety…"));
