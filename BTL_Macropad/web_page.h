@@ -62,6 +62,13 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 .ord{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)}.ord span{flex:1}.ord.off span{color:var(--mute)}.ord b{width:22px;color:var(--mute);font-weight:400;font-size:13px}
 #updbanner{max-width:820px;margin:12px auto 0;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #updbanner[hidden]{display:none}#updbanner span{flex:1;min-width:200px}.pbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+/* Patterns: a colourful frame and a little LED strip whose colours drift slowly (a gentle drift, never a flash) */
+#patsec{border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(90deg,#ffb02e,#ff4f8b,#8a5cff,#2ec5ff,#4cd964) border-box}
+#patsec h2{background:linear-gradient(90deg,#ffb02e,#ff4f8b,#8a5cff,#2ec5ff);-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
+.patstrip{height:12px;border-radius:6px;margin:2px 0 12px;background:radial-gradient(circle,transparent 0 3px,#0b0b0b 4px) 0 0/14px 12px,linear-gradient(90deg,#ff4f4f,#ffb02e,#ffe14d,#4cd964,#2ec5ff,#8a5cff,#ff4f8b,#ff4f4f) 0 0/200% 100%;box-shadow:0 0 16px rgba(255,110,170,.35);animation:patdrift 20s linear infinite}
+@keyframes patdrift{to{background-position:0 0,-200% 0}}
+@media (prefers-reduced-motion:reduce){.patstrip{animation:none}}
+#patopen{background:linear-gradient(90deg,#ffb02e,#ff4f8b,#8a5cff);color:#fff;border:0;font-weight:700;padding:10px 18px;border-radius:6px;box-shadow:0 2px 14px rgba(255,79,139,.35)}
 </style></head><body>
 <header><h1>BTL Macropad for WLED</h1><div class="sub" id="who">Loading…</div></header>
 <div id="updbanner" hidden><span id="updbtext"></span><button class="sm pri" onclick="updRun()">Update now</button><button class="sm" onclick="updLater()">Later</button></div>
@@ -126,6 +133,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 </section>
 
 <section id="patsec"><h2>Patterns</h2>
+<div class="patstrip" aria-hidden="true"></div>
 <div class="sub">Light patterns from the <b>BTL Patterns</b> library, played on your lights. Pick one, then press <b>Play on my lights</b>. It plays where your light toy plays (same light, same part of the strip). This needs internet. The pattern runs sealed off inside this browser and this page passes its picture to the pad, so keep this page open while it plays (on a phone, keep the screen on). Turning the brightness dial still works; pressing a key for another look stops it.</div>
 <button type="button" id="patopen" style="margin-top:10px">Open the pattern library</button>
 <div id="patbox" style="margin-top:10px"></div>
