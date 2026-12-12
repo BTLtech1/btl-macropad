@@ -122,6 +122,7 @@ Matrix wiring **isn't supported by the firmware yet**. If you'd use it, [open an
 - **Config → Sync Interfaces → Realtime → "Receive UDP realtime"** must be ticked (it is by default) for the light toy.
 - If the WLED app shows "Live data" with an **Override** button while you play, leave it alone; the pad clears it automatically the next time the toy starts.
 - **Config → LED & Hardware → "Maximum PSU Current"** (called LED Preferences in older WLED) is WLED's power limit, and it starts low (often 850 mA). On a long strip that is far below what the LEDs can use, so WLED keeps the strip dim and the brightness dial seems to do nothing until it's turned almost all the way down. Set it to your power supply's rating minus about 10% (a 20 A supply: about 18000 mA). Don't set it above what your supply and wires can carry; on a USB charger, leave it near the charger's rating.
+- **Config → LED & Hardware → "Global brightness factor"** scales every light level down. If you lower it, the bottom of the pad's brightness dial can go black: raise **Lowest it goes** under the brightness dial on the pad's settings page until the lowest click still shows light. The dial never switches lights off by itself; a push does.
 
 ## Building from source
 

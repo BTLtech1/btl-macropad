@@ -249,6 +249,7 @@ struct Config {
   uint8_t toyMode = 0;
   int8_t toyTarget = 0;         // 0-3 = that light only, -1 = all lights (same picture), -2 = all as one long strip
   bool toyFlip = false;         // draw the toy end for end (LED 0 and the last LED swap places)
+  uint8_t briMin = 5;           // the brightness dial stops here going down (raise it if WLED's brightness factor makes low levels go black)
   bool toyDual = true;          // while the toy plays, the other dial plays too (double-click it for its normal job)
   uint8_t toyOrder[TOY_MODES];  // the modes the toy dial's push steps through, in order
   uint8_t toyOrderCount = 0;    // 0 = every mode, in the standard order
@@ -362,6 +363,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["ledInv"] = c.ledInv;
   doc["toyMode"] = c.toyMode;
   doc["toyTarget"] = c.toyTarget;
+  doc["briMin"] = c.briMin;
   doc["toyDual"] = c.toyDual;
   doc["toyFlip"] = c.toyFlip;
   doc["toyResetClicks"] = c.toyResetClicks;
@@ -408,6 +410,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.toyMode = doc["toyMode"] | c.toyMode;
   if (c.toyMode >= TOY_MODES) c.toyMode = 0;
   c.toyTarget = doc["toyTarget"] | c.toyTarget;
+  { int b = doc["briMin"] | (int)c.briMin; c.briMin = (uint8_t)(b < 1 ? 1 : b > 128 ? 128 : b); }
   c.toyDual = doc["toyDual"] | c.toyDual;
   c.toyFlip = doc["toyFlip"] | c.toyFlip;
   c.toyResetClicks = doc["toyResetClicks"] | c.toyResetClicks;

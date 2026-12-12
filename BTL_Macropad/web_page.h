@@ -242,11 +242,14 @@ function gotNames(r){const n=JSON.stringify([r.names||{},r.ledCounts||{}]);if(n=
 function showFound(){const f=$("#found");f.innerHTML="";if(!FOUND.length){f.textContent="No WLED lights found yet.";return}
   f.append(el("div",{style:"margin-top:8px"},"Found on your network:"));const ul=el("ul",{class:"lights"});
   for(const h of FOUND){const li=el("li",{},(NAMES[h]?NAMES[h]+" · ":"")+h+" ");if(!C.lights.includes(h))li.append(el("button",{class:"sm",on:{click:()=>{if(C.lights.length<4){C.lights.push(h);renderLights();showFound();touch()}}}},"Add"));else li.append(el("span",{class:"sub"},"(added)"));ul.append(li)}f.append(ul)}
+function briMinSel(){const s=el("select",{on:{change:e=>{C.briMin=+e.target.value;touch()}}});const v=C.briMin||5;for(const n of[1,3,5,10,15,20,30,40,60,80,100])s.append(opt(n,n+" of 255"+(n==5?" (normal)":""),v));if(![1,3,5,10,15,20,30,40,60,80,100].includes(v))s.append(opt(v,v+" of 255",v));return s}
 function renderDials(){const d=$("#dials");d.innerHTML="";C.dials.forEach((x,i)=>{const role=el("select",{on:{change:e=>{x.role=e.target.value;touch();renderDials()}}});for(const[r,t]of ROLES)role.append(opt(r,t,x.role));
   const sl=SLIDERS[x.role],stp=sl?el("select",{on:{change:e=>{x.step=+e.target.value;touch()}}}):null;
   if(stp)for(const v of[0,1,2,4,8,16,32,64])stp.append(opt(v,v?String(v):"Auto",x.step||0));
   d.append(el("div",{class:"ctl","data-id":"d"+i},el("h3",{},"Dial "+(i+1)),el("label",{},"Turning it"),role,
     sl?el("div",{class:"sub",style:"margin:4px 0"},sl):null,sl?el("label",{},"Change per click"):null,stp,
+    x.role=="bri"?el("label",{},"Lowest it goes (it never turns the lights off; a push does)"):null,x.role=="bri"?briMinSel():null,
+    x.role=="bri"?el("div",{class:"sub",style:"margin:4px 0"},"Lights go black at the bottom of the dial? Raise this. It happens when WLED's \"Global brightness factor\" is turned down."):null,
     el("label",{class:"chk"},el("input",{type:"checkbox",checked:!!x.rev,on:{change:e=>{x.rev=e.target.checked;touch()}}}),"Reverse direction"),
     actEditor(x.push,"Push",true),actEditor(x.hold,"Hold (1.2 s)",true),
     el("details",{},el("summary",{},"Wiring"),el("label",{},"A pin"),pinSel(x.a,v=>x.a=v),el("label",{},"B pin"),pinSel(x.b,v=>x.b=v),el("label",{},"Push pin"),pinSel(x.sw,v=>x.sw=v))))});applySel()}

@@ -42,7 +42,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.28.1"
+#define FW_VERSION "1.29.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -53,7 +53,6 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 
 // ---------- Tuning ----------
 const int      BRI_STEP         = 8;       // brightness per click (0-255)
-const int      BRI_MIN          = 5;       // the dial never goes below this: at 1-2 WLED rounds most colours down to black
 const int      BRI_FINE_BELOW   = 32;      // under this the dial moves in small steps, so the dim end is easy to set
 const int      SPEED_STEP       = 8;       // effect speed per click
 const uint16_t WLED_UDP_PORT    = 21324;   // WLED realtime port
@@ -996,8 +995,10 @@ void handleDials(uint32_t now) {
     }
     switch (conf.dial[i].role) {
       case cfg::Role::Brightness:
-        // dimming stops at the lowest level you can still see; only a push turns the lights off
-        st.bri = panel::clampInt(st.bri + steps * (st.bri <= BRI_FINE_BELOW ? 3 : BRI_STEP), BRI_MIN, 255);
+        // dimming stops at the lowest level you can still see (set on the settings page); only a push turns
+        // the lights off. If the light is already below that (set in the WLED app), turning down doesn't jump it up.
+      { int lo = conf.briMin; if (steps < 0 && st.bri < lo) lo = st.bri;
+        st.bri = panel::clampInt(st.bri + steps * (st.bri <= BRI_FINE_BELOW ? 3 : BRI_STEP), lo, 255); }
         st.on = true; briDirty = true; break;
       case cfg::Role::Speed:
         st.speed = panel::clampInt(st.speed + steps * SPEED_STEP, 0, 255); speedDirty = true; break;

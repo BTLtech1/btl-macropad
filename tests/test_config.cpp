@@ -45,6 +45,13 @@ int main() {
   Config r; defaults(r, "esp32"); r.lightCount = 0; fromJson(doc2, r);
   CHECK(r.dial[0].rev && r.toyMode == 3 && !r.toyDual && r.toyFlip && strcmp(r.pagePass, "pw") == 0);
   { Config fresh; CHECK(fresh.toyDual && !fresh.toyFlip); }                     // on unless switched off
+  { // brightness dial's lowest level: 5 by default, saved, and clamped to 1-128 (0 would let the dial switch lights off)
+    Config a; CHECK(a.briMin == 5);
+    a.briMin = 40; JsonDocument j; toJson(a, j); Config b; fromJson(j, b); CHECK(b.briMin == 40);
+    JsonDocument z; z["briMin"] = 0; Config c; fromJson(z, c); CHECK(c.briMin == 1);
+    JsonDocument h; h["briMin"] = 999; Config e; fromJson(h, e); CHECK(e.briMin == 128);
+    JsonDocument o; Config g; fromJson(o, g); CHECK(g.briMin == 5);                  // old settings: the usual 5
+  }
   // Toy mode order and reset clicks: kept through save/load; junk, Wander and repeats dropped
   { Config o; JsonDocument od;
     deserializeJson(od, "{\"toyOrder\":[12,0,3,0,99,-1,7],\"toyResetClicks\":2}"); fromJson(od, o);
