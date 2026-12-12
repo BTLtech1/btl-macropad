@@ -154,8 +154,10 @@ jobs:
           FWSHA=$(git log -1 --format=%h --abbrev=7 -- BTL_Macropad)
           echo "#define FW_BUILD \"$FWSHA\"" > BTL_Macropad/build_id.h
           arduino-cli compile --fqbn esp32:esp32:esp32 --export-binaries --output-dir build/esp32 BTL_Macropad
-          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --export-binaries --output-dir build/c3 BTL_Macropad
-          arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc --export-binaries --output-dir build/s3 BTL_Macropad
+          # C3 and S3 in DIO flash mode: the core's default (QIO) boot-loops on boards whose flash chip can't
+          # do it (the Seeed XIAO ESP32C3, many SuperMinis). DIO works on all of them.
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio --export-binaries --output-dir build/c3 BTL_Macropad
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashMode=dio --export-binaries --output-dir build/s3 BTL_Macropad
           ls -la build/esp32 build/c3 build/s3
 
       - name: Assemble install page
