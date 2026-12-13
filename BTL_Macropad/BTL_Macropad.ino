@@ -71,6 +71,9 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 #else
   #define HAS_KB 0
 #endif
+// One thing to send: a set of keys held together, or a media key. Up here, above the first function, because
+// Arduino writes its list of functions before that point and kbPut() is in it.
+struct KbEv { uint8_t media, mods; uint8_t keys[6]; };   // media: keys[0..1] = the consumer number (0 = let go)
 
 // ---------- Tuning ----------
 const int      BRI_STEP         = 8;       // brightness per click (0-255)
@@ -1118,7 +1121,6 @@ bool setMusic(bool on, int fx) {
 // can't make the pad type on the computer it's plugged into: webAct is set while a page request runs.
 bool webAct = false;
 #if HAS_KB
-struct KbEv { uint8_t media, mods; uint8_t keys[6]; };   // media: keys[0..1] = the consumer number (0 = let go)
 const int KB_CAP = 400;                                  // 190 typed characters = 380 (press, let go)
 KbEv kbQ[KB_CAP]; int kbHead = 0, kbTail = 0;
 uint32_t kbLastMs = 0;
