@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.41.0"
+#define FW_VERSION "1.42.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -71,6 +71,21 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 #else
   #define HAS_KB 0
 #endif
+// ---------- Sleep (battery pads) ----------
+// The C3 and S3 can doze with Wi-Fi off and wake on any key or dial. Left out of the classic ESP32 build,
+// which has no room to spare.
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
+  #define HAS_SLEEP 1
+  #include "driver/gpio.h"
+  #include "esp_sleep.h"
+#else
+  #define HAS_SLEEP 0
+#endif
+#if HAS_KB
+  extern "C" bool tud_mounted(void);       // true while a computer is using the pad as a keyboard
+#endif
+uint32_t lastWebMs = 0;                    // last request from the settings page (it counts as being in use)
+
 // One thing to send: a set of keys held together, or a media key. Up here, above the first function, because
 // Arduino writes its list of functions before that point and kbPut() is in it.
 struct KbEv { uint8_t media, mods; uint8_t keys[6]; };   // media: keys[0..1] = the consumer number (0 = let go)
@@ -1565,6 +1580,7 @@ void improvLoop() {
 
 // ---------- Web settings page ----------
 bool authed() {
+  lastWebMs = millis();
   if (!conf.pagePass[0]) return true;
   if (server.authenticate("btl", conf.pagePass)) return true;
   server.requestAuthentication();
@@ -1653,6 +1669,7 @@ void setupWeb() {
     JsonArray w = d["warn"].to<JsonArray>();  for (int i = 0; i < BOARD.warnCount; i++) w.add(BOARD.warnPins[i]);
     d["maxKeys"] = cfg::MAX_KEYS;
     d["kb"] = (bool)HAS_KB;                   // this pad can be a USB keyboard
+    d["sleep"] = (bool)HAS_SLEEP;             // this pad can sleep when idle (battery pads)
     sendJson(d);
   });
 
@@ -2053,6 +2070,42 @@ void runPortal() {
 }
 
 // ---------- Setup / loop ----------
+// ---------- Sleep when idle (battery pads) ----------
+// After the set minutes with no press, no turn and nobody on the settings page, the pad switches Wi-Fi off
+// and dozes. Any key or dial wakes it, and it starts up fresh (a few seconds to rejoin Wi-Fi), so the press
+// that woke it does nothing else. Never while something is playing, in set-up mode, or as a computer's keyboard.
+void idleSleep(uint32_t now) {
+#if HAS_SLEEP
+  if (!conf.sleepMin || inPortal || toyActive || streamOn || storedOn) return;
+  uint32_t idle = (uint32_t)conf.sleepMin * 60000UL;
+  if (now - lastInputMs < idle || now - lastWebMs < idle) return;
+#if HAS_KB
+  if (tud_mounted()) return;
+#endif
+  int armed = 0;
+  auto arm = [&armed](int pin) {
+    if (pin < 0) return;
+    gpio_num_t g = (gpio_num_t)pin;
+    gpio_intr_disable(g);                   // the dial's own interrupt must not fire on the wake level
+    gpio_wakeup_enable(g, digitalRead(pin) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);   // wake when it changes
+    armed++;
+  };
+  for (int i = 0; i < 2; i++) { arm(conf.dial[i].a); arm(conf.dial[i].b); arm(conf.dial[i].sw); }
+  for (int i = 0; i < conf.keyCount; i++) arm(conf.key[i].pin);
+  if (!armed) return;                        // nothing wired to wake it: stay awake
+  Serial.println("Idle: sleeping until a key or dial moves");
+  Serial.flush();
+  led(false);
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  esp_sleep_enable_gpio_wakeup();
+  esp_light_sleep_start();
+  ESP.restart();                             // woken: start fresh
+#else
+  (void)now;
+#endif
+}
+
 void setup() {
   Serial.begin(115200);
 #if HAS_KB
@@ -2152,5 +2205,6 @@ void loop() {
     if (now - wifiLostSince > 20000 && now - lastReconnectMs > 20000) { WiFi.reconnect(); lastReconnectMs = now; }
     if (now - wifiLostSince > 120000) ESP.restart();
   } else wifiLostSince = 0;
+  idleSleep(now);
   delay(1);
 }

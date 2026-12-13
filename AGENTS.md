@@ -74,3 +74,9 @@ the US typing table are plain look-ups in `config.h` (`parseKeys`, `asciiKey`, `
 never blocks the loop. Rule to keep: keyboard actions run only from a real press or turn (`webAct` is set while
 a page request runs, and `/api/test` and `/api/key` refuse them). The classic ESP32 firmware has about 5 KB spare
 in its slot: anything new for all boards has to be small.
+
+## Sleep when idle (C3 and S3)
+
+`idleSleep()` in the sketch: light sleep with Wi-Fi off, woken by a level change on any assigned key or dial
+pin, then `ESP.restart()` so it comes back through the normal start-up. `HAS_SLEEP` is 0 on the classic ESP32
+(no room). The setting is `sleepMin` (0 = never).

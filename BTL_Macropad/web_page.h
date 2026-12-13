@@ -176,6 +176,8 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <section><h2>Settings</h2>
 <label>Wi-Fi power</label><select id="wifiPower"><option value="0">Full (longest range)</option><option value="1">Automatic (as low as the signal allows)</option><option value="2">Medium</option><option value="3">Low (same room as the router)</option><option value="4">Lowest (right next to the router)</option></select>
 <div class="sub" id="wifiNow"></div>
+<div id="sleepBox" hidden><label>Sleep when idle (battery pads)</label><select id="sleepMin"><option value="0">Never (stay awake)</option><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
+<div class="sub">For a pad running on a battery. After this long with no press, the pad switches its Wi-Fi off and sleeps; this page can't reach it until it wakes. Press any key or turn a dial to wake it: it takes a few seconds to rejoin Wi-Fi, and that first press does nothing else. It never sleeps while a toy or pattern is playing, or while a computer is using it as a keyboard.</div></div>
 <label>Settings page password (optional; user name "btl")</label><input type="password" id="pagePass" placeholder="No password">
 <details><summary>Change Wi-Fi network</summary>
 <label>Wi-Fi name</label><input type="text" id="wssid"><label>Wi-Fi password</label><input type="password" id="wpass">
@@ -386,6 +388,7 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   renderStrips();$("#barRepeat").value=C.barRepeat?"1":"0";$("#toyFlip").checked=!!C.toyFlip;$("#toyFlip").onchange=e=>{C.toyFlip=e.target.checked;touch()};$("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#wifiPower").value=String(C.wifiPower||0);$("#wifiPower").onchange=e=>{C.wifiPower=+e.target.value;touch();wifiLine()};
+  $("#sleepBox").hidden=!(M&&M.sleep);{const sm=$("#sleepMin"),v=String(C.sleepMin||0);if(![...sm.options].some(o=>o.value==v))sm.append(opt(v,"After "+v+" minutes",v));sm.value=v;sm.onchange=e=>{C.sleepMin=+e.target.value;touch()}}
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down
 const EXTRA=[5];  // toys that are off the dial (too much like another one); a key or the website can still start them

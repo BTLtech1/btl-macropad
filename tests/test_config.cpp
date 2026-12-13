@@ -234,6 +234,12 @@ int main() {
     JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r);
     CHECK(r.key[0].press.a == Act::Type && strcmp(r.key[0].press.body, "Hello, World!") == 0); }
 
+  // battery pads: "sleep when idle" minutes are kept, and odd values are pulled into range
+  { Config c; defaults(c, "s3"); CHECK(c.sleepMin == 0);
+    c.sleepMin = 15; JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(r.sleepMin == 15);
+    JsonDocument g; g["sleepMin"] = 999; Config h; fromJson(g.as<JsonVariantConst>(), h); CHECK(h.sleepMin == 240);
+    JsonDocument n; n["sleepMin"] = -5; Config m; fromJson(n.as<JsonVariantConst>(), m); CHECK(m.sleepMin == 0); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

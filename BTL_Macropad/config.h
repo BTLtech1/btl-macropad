@@ -356,6 +356,7 @@ struct Config {
   uint8_t toyLightClicks = 2;   // 0 = off; 2 or 3 quick pushes of the toy dial = play on the next light (or all)
   uint8_t presetSave = 1;       // "Save to preset" by holding a key: 0 = never, 1 = only while Dial 1 is pushed in, 2 = always
   uint8_t wifiPower = 0;        // Wi-Fi transmit power: 0 = full, 1 = automatic (as low as the signal allows), 2 = medium, 3 = low, 4 = lowest
+  uint8_t sleepMin = 0;         // battery pads: sleep after this many minutes without a press (0 = never); a press wakes it
   uint8_t padCols = 3;          // settings page diagram: keys per row, as seen from the front
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
   char pagePass[33] = "";       // optional password for the settings page
@@ -474,6 +475,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyFlip"] = c.toyFlip;
   doc["toyResetClicks"] = c.toyResetClicks;
   doc["toyLightClicks"] = c.toyLightClicks;
+  doc["sleepMin"] = c.sleepMin;
   doc["padCols"] = c.padCols;
   doc["wifiPower"] = c.wifiPower;
   doc["presetSave"] = c.presetSave;
@@ -524,6 +526,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.toyLightClicks = doc["toyLightClicks"] | c.toyLightClicks;
   if (c.toyLightClicks != 0 && c.toyLightClicks != 2 && c.toyLightClicks != 3) c.toyLightClicks = 2;
   if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
+  { int m = doc["sleepMin"] | (int)c.sleepMin; c.sleepMin = (uint8_t)(m < 0 ? 0 : m > 240 ? 240 : m); }
   c.padCols = doc["padCols"] | c.padCols;
   c.wifiPower = doc["wifiPower"] | c.wifiPower;
   if (c.wifiPower > 4) c.wifiPower = 0;
