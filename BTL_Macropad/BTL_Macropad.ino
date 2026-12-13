@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.39.0"
+#define FW_VERSION "1.40.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -622,6 +622,32 @@ void stopToy(bool resumePlaylist = true, const char* why = "other") {
 // /api/frame. The pad passes them on like toy frames: same light(s), toy part of each strip, flip.
 // It ends when the page stops sending (3 s), when the toy starts, or when a key picks another look;
 // after that, frames are refused until the page starts again, so the page can say it was stopped.
+// ---------- Colour shift ----------
+// The toy starts with a push of the toy dial. Turning that dial while the toy is off shifts the colour of
+// whatever is showing instead: a pattern the pad is sending (from the page or stored) has its whole picture
+// turned round the colour wheel; a WLED look has its main colour turned (looks that take their colours from
+// a palette don't change).
+uint8_t hueShift = 0;                 // how far round the colour wheel, 0..255
+int16_t hueM[9] = {256, 0, 0, 0, 256, 0, 0, 0, 256};
+bool hueDirty = false;                // a WLED look's colour needs sending
+uint8_t hueBase[3] = {255, 0, 0};     // the look's colour before any shifting
+uint32_t hueBaseMs = 0;
+void hueSet(uint8_t h) {
+  hueShift = h;
+  float a = h * (6.2831853f / 256), c = cosf(a), sn = sinf(a);
+  const float m[9] = { .299f + .701f * c + .168f * sn, .587f - .587f * c + .330f * sn, .114f - .114f * c - .497f * sn,
+                       .299f - .299f * c - .328f * sn, .587f + .413f * c + .035f * sn, .114f - .114f * c + .292f * sn,
+                       .299f - .300f * c + 1.25f * sn, .587f - .588f * c - 1.05f * sn, .114f + .886f * c - .203f * sn };
+  for (int i = 0; i < 9; i++) hueM[i] = (int16_t)lroundf(m[i] * 256);
+}
+void hueApply(uint8_t* px, int n) {     // turn n pixels round the colour wheel, in place
+  if (!hueShift) return;
+  for (int i = 0; i < n; i++, px += 3) {
+    int r = px[0], g = px[1], b = px[2];
+    int x = (hueM[0] * r + hueM[1] * g + hueM[2] * b) >> 8, y = (hueM[3] * r + hueM[4] * g + hueM[5] * b) >> 8, z = (hueM[6] * r + hueM[7] * g + hueM[8] * b) >> 8;
+    px[0] = x < 0 ? 0 : x > 255 ? 255 : x; px[1] = y < 0 ? 0 : y > 255 ? 255 : y; px[2] = z < 0 ? 0 : z > 255 ? 255 : z;
+  }
+}
 bool streamOn = false;
 // A played pattern (it reads the dials): the page says which dials it wants ("?dials=", 1 = dial, 2 = second
 // dial). While it plays, those dials are counted here and handed back with each frame's reply, instead of
@@ -649,6 +675,7 @@ void startStream() {
   for (int i = 0; i < conf.lightCount; i++) { inToy[i] = targeted(i); savedPl[i] = -1; if (inToy[i]) prepareLight(i); }
   streamOn = true; streamMs = millis(); streamStopWhy = "";
   streamDials = 0; streamTurn = streamTurn2 = 0; streamTap2 = false;
+  hueSet(0);                                     // a new pattern starts in its own colours
 }
 void storedFree();
 void stopStream(bool resumePlaylist, const char* why) {
@@ -668,6 +695,7 @@ bool streamFrame(const String& b64) {
   int got = (int)(n / 3);
   if (got == streamLen) memcpy(frame, raw, (size_t)got * 3);
   else toy::scaleStrip(raw, got, frame, streamLen);
+  hueApply(frame, streamLen);
   sendPicture(streamLen);
   streamMs = millis();
   return true;
@@ -787,6 +815,7 @@ void storedLoop(uint32_t now) {
   storedT += dt; if (storedT > 3600) storedT -= 3600;        // an hour, then round again: keeps 32-bit time sharp
   const float* L = padVm->leds; int n = streamLen * 3;
   for (int i = 0; i < n; i++) { float v = L[i]; frame[i] = v <= 0 ? 0 : v >= 1 ? 255 : (uint8_t)(v * 255 + 0.5f); }
+  hueApply(frame, streamLen);
   sendPicture(streamLen);
   streamMs = now;
   // about 30 frames a second; a heavy pattern gets as much time again for the keys, dials and Wi-Fi
@@ -1103,7 +1132,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       return ok;
     }
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
-    case Act::ToyNext: setToyMode(nextInOrder(game.mode), true); return true;
+    case Act::ToyNext: setToyMode(toyActive ? nextInOrder(game.mode) : game.mode, true); return true;   // the first push starts the toy where it was left
     case Act::PatNext: if (storedNext()) return true; flash(3); return false;
     case Act::ToyStop: stopToy(true, "stop-toy action"); flash(1); return true;
     case Act::ToyLight: setToyTarget(cfg::nextTarget(curTarget(), conf.lightCount), true); return true;
@@ -1213,7 +1242,27 @@ void handleDials(uint32_t now) {
       case cfg::Role::Speed:
         st.speed = panel::clampInt(st.speed + steps * SPEED_STEP, 0, 255); speedDirty = true; break;
       case cfg::Role::Toy:
-        setPaused(false, false); startToy(); game.input(steps); lastToyInput = now; toyInputs++; break;
+        if (toyActive) { setPaused(false, false); game.input(steps); lastToyInput = now; toyInputs++; break; }
+        // the toy is off (a push starts it): turning shifts the colour of what's showing
+        if (!streamOn) {                       // a WLED look: start from its own colour, read once
+          if (!hueBaseMs || now - hueBaseMs > 15000) {
+            hueSet(0);
+            for (int k = 0; k < conf.lightCount; k++) {
+              if (!targeted(k)) continue;
+              String body; JsonDocument d;
+              if (getJson(conf.lights[k], "/json/state", body) && !deserializeJson(d, body)) {
+                JsonVariantConst col = d["seg"][0]["col"][0];
+                for (int q = 0; q < 3; q++) hueBase[q] = (uint8_t)(col[q] | (q == 0 ? 255 : 0));
+                int hi = max(hueBase[0], max(hueBase[1], hueBase[2])), lo = min(hueBase[0], min(hueBase[1], hueBase[2]));
+                if (hi - lo < 40) { hueBase[0] = 255; hueBase[1] = 0; hueBase[2] = 0; }   // white or grey has no colour to turn: start from red
+              }
+              break;
+            }
+          }
+          hueBaseMs = now; hueDirty = true;
+        }
+        hueSet((uint8_t)(hueShift + steps * 6));
+        break;
       case cfg::Role::Effect:
       case cfg::Role::Palette:
         pendingSteps[i] = panel::clampInt(pendingSteps[i] + c, -10, 10); break;
@@ -1321,6 +1370,11 @@ void sendPending(uint32_t now) {
   char buf[64];
   if (briDirty)   { panel::payloadBrightness(buf, sizeof(buf), st.bri); postMine(buf); briDirty = false; }
   if (speedDirty) { panel::payloadSpeed(buf, sizeof(buf), true, st.speed); postMine(buf); speedDirty = false; }
+  if (hueDirty) {
+    uint8_t c[3] = { hueBase[0], hueBase[1], hueBase[2] };
+    hueApply(c, 1);                                 // (no shift = the colour as it was)
+    snprintf(buf, sizeof(buf), "{\"seg\":{\"col\":[[%d,%d,%d]]}}", c[0], c[1], c[2]); postMine(buf); hueDirty = false;
+  }
   // effect-setting dials: the turns so far in one message, relative ("~16"), so the pad never needs
   // to know the setting's current value. The custom settings wrap ("w~") so a colour-mode dial can
   // go round and round; intensity just stops at the ends.

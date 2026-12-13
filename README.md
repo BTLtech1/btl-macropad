@@ -43,7 +43,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 
 ## Light toy modes
 
-Push the toy dial to step to the next mode (the blue LED blinks the mode number). One extra, **Swing** (a pendulum you pump by turning in rhythm), is off the dial because it plays much like Spring: start it from a key or from "More toys" on the website.
+Push the toy dial to start the toy, where you left it; each push after that steps to the next mode (the blue LED blinks the mode number). Turning the toy dial only plays the toy while it is on. With the toy off, turning it shifts the colour of whatever is showing: a pattern the pad is playing has its whole picture turned round the colour wheel, and a WLED look has its main colour turned (looks that take their colours from a palette don't change). One extra, **Swing** (a pendulum you pump by turning in rhythm), is off the dial because it plays much like Spring: start it from a key or from "More toys" on the website.
 
 | Mode | How to play |
 |---|---|
