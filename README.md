@@ -100,7 +100,7 @@ If no computer is listening on the cable (a charger, a power bank), the pad's LE
 The classic ESP32 and the ESP32-C3 can't do this: they have no USB of their own that can be a keyboard, and the
 keyboard actions aren't offered on them. Not tried on a real S3 yet (December 2026).
 
-## Running on a battery (ESP32-C3 and ESP32-S3 pads)
+## Running on a battery
 
 A pad on a battery is a wireless remote for the lights. **Settings, Sleep when idle** makes a cell last: after
 the set time with no press, the pad switches its Wi-Fi off and sleeps. Any key or dial wakes it; it starts up
@@ -186,7 +186,8 @@ The toy physics, settings, actions, Improv and WebSocket code live in header fil
 | `BTL_Macropad/improv.h` | Wi-Fi setup over USB (used by the web installer) |
 | `BTL_Macropad/ws_proto.h` | WebSocket framing for the live link to WLED |
 | `BTL_Macropad/setup_portal.h` | Phone setup network |
-| `BTL_Macropad/web_page.h` | The settings page |
+| `BTL_Macropad/web_page.h` | The settings page (edit this one) |
+| `BTL_Macropad/web_page_gz.h` | The same page packed for the firmware: made by `tools/pack_page.py`, not edited by hand |
 | `web/` | Installer page (ESP Web Tools) |
 | `tests/` | PC unit tests |
 

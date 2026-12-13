@@ -139,7 +139,10 @@ jobs:
           pip install pyserial
 
       - name: Unit tests (toy physics, settings, actions, Improv, WebSocket)
-        run: tests/run.sh "$HOME/Arduino/libraries/ArduinoJson/src"
+        run: |
+          # the firmware carries the settings page packed (web_page_gz.h): it must be made from the web_page.h in this commit
+          python3 tools/pack_page.py --check
+          tests/run.sh "$HOME/Arduino/libraries/ArduinoJson/src"
 
       - name: Stack check (no function may use more than 2 KB of the 8 KB loop stack)
         run: |

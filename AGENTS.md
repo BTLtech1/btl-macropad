@@ -72,11 +72,17 @@ The S3 firmware is built with `USBMode=default` (TinyUSB), which makes `HAS_KB` 
 the US typing table are plain look-ups in `config.h` (`parseKeys`, `asciiKey`, `mediaUsage`), tested in
 `tests/test_config.cpp`. Keys go into a small queue (`kbPut`) and `kbLoop()` sends one report per pass, so typing
 never blocks the loop. Rule to keep: keyboard actions run only from a real press or turn (`webAct` is set while
-a page request runs, and `/api/test` and `/api/key` refuse them). The classic ESP32 firmware has about 5 KB spare
-in its slot: anything new for all boards has to be small.
+a page request runs, and `/api/test` and `/api/key` refuse them).
 
-## Sleep when idle (C3 and S3)
+## Sleep when idle
 
 `idleSleep()` in the sketch: light sleep with Wi-Fi off, woken by a level change on any assigned key or dial
-pin, then `ESP.restart()` so it comes back through the normal start-up. `HAS_SLEEP` is 0 on the classic ESP32
-(no room). The setting is `sleepMin` (0 = never).
+pin, then `ESP.restart()` so it comes back through the normal start-up. On every board. The setting is `sleepMin` (0 = never).
+
+## The settings page is stored packed
+
+`BTL_Macropad/web_page.h` is the page as you edit it. The firmware includes `web_page_gz.h`, the same page
+gzip-compressed (about 35 KB for 100 KB), and sends it with `Content-Encoding: gzip`. **After every change to
+`web_page.h`, run `python3 tools/pack_page.py` and commit both files**; the GitHub build fails if they don't
+match. This is what keeps the classic ESP32 build inside its 1,310,720-byte slot (about 65 KB spare in
+December 2026), so every board gets every feature except the USB keyboard, which needs the S3's own USB.

@@ -38,13 +38,13 @@
 #include "improv.h"
 #include "ws_proto.h"
 #include "setup_portal.h"
-#include "web_page.h"
+#include "web_page_gz.h"   // the settings page (web_page.h), packed by tools/pack_page.py
 #include "btlvm.h"         // the BTL board pattern player (copied from btl-patterns/board)
 #include "updater.h"
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.42.1"
+#define FW_VERSION "1.43.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -72,15 +72,10 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
   #define HAS_KB 0
 #endif
 // ---------- Sleep (battery pads) ----------
-// The C3 and S3 can doze with Wi-Fi off and wake on any key or dial. Left out of the classic ESP32 build,
-// which has no room to spare.
-#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
-  #define HAS_SLEEP 1
-  #include "driver/gpio.h"
-  #include "esp_sleep.h"
-#else
-  #define HAS_SLEEP 0
-#endif
+// Every board can doze with Wi-Fi off and wake on any key or dial.
+#define HAS_SLEEP 1
+#include "driver/gpio.h"
+#include "esp_sleep.h"
 #if HAS_KB
   extern "C" bool tud_mounted(void);       // true while a computer is using the pad as a keyboard
 #endif
@@ -1659,7 +1654,9 @@ void genericName() {
 }
 
 void setupWeb() {
-  server.on("/", HTTP_GET, []() { if (!authed()) return; server.send_P(200, "text/html", WEB_PAGE); });
+  server.on("/", HTTP_GET, []() { if (!authed()) return; 
+    server.sendHeader("Content-Encoding", "gzip");   // the page is stored packed; the browser unpacks it
+    server.send_P(200, "text/html", (const char*)WEB_PAGE_GZ, WEB_PAGE_GZ_LEN); });
 
   server.on("/api/meta", HTTP_GET, []() {
     if (!authed()) return;
