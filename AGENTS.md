@@ -86,3 +86,9 @@ gzip-compressed (about 35 KB for 100 KB), and sends it with `Content-Encoding: g
 `web_page.h`, run `python3 tools/pack_page.py` and commit both files**; the GitHub build fails if they don't
 match. This is what keeps the classic ESP32 build inside its 1,310,720-byte slot (about 65 KB spare in
 December 2026), so every board gets every feature except the USB keyboard, which needs the S3's own USB.
+
+## Battery level
+
+`batPin` / `batMode` in the settings; `cfg::batRead()` and `cfg::batPercent()` in `config.h` turn a pin reading
+into "on USB" or a cell voltage and percentage (tested in `tests/test_config.cpp`); `batLoop()` reads the pin.
+`idleSleep()` doesn't sleep while `batRead().usb` is true.

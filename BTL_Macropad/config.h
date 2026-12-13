@@ -356,6 +356,8 @@ struct Config {
   uint8_t toyLightClicks = 2;   // 0 = off; 2 or 3 quick pushes of the toy dial = play on the next light (or all)
   uint8_t presetSave = 1;       // "Save to preset" by holding a key: 0 = never, 1 = only while Dial 1 is pushed in, 2 = always
   uint8_t wifiPower = 0;        // Wi-Fi transmit power: 0 = full, 1 = automatic (as low as the signal allows), 2 = medium, 3 = low, 4 = lowest
+  int8_t batPin = -1;           // battery pads: the pin that measures power through two equal resistors (-1 = none)
+  uint8_t batMode = 0;          // what that pin measures: 0 = the board's 5V pin (USB or battery), 1 = the battery itself
   uint8_t sleepMin = 0;         // battery pads: sleep after this many minutes without a press (0 = never); a press wakes it
   uint8_t padCols = 3;          // settings page diagram: keys per row, as seen from the front
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
@@ -475,6 +477,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyFlip"] = c.toyFlip;
   doc["toyResetClicks"] = c.toyResetClicks;
   doc["toyLightClicks"] = c.toyLightClicks;
+  doc["batPin"] = c.batPin; doc["batMode"] = c.batMode;
   doc["sleepMin"] = c.sleepMin;
   doc["padCols"] = c.padCols;
   doc["wifiPower"] = c.wifiPower;
@@ -526,6 +529,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   c.toyLightClicks = doc["toyLightClicks"] | c.toyLightClicks;
   if (c.toyLightClicks != 0 && c.toyLightClicks != 2 && c.toyLightClicks != 3) c.toyLightClicks = 2;
   if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
+  { int b = doc["batPin"] | (int)c.batPin; c.batPin = (int8_t)(b < -1 || b > 48 ? -1 : b); c.batMode = (doc["batMode"] | (int)c.batMode) == 1 ? 1 : 0; }
   { int m = doc["sleepMin"] | (int)c.sleepMin; c.sleepMin = (uint8_t)(m < 0 ? 0 : m > 240 ? 240 : m); }
   c.padCols = doc["padCols"] | c.padCols;
   c.wifiPower = doc["wifiPower"] | c.wifiPower;
@@ -591,6 +595,35 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   }
 }
 
+// ---------------- Battery ----------------
+// Pins that can measure a voltage while Wi-Fi is on (ADC1): ESP32-S3 GPIO 1-10, ESP32-C3 GPIO 0-4,
+// classic ESP32 GPIO 32-39.
+inline bool batPinOk(const Board& b, int pin) {
+  if (!strcmp(b.id, "s3")) return pin >= 1 && pin <= 10;
+  if (!strcmp(b.id, "c3")) return pin >= 0 && pin <= 4;
+  return pin >= 32 && pin <= 39;
+}
+// How full a lithium cell is from its resting voltage (millivolts): 4.2 V = 100, 3.3 V = 0. Rough by
+// nature: the voltage sags under load and the middle of the curve is flat.
+inline int batPercent(int mv) {
+  static const int V[] = {3300, 3500, 3600, 3700, 3800, 4000, 4200};
+  static const int P[] = {0,    12,   25,   40,   55,   80,   100};
+  if (mv <= V[0]) return 0;
+  for (int i = 1; i < 7; i++) if (mv <= V[i]) return P[i - 1] + (P[i] - P[i - 1]) * (mv - V[i - 1]) / (V[i] - V[i - 1]);
+  return 100;
+}
+// What the pad makes of one reading. pinMv = millivolts at the pin, which sits at half the measured line
+// (two equal resistors). mode 0: the line is the board's 5V pin, which carries USB's 5 V when plugged in and
+// the battery minus a diode's 0.3 V when not. mode 1: the line is the battery itself.
+struct BatState { bool usb; int mv; int pct; };
+inline BatState batRead(int pinMv, int mode) {
+  BatState s; int line = pinMv * 2;
+  if (mode == 0) { s.usb = line > 4500; s.mv = s.usb ? 0 : line + 300; }
+  else { s.usb = false; s.mv = line; }
+  s.pct = s.usb ? -1 : batPercent(s.mv);
+  return s;
+}
+
 // Checks pins: allowed on this board and not used twice. Writes a reason into err.
 inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
   int used[64]; int n = 0;
@@ -627,13 +660,18 @@ inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
     snprintf(what, sizeof(what), "%s", c.key[i].name[0] ? c.key[i].name : "Key");
     if (!kbOk(c.key[i].press, what) || !kbOk(c.key[i].hold, what)) return false;
   }
+  if (c.batPin >= 0) {                       // the battery pin: one that can measure while Wi-Fi is on, and free
+    if (!batPinOk(b, c.batPin)) { snprintf(err, cap, "Battery level: GPIO %d can't measure a voltage on the %s", c.batPin, b.name); return false; }
+    if (c.batPin == c.led) { snprintf(err, cap, "Battery level: GPIO %d is the LED", c.batPin); return false; }
+    for (int i = 0; i < n; i++) if (used[i] == c.batPin) { snprintf(err, cap, "Battery level: GPIO %d is already used by a key or dial", c.batPin); return false; }
+  }
   err[0] = 0;
   return true;
 }
 
 // True if anything that needs a restart (pins, LED) changed.
 inline bool pinsChanged(const Config& x, const Config& y) {
-  if (x.led != y.led || x.ledInv != y.ledInv || x.keyCount != y.keyCount) return true;
+  if (x.led != y.led || x.ledInv != y.ledInv || x.keyCount != y.keyCount || x.batPin != y.batPin) return true;
   for (int i = 0; i < 2; i++)
     if (x.dial[i].a != y.dial[i].a || x.dial[i].b != y.dial[i].b || x.dial[i].sw != y.dial[i].sw) return true;
   for (int i = 0; i < x.keyCount; i++) if (x.key[i].pin != y.key[i].pin) return true;

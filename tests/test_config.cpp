@@ -240,6 +240,23 @@ int main() {
     JsonDocument g; g["sleepMin"] = 999; Config h; fromJson(g.as<JsonVariantConst>(), h); CHECK(h.sleepMin == 240);
     JsonDocument n; n["sleepMin"] = -5; Config m; fromJson(n.as<JsonVariantConst>(), m); CHECK(m.sleepMin == 0); }
 
+  // battery level: the curve, what a reading means, and which pins may measure
+  { CHECK(batPercent(4200) == 100 && batPercent(4400) == 100 && batPercent(3300) == 0 && batPercent(2500) == 0);
+    CHECK(batPercent(3700) == 40 && batPercent(3900) > 55 && batPercent(3900) < 80);
+    for (int mv = 3000; mv < 4300; mv += 10) CHECK(batPercent(mv + 10) >= batPercent(mv));       // never goes down as the voltage rises
+    BatState u = batRead(2500, 0); CHECK(u.usb && u.pct == -1);                                   // 5 V on the line: USB power
+    BatState b = batRead(1800, 0); CHECK(!b.usb && b.mv == 3900 && b.pct > 55);                   // 3.6 V on the line = a 3.9 V cell behind the diode
+    BatState d = batRead(1950, 1); CHECK(!d.usb && d.mv == 3900);                                 // measuring the cell itself
+    CHECK(batPinOk(board("s3"), 1) && batPinOk(board("s3"), 10) && !batPinOk(board("s3"), 11) && !batPinOk(board("s3"), 0));
+    CHECK(batPinOk(board("c3"), 0) && batPinOk(board("c3"), 4) && !batPinOk(board("c3"), 5));
+    CHECK(batPinOk(board("esp32"), 34) && !batPinOk(board("esp32"), 25));
+    Config c; defaults(c, "s3"); CHECK(c.batPin == -1);
+    c.batPin = 3;  CHECK(validate(c, board("s3"), err, sizeof err));
+    c.batPin = 12; CHECK(!validate(c, board("s3"), err, sizeof err) && strstr(err, "Battery"));
+    c.batPin = c.key[0].pin >= 1 && c.key[0].pin <= 10 ? c.key[0].pin : 3;
+    if (c.batPin == c.key[0].pin) CHECK(!validate(c, board("s3"), err, sizeof err) && strstr(err, "already used"));
+    c.batPin = 3; c.batMode = 1; JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(r.batPin == 3 && r.batMode == 1); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

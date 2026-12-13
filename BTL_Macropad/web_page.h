@@ -177,7 +177,11 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <label>Wi-Fi power</label><select id="wifiPower"><option value="0">Full (longest range)</option><option value="1">Automatic (as low as the signal allows)</option><option value="2">Medium</option><option value="3">Low (same room as the router)</option><option value="4">Lowest (right next to the router)</option></select>
 <div class="sub" id="wifiNow"></div>
 <div id="sleepBox" hidden><label>Sleep when idle (battery pads): minutes, 0 = never</label><input type="number" id="sleepMin" min="0" max="240" step="1" placeholder="0">
-<div class="sub">For a pad running on a battery. Any number of minutes from 1 to 240 (4 hours); 0 keeps it awake. After this long with no press, the pad switches its Wi-Fi off and sleeps; this page can't reach it until it wakes. Press any key or turn a dial to wake it: it takes a few seconds to rejoin Wi-Fi, and that first press does nothing else. It never sleeps while a toy or pattern is playing, or while a computer is using it as a keyboard.</div></div>
+<div class="sub">For a pad running on a battery. Any number of minutes from 1 to 240 (4 hours); 0 keeps it awake. After this long with no press, the pad switches its Wi-Fi off and sleeps; this page can't reach it until it wakes. Press any key or turn a dial to wake it: it takes a few seconds to rejoin Wi-Fi, and that first press does nothing else. It never sleeps while a toy or pattern is playing, or while a computer is using it as a keyboard.</div>
+<label>Battery level pin</label><select id="batPin"></select>
+<label>What it measures</label><select id="batMode"><option value="0">The board's 5V pin (S3 or C3 SuperMini with a battery added)</option><option value="1">The battery itself (boards with a battery reading built in)</option></select>
+<div class="sub" id="batNow"></div>
+<div class="sub">Optional. Lets the pad show its battery level and, when it measures the 5V pin, stay awake while it's on USB power. Wiring for the 5V pin: two 100 kΩ resistors in a row from the board's <b>5V</b> pin to <b>GND</b>, and a wire from the point between them to the pin picked here. Never wire 5V or a battery straight to a pin. Changing the pin restarts the pad.</div></div>
 <label>Settings page password (optional; user name "btl")</label><input type="password" id="pagePass" placeholder="No password">
 <details><summary>Change Wi-Fi network</summary>
 <label>Wi-Fi name</label><input type="text" id="wssid"><label>Wi-Fi password</label><input type="password" id="wpass">
@@ -388,6 +392,9 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   tc.value=lv+","+rv;if(tc.selectedIndex<0)tc.value="2,3";tc.onchange=e=>{const[l,r]=e.target.value.split(",").map(Number);C.toyLightClicks=l;C.toyResetClicks=r;touch()};
   renderStrips();$("#barRepeat").value=C.barRepeat?"1":"0";$("#toyFlip").checked=!!C.toyFlip;$("#toyFlip").onchange=e=>{C.toyFlip=e.target.checked;touch()};$("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#wifiPower").value=String(C.wifiPower||0);$("#wifiPower").onchange=e=>{C.wifiPower=+e.target.value;touch();wifiLine()};
+  {const bp=$("#batPin");bp.innerHTML="";const adc=M.board=="s3"?[1,2,3,4,5,6,7,8,9,10]:M.board=="c3"?[0,1,2,3,4]:[32,33,34,35,36,39],used=new Set([C.led]);C.dials.forEach(d=>[d.a,d.b,d.sw].forEach(q=>used.add(q)));C.keys.forEach(k=>used.add(k.pin));
+    bp.append(opt(-1,"None",C.batPin));for(const g of adc)if(!used.has(g)||g==C.batPin)bp.append(opt(g,pinName(g),C.batPin));bp.onchange=e=>{C.batPin=+e.target.value;touch()};
+    $("#batMode").value=String(C.batMode||0);$("#batMode").onchange=e=>{C.batMode=+e.target.value;touch()}}
   $("#sleepBox").hidden=!(M&&M.sleep);{const sm=$("#sleepMin");sm.value=String(C.sleepMin||0);sm.oninput=e=>{C.sleepMin=Math.max(0,Math.min(240,Math.round(+e.target.value||0)));touch()};sm.onchange=e=>{e.target.value=String(C.sleepMin||0)}}
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down
@@ -616,6 +623,7 @@ async function loadLooks(){const box=$("#looks");try{const L=await api("/api/loo
 async function lookAdd(){try{const r=await post("/api/looks",{add:true});if(r.ok){msg("Noted","ok");loadLooks()}else msg(r.err,"err")}catch(e){msg(e.message,"err")}}
 setInterval(()=>{if(!document.hidden)loadLooks()},15000);
 let savedWifi=0;
+function batLine(){const s=lastSt,b=$("#batNow");if(!b||!s)return;b.textContent=s.usbPower?"Now: on USB power.":s.batMv!==undefined?"Now: battery at "+(s.batMv/1000).toFixed(2)+" V, about "+s.batPct+"%"+(s.batPct<=10?" (low: charge it soon)":"")+".":(C&&C.batPin>=0?"Now: no reading yet.":"")}
 function wifiLine(){const s=lastSt;if(!s||s.txPower===undefined||!C)return;const pending=(C.wifiPower||0)!=savedWifi;
   const w=$("#wifiNow");w.className=pending?"sub err":"sub";
   w.textContent=(pending?"Not applied yet: press Save to switch. ":"")+"Sending at "+s.txPower+" dBm now"+((C.wifiPower||0)==1&&!pending?" (automatic: it steps down every 10 s while the signal is strong)":"")+". Router signal here: "+s.rssi+" dBm ("+(s.rssi>-55?"strong":s.rssi>-68?"good":s.rssi>-78?"weak":"very weak")+"). "+(s.txBoost?"The pad lost Wi-Fi on the lower setting, so it went back to full power by itself. Pick a higher setting, or move it closer to the router.":"If the signal ever gets too weak on a low setting, the pad goes back to full power by itself.")}
@@ -638,7 +646,7 @@ async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
 let stTimer=null,updating=false,updAsked=false,lastSt=null;
 async function status(){let fast=false;try{const s=await api("/api/status");if(!lastSt)goByNumber(s.ip);lastSt=s;showAim(s);showFinder(s);if(s.toy&&s.toyMode==22)fast=true;{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
-  wifiLine();
+  wifiLine();batLine();
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
   fast=renderUpd(s)||fast}catch(e){$("#who").textContent=updating?"Installing the update… the pad restarts in a moment":"Can't reach the pad";fast=updating}
   clearTimeout(stTimer);stTimer=setTimeout(status,finderAt?350:fast?1000:8000)}

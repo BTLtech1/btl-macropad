@@ -107,6 +107,12 @@ the set time with no press, the pad switches its Wi-Fi off and sleeps. Any key o
 fresh, takes a few seconds to rejoin Wi-Fi, and that first press does nothing else. It never sleeps while a toy
 or pattern is playing, in set-up mode, or while a computer is using it as a keyboard. Off by default.
 
+**Battery level (optional).** Settings, **Battery level pin**: the pad shows the cell's voltage and a rough
+percentage, and when the pin measures the board's 5V pin it also stays awake while on USB power. It needs two
+100 kΩ resistors in a row from the 5V pin to GND, with the point between them wired to a measuring pin (S3:
+GPIO 1-10, C3: GPIO 0-4, classic ESP32: GPIO 32-39). Boards with a battery reading built in pick "the battery
+itself" instead and need no resistors.
+
 One way to wire it on an S3 SuperMini: an 18650 in a holder, a TP4056 USB-C charging module "with protection"
 (cell to its B+ and B-, its OUT+ and OUT- to the B+ and B- pads on the back of the SuperMini). Check the
 polarity before the cell goes in. Not tried on a real board yet (December 2026).

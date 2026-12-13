@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.43.0"
+#define FW_VERSION "1.44.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -79,6 +79,7 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 #if HAS_KB
   extern "C" bool tud_mounted(void);       // true while a computer is using the pad as a keyboard
 #endif
+int batPinMv = -1;                         // battery pin: latest reading in millivolts at the pin (-1 = none yet)
 uint32_t lastWebMs = 0;                    // last request from the settings page (it counts as being in use)
 
 // One thing to send: a set of keys held together, or a media key. Up here, above the first function, because
@@ -1294,7 +1295,7 @@ void setupInputs() {
   // Wiring checker watches every usable pin (unassigned ones get a pull-up too)
   watchCount = 0;
   auto addWatch = [](int8_t g) {
-    if (watchCount >= 24 || g == conf.led) return;
+    if (watchCount >= 24 || g == conf.led || g == conf.batPin) return;   // no pull-up on the battery pin: it would shift the reading
     bool assigned = false;
     for (int i = 0; i < 2; i++) if (conf.dial[i].a == g || conf.dial[i].b == g || conf.dial[i].sw == g) assigned = true;
     for (int i = 0; i < conf.keyCount; i++) if (conf.key[i].pin == g) assigned = true;
@@ -1832,6 +1833,7 @@ void setupWeb() {
     long left = sleepUntilMs ? (long)(sleepUntilMs - millis()) / 1000 : 0;
     d["sleepLeft"] = left > 0 ? left : 0;
     d["paused"] = paused;
+    if (conf.batPin >= 0 && batPinMv >= 0) { cfg::BatState bs = cfg::batRead(batPinMv, conf.batMode); d["usbPower"] = bs.usb; if (!bs.usb) { d["batMv"] = bs.mv; d["batPct"] = bs.pct; } }
     d["aim"] = aim; d["mirror"] = mirrorOn; d["music"] = musicOn; d["musicLights"] = musicCount;
     d["musicBpm"] = musicBpm;
     d["musicApp"] = musicSeenMs != 0 && millis() - musicSeenMs < 2000;   // the BTL Music app is broadcasting right now
@@ -2067,6 +2069,19 @@ void runPortal() {
 }
 
 // ---------- Setup / loop ----------
+// ---------- Battery level ----------
+// Reads the battery pin every 2 s (8 readings averaged, then smoothed) for the settings page and for
+// "don't sleep while on USB power".
+void batLoop(uint32_t now) {
+  static uint32_t lastMs = 0;
+  if (conf.batPin < 0 || (lastMs && now - lastMs < 2000)) return;
+  lastMs = now ? now : 1;
+  long sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogReadMilliVolts(conf.batPin);
+  int mv = (int)(sum / 8);
+  batPinMv = batPinMv < 0 || abs(mv - batPinMv) > 150 ? mv : (batPinMv * 3 + mv) / 4;   // a big jump (plugged in, unplugged) shows at once
+}
+
 // ---------- Sleep when idle (battery pads) ----------
 // After the set minutes with no press, no turn and nobody on the settings page, the pad switches Wi-Fi off
 // and dozes. Any key or dial wakes it, and it starts up fresh (a few seconds to rejoin Wi-Fi), so the press
@@ -2079,6 +2094,7 @@ void idleSleep(uint32_t now) {
 #if HAS_KB
   if (tud_mounted()) return;
 #endif
+  if (conf.batPin >= 0 && batPinMv >= 0 && cfg::batRead(batPinMv, conf.batMode).usb) return;   // on USB power: no need to save any
   int armed = 0;
   auto arm = [&armed](int pin) {
     if (pin < 0) return;
@@ -2202,6 +2218,7 @@ void loop() {
     if (now - wifiLostSince > 20000 && now - lastReconnectMs > 20000) { WiFi.reconnect(); lastReconnectMs = now; }
     if (now - wifiLostSince > 120000) ESP.restart();
   } else wifiLostSince = 0;
+  batLoop(now);
   idleSleep(now);
   delay(1);
 }
