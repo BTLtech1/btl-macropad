@@ -56,9 +56,9 @@ int main() {
     JsonDocument h; h["briMin"] = 999; Config e; fromJson(h, e); CHECK(e.briMin == 128);
     JsonDocument o; Config g; fromJson(o, g); CHECK(g.briMin == 5);                  // old settings: the usual 5
   }
-  // Toy mode order and reset clicks: kept through save/load; junk, Wander and repeats dropped
+  // Toy mode order and reset clicks: kept through save/load; junk, Wander, Swing (an extra, off the dial) and repeats dropped
   { Config o; JsonDocument od;
-    deserializeJson(od, "{\"toyOrder\":[12,0,3,0,99,-1,7],\"toyResetClicks\":2}"); fromJson(od, o);
+    deserializeJson(od, "{\"toyOrder\":[12,0,3,5,0,99,-1,7],\"toyResetClicks\":2}"); fromJson(od, o);
     CHECK(o.toyOrderCount == 3 && o.toyOrder[0] == 12 && o.toyOrder[1] == 0 && o.toyOrder[2] == 7 && o.toyResetClicks == 2);
     JsonDocument back; toJson(o, back); Config o2; fromJson(back, o2);
     CHECK(o2.toyOrderCount == 3 && o2.toyOrder[2] == 7 && o2.toyResetClicks == 2);

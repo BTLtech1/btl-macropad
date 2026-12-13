@@ -43,7 +43,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 
 ## Light toy modes
 
-Push the toy dial to step to the next mode (the blue LED blinks the mode number).
+Push the toy dial to step to the next mode (the blue LED blinks the mode number). One extra, **Swing** (a pendulum you pump by turning in rhythm), is off the dial because it plays much like Spring: start it from a key or from "More toys" on the website.
 
 | Mode | How to play |
 |---|---|
@@ -51,7 +51,6 @@ Push the toy dial to step to the next mode (the blue LED blinks the mode number)
 | Follow | The light tracks the dial exactly |
 | Paint | Leaves a rainbow trail that stays |
 | Fireworks | Flick to launch (harder = higher), turn to steer, it bursts into sparks |
-| Swing | Hangs in the middle; turn in rhythm to pump it higher |
 | Spring | Turn to stretch the band; stop and it snaps back and wobbles |
 | Bounce | LED 0 is the floor: turn one way to throw the ball up, the other way to slam it down so it bounces higher |
 | Campfire | Turn to stoke the fire; it dies down if you stop |

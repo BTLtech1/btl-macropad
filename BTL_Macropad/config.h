@@ -227,6 +227,7 @@ const int MAX_KEYS = 15;      // an ESP32 DevKit with no dials has 15 safe pins
 const int MAX_LIGHTS = 4;
 const int TOY_MODES = 24;     // toy::Mode::Count
 const int TOY_WANDER = 3;     // toy::Mode::Wander: retired (moved on its own), never in the order
+const int TOY_SWING = 5;      // toy::Mode::Swing: an extra (too much like Spring), never in the order
 
 struct Dial {
   int8_t a = -1, b = -1, sw = -1;
@@ -438,7 +439,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
     c.toyOrderCount = 0;
     for (JsonVariantConst v : doc["toyOrder"].as<JsonArrayConst>()) {
       int m = v | -1;
-      if (m < 0 || m >= TOY_MODES || m == TOY_WANDER || c.toyOrderCount >= TOY_MODES) continue;
+      if (m < 0 || m >= TOY_MODES || m == TOY_WANDER || m == TOY_SWING || c.toyOrderCount >= TOY_MODES) continue;
       bool dup = false; for (int i = 0; i < c.toyOrderCount; i++) if (c.toyOrder[i] == m) dup = true;
       if (!dup) c.toyOrder[c.toyOrderCount++] = (uint8_t)m;
     }

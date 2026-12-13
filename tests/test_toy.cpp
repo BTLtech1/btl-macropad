@@ -48,10 +48,11 @@ int main() {
   Mode m = Mode::Ball; m = next(m); CHECK(m == Mode::Follow);
   m = next(m); CHECK(m == Mode::Paint);
   m = next(m); CHECK(m == Mode::Fireworks);   // Wander (moves on its own) is skipped
-  CHECK(usable(Mode::Wander) == Mode::Ball && usable(Mode::Swing) == Mode::Swing);
-  CHECK(place(Mode::Ball) == 1 && place(Mode::Paint) == 3 && place(Mode::Fireworks) == 4 && place(Mode::Toggle) == 12 && place(Mode::Laser) == 13 && place(Mode::Pacman) == 14 && place(Mode::Beams) == 15 && place(Mode::Fusion) == 16 && place(Mode::Pinball) == 17 && place(Mode::Pong) == 18 && place(Mode::Music) == 19);
+  CHECK(usable(Mode::Wander) == Mode::Ball && usable(Mode::Swing) == Mode::Swing && !offered(Mode::Swing));   // Wander is retired (becomes Ball); Swing is an extra: playable, not on the dial
+  CHECK(next(Mode::Fireworks) == Mode::Spring);                                                                              // the dial skips Swing
+  CHECK(place(Mode::Ball) == 1 && place(Mode::Paint) == 3 && place(Mode::Fireworks) == 4 && place(Mode::Spring) == 5 && place(Mode::Toggle) == 11 && place(Mode::Laser) == 12 && place(Mode::Pacman) == 13 && place(Mode::Beams) == 14 && place(Mode::Fusion) == 15 && place(Mode::Pinball) == 16 && place(Mode::Pong) == 17 && place(Mode::Music) == 18);
   CHECK(next(Mode::Toggle) == Mode::Laser && next(Mode::Laser) == Mode::Pacman && next(Mode::Pacman) == Mode::Beams && next(Mode::Beams) == Mode::Fusion && next(Mode::Fusion) == Mode::Pinball && next(Mode::Pinball) == Mode::Pong && next(Mode::Pong) == Mode::Music && next(Mode::Music) == Mode::MusicBars && next(Mode::MusicBars) == Mode::Matrix && next(Mode::Matrix) == Mode::Finder && next(Mode::Finder) == Mode::Drop && next(Mode::Drop) == Mode::Ball);   // (Colour drop was added after the LED finder)
-  for (int i = 0; i < 7; i++) m = next(m);      // Swing ... Rain vs Fire
+  for (int i = 0; i < 6; i++) m = next(m);      // Spring ... Rain vs Fire
   CHECK(m == Mode::RainVsFire); m = next(m); CHECK(m == Mode::Toggle); m = next(m); CHECK(m == Mode::Laser); m = next(m); CHECK(m == Mode::Pacman); m = next(m); CHECK(m == Mode::Beams); m = next(m); CHECK(m == Mode::Fusion); m = next(m); CHECK(m == Mode::Pinball); m = next(m); CHECK(m == Mode::Pong); m = next(m); CHECK(m == Mode::Music); m = next(m); CHECK(m == Mode::MusicBars); m = next(m); CHECK(m == Mode::Matrix); m = next(m); CHECK(m == Mode::Finder); m = next(m); CHECK(m == Mode::Drop); m = next(m); CHECK(m == Mode::Ball);
 
   // ---- Render ----
