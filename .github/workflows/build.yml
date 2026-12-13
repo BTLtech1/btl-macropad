@@ -160,7 +160,8 @@ jobs:
           # C3 and S3 in DIO flash mode: the core's default (QIO) boot-loops on boards whose flash chip can't
           # do it (the Seeed XIAO ESP32C3, many SuperMinis). DIO works on all of them.
           arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=min_spiffs --export-binaries --output-dir build/c3 BTL_Macropad
-          arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=min_spiffs --export-binaries --output-dir build/s3 BTL_Macropad
+          # S3 with "USB-OTG (TinyUSB)": the pad shows up on the computer as a USB keyboard as well as a serial port.
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=min_spiffs --export-binaries --output-dir build/s3 BTL_Macropad
           ls -la build/esp32 build/c3 build/s3
           # The real firmware file (with its padding) must fit the space for it, or the board refuses to
           # start it. Arduino's "Sketch uses N%" doesn't count the padding, so check the file itself.

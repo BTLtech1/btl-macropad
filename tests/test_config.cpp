@@ -196,6 +196,44 @@ int main() {
     int w[12]; CHECK(parseWalls("120, 240;300 abc 9999999", w, 12) == 4 && w[0] == 120 && w[1] == 240 && w[2] == 300 && w[3] == 100000);
     CHECK(parseWalls("", w, 12) == 0 && parseWalls("1,2,3", w, 2) == 2); }
 
+  // USB keyboard: shortcuts, typed text and media keys by name
+  { KeyCombo k;
+    CHECK(parseKeys("ctrl+shift+m", k) && k.mods == (MOD_CTRL | MOD_SHIFT) && k.count == 1 && k.keys[0] == 0x10);
+    CHECK(parseKeys(" Ctrl + Alt + Delete ", k) && k.mods == (MOD_CTRL | MOD_ALT) && k.keys[0] == 0x4C);
+    CHECK(parseKeys("win", k) && k.mods == MOD_GUI && k.count == 0);            // a holder key by itself (Start menu)
+    CHECK(parseKeys("f13", k) && k.mods == 0 && k.keys[0] == 0x68);
+    CHECK(parseKeys("F5", k) && k.keys[0] == 0x3E);
+    CHECK(parseKeys("ctrl++", k) && k.mods == MOD_CTRL && k.keys[0] == 0x2E);   // the plus key itself (zoom in)
+    CHECK(parseKeys("ctrl+k+c", k) && k.count == 2 && k.keys[0] == 0x0E && k.keys[1] == 0x06);
+    CHECK(parseKeys("cmd+space", k) && k.mods == MOD_GUI && k.keys[0] == 0x2C);
+    CHECK(!parseKeys("", k) && !parseKeys("ctrl+", k) && !parseKeys("ctrl+banana", k) && !parseKeys("+a", k) && !parseKeys("f25", k));
+    CHECK(!parseKeys("a+b+c+d+e+f+g", k));                                      // a keyboard holds six keys at most
+    uint8_t u; bool sh;
+    CHECK(asciiKey('a', u, sh) && u == 0x04 && !sh);
+    CHECK(asciiKey('Z', u, sh) && u == 0x1D && sh);
+    CHECK(asciiKey('0', u, sh) && u == 0x27 && !sh);
+    CHECK(asciiKey('!', u, sh) && u == 0x1E && sh);
+    CHECK(asciiKey('?', u, sh) && u == 0x38 && sh);
+    CHECK(asciiKey('\\', u, sh) && u == 0x31 && !sh);
+    CHECK(asciiKey('|', u, sh) && u == 0x31 && sh);
+    CHECK(asciiKey('\n', u, sh) && u == 0x28 && !sh);
+    CHECK(!asciiKey((char)0xE9, u, sh) && !asciiKey(1, u, sh));
+    for (int c = 0x20; c < 0x7F; c++) CHECK(asciiKey((char)c, u, sh));           // everything on a US keyboard types
+    CHECK(mediaUsage("volup") == 0xE9 && mediaUsage("mute") == 0xE2 && mediaUsage("play") == 0xCD && mediaUsage("nope") == 0);
+    CHECK(actFromId("keys") == Act::Keys && actFromId("type") == Act::Type && actFromId("media") == Act::Media);
+    CHECK(roleFromId("vol") == Role::Volume && strcmp(roleId(Role::Volume), "vol") == 0);
+    CHECK(sizeof(ROLE_IDS) / sizeof(ROLE_IDS[0]) == (size_t)Role::Count);
+    // Save refuses a shortcut or media key it doesn't know, and says which control
+    Config c; defaults(c, "s3");
+    c.key[0].press = makeAction(Act::Keys, 1, "ctrl+shift+m"); CHECK(validate(c, board("s3"), err, sizeof err));
+    c.key[0].press = makeAction(Act::Keys, 1, "ctrl+banana");  CHECK(!validate(c, board("s3"), err, sizeof err) && strstr(err, "banana"));
+    c.key[0].press = makeAction(Act::Media, 1, "volup");       CHECK(validate(c, board("s3"), err, sizeof err));
+    c.key[0].press = makeAction(Act::Media, 1, "");            CHECK(!validate(c, board("s3"), err, sizeof err));
+    c.key[0].press = makeAction(Act::Type, 1, "", "", "Hello, World!"); CHECK(validate(c, board("s3"), err, sizeof err));
+    // and they survive a save and load
+    JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r);
+    CHECK(r.key[0].press.a == Act::Type && strcmp(r.key[0].press.body, "Hello, World!") == 0); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

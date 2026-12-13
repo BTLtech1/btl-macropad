@@ -37,6 +37,9 @@ enum class Act : uint8_t {
   Aim,         // "which light": step what the keys and dials act on: all my lights -> light 1 -> light 2 ... -> all. Held, it shows which; held + a key = that light
   AimLight,    // n = a light's number (0 = all my lights): the keys and dials act on that one from now on
   PatNext,     // play the next pattern stored on the pad (round and round); a key for another look stops it
+  Keys,        // USB keyboard (ESP32-S3 pads): text = a shortcut such as "ctrl+shift+m"
+  Type,        // USB keyboard: body = text to type (US keyboard layout)
+  Media,       // USB keyboard: text = "volup", "voldown", "mute", "play", "next", "prev", "stop"
   Count
 };
 
@@ -70,6 +73,9 @@ static const ActInfo ACTS[] = {
   {Act::AimLight,    "aimlight", "Which light: pick one"},
   {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
   {Act::Json,        "json",     "Custom WLED command"},
+  {Act::Keys,        "keys",     "Keyboard: press a shortcut"},
+  {Act::Type,        "type",     "Keyboard: type text"},
+  {Act::Media,       "media",    "Keyboard: volume / media key"},
 };
 const int ACT_COUNT = sizeof(ACTS) / sizeof(ACTS[0]);
 
@@ -122,6 +128,96 @@ inline void actionToJson(const Action& x, JsonObject o) {
   if (x.text2[0]) o["s2"] = x.text2;
   if (x.body[0])  o["b"] = x.body;
 }
+
+// ---------------- Keyboard (pads that can be a USB keyboard: ESP32-S3) ----------------
+// Plain look-ups from names to USB key numbers, kept here so they can be tested on a PC.
+const uint8_t MOD_CTRL = 1, MOD_SHIFT = 2, MOD_ALT = 4, MOD_GUI = 8;
+struct KeyCombo { uint8_t mods = 0; uint8_t keys[6] = {0, 0, 0, 0, 0, 0}; uint8_t count = 0; };
+
+// One key by name (lower case) -> its USB number; 0 = not a key I know.
+inline uint8_t keyUsage(const char* n) {
+  size_t len = strlen(n);
+  if (len == 1) {
+    char c = n[0];
+    if (c >= 'a' && c <= 'z') return (uint8_t)(0x04 + c - 'a');
+    if (c >= '1' && c <= '9') return (uint8_t)(0x1E + c - '1');
+    static const char sym[] = "0\x27-\x2D=\x2E[\x2F]\x30\\\x31;\x33'\x34`\x35,\x36.\x37/\x38";
+    for (const char* q = sym; *q; q += 2) if (q[0] == c) return (uint8_t)q[1];
+    return 0;
+  }
+  if (n[0] == 'f' && len <= 3 && n[1] >= '0' && n[1] <= '9') {
+    int f = atoi(n + 1);
+    if (f >= 1 && f <= 12) return (uint8_t)(0x3A + f - 1);
+    if (f >= 13 && f <= 24) return (uint8_t)(0x68 + f - 13);
+    return 0;
+  }
+  struct N { const char* n; uint8_t u; };
+  static const N names[] = {
+    {"enter", 0x28}, {"return", 0x28}, {"esc", 0x29}, {"escape", 0x29}, {"backspace", 0x2A}, {"tab", 0x2B},
+    {"space", 0x2C}, {"minus", 0x2D}, {"plus", 0x2E}, {"equals", 0x2E}, {"capslock", 0x39},
+    {"printscreen", 0x46}, {"prtsc", 0x46}, {"scrolllock", 0x47}, {"pause", 0x48}, {"insert", 0x49}, {"ins", 0x49},
+    {"home", 0x4A}, {"pageup", 0x4B}, {"pgup", 0x4B}, {"delete", 0x4C}, {"del", 0x4C}, {"end", 0x4D},
+    {"pagedown", 0x4E}, {"pgdn", 0x4E}, {"right", 0x4F}, {"left", 0x50}, {"down", 0x51}, {"up", 0x52}, {"menu", 0x65},
+  };
+  for (const N& x : names) if (strcmp(x.n, n) == 0) return x.u;
+  return 0;
+}
+
+// "ctrl+shift+m" -> the keys to hold together. Spaces and capitals don't matter. False if any part
+// isn't a key I know, or there's nothing in it.
+inline bool parseKeys(const char* s, KeyCombo& out) {
+  out = KeyCombo();
+  if (!s) return false;
+  char tok[16]; int tl = 0; bool any = false, open = false;
+  for (const char* p = s;; p++) {
+    char c = *p;
+    // a "+" right after another "+" (or at the start) is the plus key itself: "ctrl++"
+    bool sep = (c == '+' && tl > 0) || c == 0;
+    if (!sep) {
+      if (c == ' ' || c == '\t') continue;
+      if (tl >= (int)sizeof(tok) - 1) return false;
+      tok[tl++] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+      continue;
+    }
+    if (tl == 0) { if (c == 0 && !open) break; return false; }   // "ctrl+" is missing its key
+    tok[tl] = 0; tl = 0; any = true; open = (c == '+');
+    if (!strcmp(tok, "ctrl") || !strcmp(tok, "control")) out.mods |= MOD_CTRL;
+    else if (!strcmp(tok, "shift")) out.mods |= MOD_SHIFT;
+    else if (!strcmp(tok, "alt") || !strcmp(tok, "option")) out.mods |= MOD_ALT;
+    else if (!strcmp(tok, "win") || !strcmp(tok, "cmd") || !strcmp(tok, "gui") || !strcmp(tok, "super")) out.mods |= MOD_GUI;
+    else {
+      uint8_t u = !strcmp(tok, "+") ? 0x2E : keyUsage(tok);
+      if (!u || out.count >= 6) return false;
+      out.keys[out.count++] = u;
+    }
+    if (c == 0) break;
+  }
+  return any && (out.mods || out.count);
+}
+
+// One typed character on a US keyboard -> its key and whether Shift is held. False for anything a
+// US keyboard can't type (accents, emoji).
+inline bool asciiKey(char c, uint8_t& usage, bool& shift) {
+  shift = false;
+  if (c == '\n') { usage = 0x28; return true; }
+  if (c == '\t') { usage = 0x2B; return true; }
+  if (c == ' ')  { usage = 0x2C; return true; }
+  if (c >= 'A' && c <= 'Z') { usage = (uint8_t)(0x04 + c - 'A'); shift = true; return true; }
+  static const char plain[] = "!1@2#3$4%5^6&7*8(9)0_-+={[}]|\\:;\"'~`<,>.?/";
+  for (const char* q = plain; *q; q += 2) if (q[0] == c) { char k[2] = {q[1], 0}; usage = keyUsage(k); shift = true; return usage != 0; }
+  if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7E) return false;
+  char k[2] = {c, 0}; usage = keyUsage(k);
+  return usage != 0;
+}
+
+// A volume / media key by name -> its USB "consumer" number; 0 = not one I know.
+inline uint16_t mediaUsage(const char* id) {
+  struct N { const char* n; uint16_t u; };
+  static const N names[] = {{"volup", 0xE9}, {"voldown", 0xEA}, {"mute", 0xE2}, {"play", 0xCD}, {"next", 0xB5}, {"prev", 0xB6}, {"stop", 0xB7}};
+  for (const N& x : names) if (id && strcmp(x.n, id) == 0) return x.u;
+  return 0;
+}
+inline bool actIsKeyboard(Act a) { return a == Act::Keys || a == Act::Type || a == Act::Media; }
 
 // Next preset in a "1,2,3" list after `current` (wraps). Returns -1 if the list is empty.
 inline int cycleNext(const char* list, int current) {
@@ -212,8 +308,8 @@ inline int nextTarget(int cur, int lights) {
 // ---------------- Dials ----------------
 // Saved by name ("ix" etc.), so new roles go at the end. Intensity and Custom1-3 turn the WLED
 // effect's other sliders: for PS Hourglass, Custom1 is its colour mode (32 per mode).
-enum class Role : uint8_t { None = 0, Brightness, Toy, Speed, Effect, Palette, Intensity, Custom1, Custom2, Custom3, Count };
-static const char* ROLE_IDS[]    = {"none", "bri", "toy", "speed", "fx", "pal", "ix", "c1", "c2", "c3"};
+enum class Role : uint8_t { None = 0, Brightness, Toy, Speed, Effect, Palette, Intensity, Custom1, Custom2, Custom3, Volume, Count };
+static const char* ROLE_IDS[]    = {"none", "bri", "toy", "speed", "fx", "pal", "ix", "c1", "c2", "c3", "vol"};
 inline bool roleIsSlider(Role r) { return r == Role::Intensity || r == Role::Custom1 || r == Role::Custom2 || r == Role::Custom3; }
 // How far one click moves a slider when the dial's step is "auto" (0). Custom 3 only goes 0-31.
 inline int sliderAutoStep(Role r) { return r == Role::Custom3 ? 2 : r == Role::Custom1 ? 16 : 8; }
@@ -512,6 +608,21 @@ inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
   for (int i = 0; i < c.keyCount; i++) {
     snprintf(what, sizeof(what), "%s", c.key[i].name[0] ? c.key[i].name : "Key");
     if (!check(c.key[i].pin, what)) return false;
+  }
+  // keyboard actions: say so on Save if a shortcut or media key isn't one I know
+  auto kbOk = [&](const Action& a, const char* who) -> bool {
+    KeyCombo k;
+    if (a.a == Act::Keys && !parseKeys(a.text, k)) { snprintf(err, cap, "%s: \"%s\" isn't a shortcut I know (try ctrl+shift+m)", who, a.text); return false; }
+    if (a.a == Act::Media && !mediaUsage(a.text)) { snprintf(err, cap, "%s: pick a volume or media key", who); return false; }
+    return true;
+  };
+  for (int i = 0; i < 2; i++) {
+    snprintf(what, sizeof(what), "Dial %d", i + 1);
+    if (!kbOk(c.dial[i].push, what) || !kbOk(c.dial[i].hold, what)) return false;
+  }
+  for (int i = 0; i < c.keyCount; i++) {
+    snprintf(what, sizeof(what), "%s", c.key[i].name[0] ? c.key[i].name : "Key");
+    if (!kbOk(c.key[i].press, what) || !kbOk(c.key[i].hold, what)) return false;
   }
   err[0] = 0;
   return true;

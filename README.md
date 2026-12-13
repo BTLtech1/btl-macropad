@@ -83,6 +83,23 @@ The toy ends 8 s after you stop (once it's still). Ambient modes keep going unti
 
 A pattern on the BTL Patterns website can read the dials, which makes it a toy anyone can write and try. Press **Play on my lights** on one: it runs on the pad's page (keep it open) and its frames go to your lights. While it plays, the pad hands it the dials it asks for: the toy dial, and the other dial too if the pattern uses a second one, which then stops doing its usual job (brightness, say) until the pattern stops. The dials on the page's pad picture work as well. Pressing a key that picks a look, or closing the page, ends it and the dials go back to normal. A played pattern can't be stored on the pad; the ones worth keeping get built in as toys.
 
+## USB keyboard (ESP32-S3 pads)
+
+A pad built on an **ESP32-S3** (an S3 SuperMini, an S3 DevKit) shows up on the computer it's plugged into as a
+USB keyboard. No driver and no app. Keys and dial pushes get three more actions, and dials one more job:
+
+- **Keyboard: press a shortcut**: `ctrl+shift+m`, `win+d`, `alt+f4`, `f13`. Join keys with `+`.
+- **Keyboard: type text**: up to 190 characters, typed as on a US keyboard.
+- **Keyboard: volume / media key**: volume up and down, mute, play/pause, next, previous, stop.
+- Dial job **Computer volume**: turn for louder and quieter.
+
+The lights, toys and patterns keep working alongside over Wi-Fi. Only a real press on the pad sends keys: the
+settings page's Test button and its pad simulator don't, so nobody else on the network can make the pad type.
+If no computer is listening on the cable (a charger, a power bank), the pad's LED blinks three times.
+
+The classic ESP32 and the ESP32-C3 can't do this: they have no USB of their own that can be a keyboard, and the
+keyboard actions aren't offered on them. Not tried on a real S3 yet (December 2026).
+
 ## Patterns stored on the pad
 
 The pad can keep up to 12 light patterns from the [BTL Patterns](https://btltech1.github.io/btl-macropad/patterns/) library and play them by itself: no page open, no internet.

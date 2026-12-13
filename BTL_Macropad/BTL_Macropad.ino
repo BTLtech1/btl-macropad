@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.40.0"
+#define FW_VERSION "1.41.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -54,6 +54,22 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 #else
   #define BOARD_ID  "esp32"
   #define CHIP_NAME "ESP32"
+#endif
+
+// ---------- USB keyboard ----------
+// An ESP32-S3 built with "USB-OTG (TinyUSB)" shows up on the computer as a keyboard as well as a serial port.
+// The classic ESP32 and the C3 have no USB of their own that can do this, so there the keyboard actions blink "can't".
+#if CONFIG_IDF_TARGET_ESP32S3 && !ARDUINO_USB_MODE
+  #define HAS_KB 1
+  #include "USB.h"
+  #include "USBHIDKeyboard.h"
+  #include "USBHIDConsumerControl.h"
+  USBHID usbHid;
+  USBHIDKeyboard usbKb;
+  USBHIDConsumerControl usbCc;
+  static struct UsbName { UsbName() { USB.productName("BTL Macropad"); USB.manufacturerName("BTL"); } } usbName;
+#else
+  #define HAS_KB 0
 #endif
 
 // ---------- Tuning ----------
@@ -1097,12 +1113,75 @@ bool setMusic(bool on, int fx) {
   return musicOn;
 }
 
+// ---------- USB keyboard: what to send, a little at a time ----------
+// Keys only ever go out for a real press or turn on the pad. The settings page (Test, the pad simulator)
+// can't make the pad type on the computer it's plugged into: webAct is set while a page request runs.
+bool webAct = false;
+#if HAS_KB
+struct KbEv { uint8_t media, mods; uint8_t keys[6]; };   // media: keys[0..1] = the consumer number (0 = let go)
+const int KB_CAP = 400;                                  // 190 typed characters = 380 (press, let go)
+KbEv kbQ[KB_CAP]; int kbHead = 0, kbTail = 0;
+uint32_t kbLastMs = 0;
+int kbFree() { return KB_CAP - 1 - ((kbTail - kbHead + KB_CAP) % KB_CAP); }
+void kbPut(const KbEv& e) { int n = (kbTail + 1) % KB_CAP; if (n == kbHead) return; kbQ[kbTail] = e; kbTail = n; }
+void kbCombo(uint8_t mods, const uint8_t* keys, int count) {
+  KbEv e = {}; e.mods = mods; for (int i = 0; i < count && i < 6; i++) e.keys[i] = keys[i];
+  kbPut(e); KbEv up = {}; kbPut(up);
+}
+void kbMedia(uint16_t usage) {
+  KbEv e = {}; e.media = 1; e.keys[0] = usage & 0xFF; e.keys[1] = usage >> 8;
+  kbPut(e); KbEv up = {}; up.media = 1; kbPut(up);
+}
+void kbLoop(uint32_t now) {
+  if (kbHead == kbTail || now - kbLastMs < 8) return;
+  if (!usbHid.ready()) {                                 // no computer listening: don't keep it for later
+    if (now - kbLastMs > 1500) { kbHead = kbTail; usbKb.releaseAll(); }
+    return;
+  }
+  const KbEv& e = kbQ[kbHead]; kbHead = (kbHead + 1) % KB_CAP; kbLastMs = now;
+  if (e.media) { uint16_t u = e.keys[0] | (e.keys[1] << 8); if (u) usbCc.press(u); else usbCc.release(); }
+  else { KeyReport r = {}; r.modifiers = e.mods; memcpy(r.keys, e.keys, 6); usbKb.sendReport(&r); }
+}
+#endif
+// A keyboard action from a key or a dial push. False (three blinks) if this pad can't be a keyboard,
+// no computer is listening on the USB cable, or the text doesn't fit.
+bool runKeyboard(const cfg::Action& a) {
+  if (webAct) return false;
+#if HAS_KB
+  if (kbHead == kbTail && !usbHid.ready()) { flash(3); return false; }
+  if (kbHead == kbTail) kbLastMs = millis() - 8;
+  if (a.a == cfg::Act::Keys) {
+    cfg::KeyCombo k;
+    if (!cfg::parseKeys(a.text, k) || kbFree() < 2) { flash(3); return false; }
+    kbCombo(k.mods, k.keys, k.count);
+    return true;
+  }
+  if (a.a == cfg::Act::Media) {
+    uint16_t u = cfg::mediaUsage(a.text);
+    if (!u || kbFree() < 2) { flash(3); return false; }
+    kbMedia(u);
+    return true;
+  }
+  if ((int)strlen(a.body) * 2 > kbFree()) { flash(3); return false; }
+  for (const char* p = a.body; *p; p++) {
+    uint8_t u; bool sh;
+    if (*p == '\r' || !cfg::asciiKey(*p, u, sh)) continue;   // what a US keyboard can't type is left out
+    kbCombo(sh ? cfg::MOD_SHIFT : 0, &u, 1);
+  }
+  return true;
+#else
+  flash(3);
+  return false;
+#endif
+}
+
 // ---------- Actions ----------
 // cycle: this control's memory for Cycle actions. Returns true if the command went out.
 bool runAction(const cfg::Action& a, int* cycle) {
   using cfg::Act;
   char buf[260];
   cfg::Target to;
+  if (cfg::actIsKeyboard(a.a)) return runKeyboard(a);     // nothing to do with the lights: leaves them as they are
   if (paused && a.a != Act::Pause && a.a != Act::None) setPaused(false, false);   // anything else resumes first
   // picking another look ends music mode without putting the old effect back over it
   if (streamOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
@@ -1268,6 +1347,15 @@ void handleDials(uint32_t now) {
         pendingSteps[i] = panel::clampInt(pendingSteps[i] + c, -10, 10); break;
       case cfg::Role::Intensity: case cfg::Role::Custom1: case cfg::Role::Custom2: case cfg::Role::Custom3:
         sliderSteps[i] = panel::clampInt(sliderSteps[i] + steps, -64, 64); break;
+      case cfg::Role::Volume: {                // the computer's volume: only the real dial, never turns from the page
+#if HAS_KB
+        int real = panel::clampInt(steps - w, -12, 12);
+        if (real && usbHid.ready()) {
+          if (kbHead == kbTail) kbLastMs = now - 8;
+          for (int k = 0; k < abs(real) && kbFree() >= 2; k++) kbMedia(real > 0 ? 0xE9 : 0xEA);
+        }
+#endif
+        break; }
       default: break;
     }
   }
@@ -1562,6 +1650,7 @@ void setupWeb() {
     JsonArray ok = d["ok"].to<JsonArray>();   for (int i = 0; i < BOARD.okCount; i++) ok.add(BOARD.okPins[i]);
     JsonArray w = d["warn"].to<JsonArray>();  for (int i = 0; i < BOARD.warnCount; i++) w.add(BOARD.warnPins[i]);
     d["maxKeys"] = cfg::MAX_KEYS;
+    d["kb"] = (bool)HAS_KB;                   // this pad can be a USB keyboard
     sendJson(d);
   });
 
@@ -1602,6 +1691,7 @@ void setupWeb() {
     JsonDocument d;
     if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad action"); return; }
     cfg::Action a; cfg::actionFromJson(d.as<JsonVariantConst>(), a);
+    if (cfg::actIsKeyboard(a.a)) { sendOk(false, "Keyboard actions only run from a real press on the pad"); return; }
     static int testCycle = 0;
     bool ok = runAction(a, &testCycle);
     sendOk(ok, ok ? nullptr : "The light or address didn't answer");
@@ -1651,10 +1741,12 @@ void setupWeb() {
     int i = d["d"] | 0;
     if (i < 0 || i > 1) { sendOk(false, "No such dial"); return; }
     lastInputMs = millis();
-    if (d["hold"] | false) { runAction(conf.dial[i].hold, &cycleState[i][1]); sendOk(true, nullptr); return; }
+    webAct = true;                            // a push from the page never types on the computer
+    if (d["hold"] | false) { runAction(conf.dial[i].hold, &cycleState[i][1]); webAct = false; sendOk(true, nullptr); return; }
     if (streamDialOf(i) == 2) streamTap2 = true;
     else if (dialPlaysToy(i) && game.hasAlt()) { game.alt2 = !game.alt2; flash(game.alt2 ? 2 : 1); }   // eraser <-> trail
     else runAction(conf.dial[i].push, &cycleState[i][0]);
+    webAct = false;
     sendOk(true, nullptr);
   });
   // The page's pad simulator pressing a key: {"k": key index, "hold": true for its hold action}.
@@ -1674,6 +1766,7 @@ void setupWeb() {
     }
     lastInputMs = millis();
     const cfg::Action& a = hold ? conf.key[i].hold : conf.key[i].press;
+    if (cfg::actIsKeyboard(a.a)) { sendOk(false, "Keyboard actions only run from a real press on the pad"); return; }
     bool ok = runAction(a, &cycleState[2 + i][hold ? 1 : 0]);
     if (hold && ok && a.a == cfg::Act::SavePreset) flash(2);
     sendOk(ok, ok ? nullptr : "The light or address didn't answer");
@@ -1960,6 +2053,9 @@ void runPortal() {
 // ---------- Setup / loop ----------
 void setup() {
   Serial.begin(115200);
+#if HAS_KB
+  usbKb.begin(); usbCc.begin(); USB.begin();
+#endif
   delay(200);
   WiFi.mode(WIFI_STA);
   uint8_t mac[6]; WiFi.macAddress(mac);
@@ -2015,6 +2111,9 @@ void loop() {
     if (now - loopWindowMs > 5000) { loopMaxPrevUs = loopMaxUs; loopMaxUs = 0; loopWindowMs = now; } }
   handleDials(now);
   handleButtons(now);
+#if HAS_KB
+  kbLoop(now);
+#endif
   sendPending(now);
   aimTick(now);
   pollMusic(now);

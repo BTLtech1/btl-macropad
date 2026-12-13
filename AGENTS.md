@@ -65,3 +65,12 @@ python3 -c "import re;open('/tmp/page.js','w').write(re.search(r'<script>(.*)</s
 ## Played patterns from the website
 
 While the settings page streams a pattern that reads the dials, it adds `?dials=N` to each `/api/frame` (1 = the dial, 2 = the second dial). The pad then counts those dials in `streamTurn`, `streamTurn2` and `streamTap2` (see `streamDialOf`) instead of running their usual jobs, and returns them in the frame's reply as `d`, `d2`, `t2`. "The dial" is the toy dial, or the first dial when neither is the toy dial. Stored patterns never take the dials.
+
+## USB keyboard (S3 only)
+
+The S3 firmware is built with `USBMode=default` (TinyUSB), which makes `HAS_KB` 1 in the sketch. Key names and
+the US typing table are plain look-ups in `config.h` (`parseKeys`, `asciiKey`, `mediaUsage`), tested in
+`tests/test_config.cpp`. Keys go into a small queue (`kbPut`) and `kbLoop()` sends one report per pass, so typing
+never blocks the loop. Rule to keep: keyboard actions run only from a real press or turn (`webAct` is set while
+a page request runs, and `/api/test` and `/api/key` refuse them). The classic ESP32 firmware has about 5 KB spare
+in its slot: anything new for all boards has to be small.
