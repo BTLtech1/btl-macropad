@@ -233,7 +233,7 @@ function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,
 // (/api/frame), dropping any that pile up, so the lights never lag behind. #toy/<n> starts a light toy:
 // those run on the pad itself.
 const PAT_URL="https://btltech1.github.io/btl-macropad/patterns/",PAT_ORIGIN="https://btltech1.github.io";
-let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0,patRoute="",patReady=false,patMode="play";
+let patFrame=null,patBusy=false,patNext=null,patStart=false,patLen=0,patRoute="",patReady=false,patMode="play",patDials=0;
 function patShow(text,ask,many,toy){$("#patplayer").hidden=false;$("#patnote").hidden=!!toy;$("#patnow").textContent=text;$("#patgo").hidden=!ask;$("#patnext").hidden=!many;$("#patstop").hidden=!!ask}
 function patPlay(route,ok){patRoute=route;patShow("Getting the pattern…");
   if(!patFrame){patFrame=el("iframe",{src:PAT_URL+"player.html",title:"BTL Patterns player",referrerpolicy:"no-referrer",style:"display:none"});document.body.append(patFrame)}
@@ -269,18 +269,20 @@ $("#patfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(
 function patSay(m){try{patFrame.contentWindow.postMessage(Object.assign({btlfx:1},m),PAT_ORIGIN)}catch(e){}}
 function patB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 async function patSend(){if(patBusy||!patNext)return;const rgb=patNext;patNext=null;patBusy=true;
-  try{const st=patStart;patStart=false;const j=await api("/api/frame"+(st?"?start=1":""),{method:"POST",headers:{"Content-Type":"text/plain"},body:patB64(rgb)});
+  try{const st=patStart;patStart=false;const j=await api("/api/frame?dials="+patDials+(st?"&start=1":""),{method:"POST",headers:{"Content-Type":"text/plain"},body:patB64(rgb)});
     if(!j.ok){patSay({type:"stopped",why:j.stopped});patShow(j.stopped||"Stopped on the pad")}
-    else if(j.len&&j.len!=patLen){patLen=j.len;patSay({type:"pad",len:patLen})}}catch(e){}
+    else{if(j.len&&j.len!=patLen){patLen=j.len;patSay({type:"pad",len:patLen})}
+      if(patDials&&(j.d||j.d2||j.t2))patSay({type:"input",turn:j.d|0,turn2:j.d2|0,tap2:!!j.t2})}}catch(e){}   // a played pattern: the pad's dials go back to it
   patBusy=false;if(patNext)patSend()}
 window.addEventListener("message",async e=>{if(!patFrame||e.source!==patFrame.contentWindow||e.origin!==PAT_ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
   if(m.type=="hello"){let s=lastSt;if(!s)try{s=await api("/api/status")}catch(x){}patLen=(s&&s.frameLen)||patLen||60;patReady=true;patSay({type:"pad",len:patLen});
     const p=patFrame._pending;if(p){patFrame._pending=null;patSay({type:p.type||"play",route:p.route,ok:!!p.ok})}}
   else if(m.type=="compiled"&&ArrayBuffer.isView(m.file)&&m.file.length<=24576&&/^[a-z0-9-]{1,48}$/.test(m.id||"")){patStore(m.id,new Uint8Array(m.file.buffer,m.file.byteOffset,m.file.byteLength),String(m.name||m.id).slice(0,48))}
   else if(m.type=="asksave"){patShow("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy. Save it to the pad anyway?",true);$("#patgo").textContent="Save it"}
-  else if(m.type=="start"){patStart=true}
+  else if(m.type=="start"){patStart=true;patDials=0}
   else if(m.type=="frame"&&ArrayBuffer.isView(m.rgb)&&m.rgb.length<=6144){patNext=new Uint8Array(m.rgb.buffer,m.rgb.byteOffset,m.rgb.byteLength);patSend()}
-  else if(m.type=="now"){patShow("Playing on your lights: "+String(m.name||"").slice(0,48)+(m.of>1?" ("+m.idx+" of "+m.of+")":""),false,m.of>1)}
+  else if(m.type=="now"){patDials=(m.dials|0)&3;   // 1 = it reads the dial, 2 = the second dial: the pad hands those dials to it while it plays
+    patShow("Playing on your lights: "+String(m.name||"").slice(0,48)+(m.of>1?" ("+m.idx+" of "+m.of+")":"")+(patDials?". You play this one: turn the pad's "+(patDials==3?"dials":"dial")+", or the dials on this page.":""),false,m.of>1)}
   else if(m.type=="ask"){patShow("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy.",true)}
   else if(m.type=="error"){const w=String(m.why||"Something went wrong").slice(0,200);if(patMode=="save"){patShow(w,false,false,true);$("#patstop").hidden=true}else patShow(w)}
   else if(m.type=="stop"){patNext=null;patStart=false;post("/api/frame/stop",{}).catch(()=>{})}});

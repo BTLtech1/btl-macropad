@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.38.1"
+#define FW_VERSION "1.39.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -623,6 +623,19 @@ void stopToy(bool resumePlaylist = true, const char* why = "other") {
 // It ends when the page stops sending (3 s), when the toy starts, or when a key picks another look;
 // after that, frames are refused until the page starts again, so the page can say it was stopped.
 bool streamOn = false;
+// A played pattern (it reads the dials): the page says which dials it wants ("?dials=", 1 = dial, 2 = second
+// dial). While it plays, those dials are counted here and handed back with each frame's reply, instead of
+// doing their usual jobs. "Dial" is the toy dial (or the first dial when none is the toy dial).
+extern bool storedOn;
+uint8_t streamDials = 0;
+int16_t streamTurn = 0, streamTurn2 = 0;
+bool streamTap2 = false;
+int streamDialOf(int i) {                       // 0 = not taken, 1 = the pattern's dial, 2 = its second dial
+  if (!streamOn || !streamDials || storedOn) return 0;
+  int main = conf.dial[1].role == cfg::Role::Toy && conf.dial[0].role != cfg::Role::Toy ? 1 : 0;
+  int which = i == main ? 1 : 2;
+  return (streamDials & which) ? which : 0;
+}
 uint32_t streamMs = 0;
 int streamLen = 0;
 const char* streamStopWhy = "";
@@ -635,12 +648,13 @@ void startStream() {
   memset(frame, 0, sizeof(frame));
   for (int i = 0; i < conf.lightCount; i++) { inToy[i] = targeted(i); savedPl[i] = -1; if (inToy[i]) prepareLight(i); }
   streamOn = true; streamMs = millis(); streamStopWhy = "";
+  streamDials = 0; streamTurn = streamTurn2 = 0; streamTap2 = false;
 }
 void storedFree();
 void stopStream(bool resumePlaylist, const char* why) {
   storedFree();
   if (!streamOn) return;
-  streamOn = false; streamStopWhy = why;
+  streamOn = false; streamStopWhy = why; streamDials = 0;
   for (int i = 0; i < conf.lightCount; i++) {
     if (inToy[i] && savedPl[i] >= 0 && resumePlaylist) { char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPl[i]); sendTo(i, buf); }
     savedPl[i] = -1; inToy[i] = false;
@@ -1180,6 +1194,11 @@ void handleDials(uint32_t now) {
     // a fast spin of the real dial counts extra; the mouse wheel's own speed already says how fast
     int steps = (c ? panel::accelSteps(c, now - lastTurnMs[i]) : 0) + w;
     lastTurnMs[i] = now; lastInputMs = now;
+    if (int w2 = streamDialOf(i)) {          // a played pattern on the page has this dial
+      int16_t& acc = w2 == 1 ? streamTurn : streamTurn2;
+      acc = (int16_t)panel::clampInt(acc + steps, -200, 200);
+      continue;
+    }
     if (dialPlaysToy(i)) {                   // the second player / extra toy setting
       setPaused(false, false); game.input2(steps); lastToyInput = now; toyInputs++;
       continue;
@@ -1218,7 +1237,8 @@ void handleButtons(uint32_t now) {
     // a single push held back to see if it became a double-click: no second push came, so do it now
     if (pendingPushMs[i] && now - pendingPushMs[i] >= DOUBLE_CLICK_MS) {
       pendingPushMs[i] = 0;
-      if (dialPlaysToy(i) && game.hasAlt()) {  // one click while it plays the toy: switch its job (e.g. eraser <-> trail)
+      if (streamDialOf(i) == 2) streamTap2 = true;          // a played pattern's second dial: the press is the pattern's
+      else if (dialPlaysToy(i) && game.hasAlt()) {  // one click while it plays the toy: switch its job (e.g. eraser <-> trail)
         game.alt2 = !game.alt2;
         flash(game.alt2 ? 2 : 1);
       } else runAction(conf.dial[i].push, &cycleState[i][0]);
@@ -1551,15 +1571,18 @@ void setupWeb() {
   // the toy or a long pause has ended it, so the page can say so instead of starting it again by itself.
   server.on("/api/frame", HTTP_POST, []() {
     if (!authed()) return;
-    char out[120];
+    char out[160];
     if (!conf.lightCount) { server.send(200, "application/json", "{\"ok\":false,\"stopped\":\"No lights added yet\"}"); return; }
     if (server.hasArg("start")) startStream();
+    if (streamOn) streamDials = (uint8_t)(server.arg("dials").toInt() & 3);
     if (!streamOn) {
       snprintf(out, sizeof(out), "{\"ok\":false,\"stopped\":\"Stopped on the pad: %s\"}", streamStopWhy[0] ? streamStopWhy : "not started");
       server.send(200, "application/json", out); return;
     }
     bool ok = streamFrame(server.arg("plain"));
-    snprintf(out, sizeof(out), "{\"ok\":%s,\"len\":%d}", ok ? "true" : "false", streamLen);
+    // "d", "d2", "t2": what the dials did since the last frame, for a played pattern
+    snprintf(out, sizeof(out), "{\"ok\":%s,\"len\":%d,\"d\":%d,\"d2\":%d,\"t2\":%d}", ok ? "true" : "false", streamLen, (int)streamTurn, (int)streamTurn2, streamTap2 ? 1 : 0);
+    streamTurn = streamTurn2 = 0; streamTap2 = false;
     server.send(200, "application/json", out);
   });
   server.on("/api/frame/stop", HTTP_POST, []() {
@@ -1575,7 +1598,8 @@ void setupWeb() {
     if (i < 0 || i > 1) { sendOk(false, "No such dial"); return; }
     lastInputMs = millis();
     if (d["hold"] | false) { runAction(conf.dial[i].hold, &cycleState[i][1]); sendOk(true, nullptr); return; }
-    if (dialPlaysToy(i) && game.hasAlt()) { game.alt2 = !game.alt2; flash(game.alt2 ? 2 : 1); }   // eraser <-> trail
+    if (streamDialOf(i) == 2) streamTap2 = true;
+    else if (dialPlaysToy(i) && game.hasAlt()) { game.alt2 = !game.alt2; flash(game.alt2 ? 2 : 1); }   // eraser <-> trail
     else runAction(conf.dial[i].push, &cycleState[i][0]);
     sendOk(true, nullptr);
   });

@@ -61,3 +61,7 @@ python3 -c "import re;open('/tmp/page.js','w').write(re.search(r'<script>(.*)</s
 - User-facing text (settings page, README, install page): short sentences, no jargon, say what the user sees ("the blue LED blinks twice").
 - No new libraries without a strong reason: the firmware is at about 86% of the app partition on the ESP32.
 - Don't put real IP addresses, Wi-Fi names or device ids in examples.
+
+## Played patterns from the website
+
+While the settings page streams a pattern that reads the dials, it adds `?dials=N` to each `/api/frame` (1 = the dial, 2 = the second dial). The pad then counts those dials in `streamTurn`, `streamTurn2` and `streamTap2` (see `streamDialOf`) instead of running their usual jobs, and returns them in the frame's reply as `d`, `d2`, `t2`. "The dial" is the toy dial, or the first dial when neither is the toy dial. Stored patterns never take the dials.

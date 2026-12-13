@@ -79,6 +79,10 @@ The toy ends 8 s after you stop (once it's still). Ambient modes keep going unti
 ![Fireworks, simulated](images/toy-fireworks.png)
 ![Draw & erase, simulated](images/toy-draw-erase.png)
 
+## Played patterns (toys people make)
+
+A pattern on the BTL Patterns website can read the dials, which makes it a toy anyone can write and try. Press **Play on my lights** on one: it runs on the pad's page (keep it open) and its frames go to your lights. While it plays, the pad hands it the dials it asks for: the toy dial, and the other dial too if the pattern uses a second one, which then stops doing its usual job (brightness, say) until the pattern stops. The dials on the page's pad picture work as well. Pressing a key that picks a look, or closing the page, ends it and the dials go back to normal. A played pattern can't be stored on the pad; the ones worth keeping get built in as toys.
+
 ## Patterns stored on the pad
 
 The pad can keep up to 12 light patterns from the [BTL Patterns](https://btltech1.github.io/btl-macropad/patterns/) library and play them by itself: no page open, no internet.
