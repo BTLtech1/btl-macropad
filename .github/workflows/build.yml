@@ -210,11 +210,16 @@ jobs:
           cp build/s3/BTL_Macropad.ino.bin site/firmware/btl-macropad-s3-update.bin
           cp web/index.html web/wiring-esp32.png site/
           # BTL Patterns lives in its own repo (BTLtech1/BTL-Patterns, tested there). Publish its site/ folder
-          # here too, with this page as the footer's home link. If GitHub can't be reached, skip it rather
+          # here too, for the player the pad's page loads. If GitHub can't be reached, skip it rather
           # than block a firmware release.
           if git clone -q --depth 1 https://github.com/BTLtech1/BTL-Patterns /tmp/btl-patterns; then
             mkdir -p site/patterns && cp -r /tmp/btl-patterns/site/. site/patterns/
             echo '{"home": {"name": "BTL Macropad", "url": "../"}}' > site/patterns/site.json
+            # The library's home is btlstudios.org/patterns/ now. Its front page here is a redirect that keeps
+            # the # part, so old links and bookmarks still work. player.html and the files beside it stay:
+            # pads (and lights with an older BTL build) load them from this address.
+            cp web/patterns-moved.html site/patterns/index.html
+            test -f site/patterns/player.html && test -f site/patterns/engine/btlfx-core.js && test -f site/patterns/library/index.json
           else echo "BTL Patterns not published this time"; fi
           mkdir -p site/downloads
           if [ -f music-app/BTL-Music.exe ]; then cp music-app/BTL-Music.exe site/downloads/; echo "{\"version\": \"$(sed -n 's/^__version__ = "\(.*\)"/\1/p' pc-app/btl_music/__init__.py)\", \"sha256\": \"$(sha256sum site/downloads/BTL-Music.exe | cut -d' ' -f1)\", \"size\": $(stat -c %s site/downloads/BTL-Music.exe)}" > site/downloads/btl-music.json; cat site/downloads/btl-music.json; ls -la site/downloads; else echo "no BTL-Music.exe this time"; fi

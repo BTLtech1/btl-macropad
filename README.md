@@ -27,7 +27,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 - **Wiring checker:** shows live which pin each switch is really on. A wrong pin is a setting, not a resolder.
 - **Wi-Fi setup three ways:** over USB right after installing, a phone setup network (`BTL-Macropad-xxxx`), or Settings → Change Wi-Fi. Hold Dial 1 while plugging in to get the phone setup network back.
 - **Play with your mouse:** on the settings page, click the "Play with your mouse" box and your mouse wheel becomes the toy dial (Shift + scroll = the other dial, click = next mode, or drag on a phone). Try the light toy before you've wired a single dial. On a phone there are two drag boxes, so two people can play at once (tick **Reverse this box** for whoever faces the other way).
-- **BTL Patterns library (preview):** light patterns you can try on a virtual strip, with a strobe check and a power estimate for each, and share as a file or a link. [Open the library](https://btltech1.github.io/btl-macropad/patterns/) · [source and how patterns work](https://github.com/BTLtech1/BTL-Patterns)
+- **BTL Patterns library (preview):** light patterns you can try on a virtual strip, with a strobe check and a power estimate for each, and share as a file or a link. [Open the library](https://btlstudios.org/patterns/) · [source and how patterns work](https://github.com/BTLtech1/BTL-Patterns)
 - **Patterns on your lights:** the settings page has a **Patterns** section with the [BTL Patterns](https://github.com/BTLtech1/BTL-Patterns) library. Pick a pattern, press **Play on my lights**, and it plays where your light toy plays (needs internet; keep the page open while it plays). The pattern runs sealed off in your browser; the pad only passes its colours on to WLED. **Play on my lights** on the patterns website opens your pad's page at that pattern.
 - **Pad simulator:** the settings page also shows the pad itself. Tap a key, hold it for its hold action, drag round a dial to turn it, tap it to push. Works from any phone on your Wi-Fi, no computer needed.
 - **Where the toy plays, and corners:** for each light, the settings page can limit the toy to part of the strip (say, up to a corner; the rest stays dark while it plays) and list the LED numbers where the strip turns a corner. Music bars treat the corners as walls: either the bars are shared out across the walls with none going round a corner, or every wall shows all the bars. The LED finder mode finds the numbers.
@@ -119,7 +119,7 @@ polarity before the cell goes in. Not tried on a real board yet (December 2026).
 
 ## Patterns stored on the pad
 
-The pad can keep up to 12 light patterns from the [BTL Patterns](https://btltech1.github.io/btl-macropad/patterns/) library and play them by itself: no page open, no internet.
+The pad can keep up to 12 light patterns from the [BTL Patterns](https://btlstudios.org/patterns/) library and play them by itself: no page open, no internet.
 
 - **Save one:** on a pattern's page on the website, press **Save to my pad**. Your pad's page opens and stores it. With no internet where the pad is, download the pattern's **Board file (.btlp)** on the website first and load it on the pad's page (Patterns and toys, **Load a board file**).
 - **Play one:** press **Play** next to it on the pad's page, or give a key the action **Next stored pattern** to step through them from the pad.

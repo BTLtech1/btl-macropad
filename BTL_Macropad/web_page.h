@@ -139,7 +139,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <section id="patsec"><h2>Patterns and toys</h2>
 <div class="patstrip" aria-hidden="true"></div>
 <div class="sub">Browse light patterns and light toys on the <b>BTL Patterns</b> website, try them on a virtual strip, then press <b>Play on my lights</b> there: this page opens and plays it on your lights.</div>
-<div class="row" style="justify-content:flex-start;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="patbtn" id="patopen" href="https://btltech1.github.io/btl-macropad/patterns/" target="_blank" rel="noopener">Browse light patterns</a><a class="patbtn alt" href="https://btltech1.github.io/btl-macropad/patterns/#/toys" target="_blank" rel="noopener">Light toys</a></div>
+<div class="row" style="justify-content:flex-start;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="patbtn" id="patopen" href="https://btlstudios.org/patterns/" target="_blank" rel="noopener">Browse light patterns</a><a class="patbtn alt" href="https://btlstudios.org/patterns/#/toys" target="_blank" rel="noopener">Light toys</a></div>
 <div id="patplayer" class="patplayer" hidden><div id="patnow"></div><div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" id="patgo" hidden>Play it</button><button type="button" id="patnext" hidden>Next</button><button type="button" id="patstop">Stop</button></div>
 <div class="sub" id="patnote" style="margin-top:6px">It plays where your light toy plays (same light, same part of the strip). The pattern runs in this page, so keep it open (on a phone, keep the screen on). The brightness dial still works; a key for another look stops it.</div></div>
 <div class="patplayer" id="patsaved"><b>On this pad</b>
