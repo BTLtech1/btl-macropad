@@ -678,6 +678,19 @@ int main() {
     }
   }
 
+  // Swarm: the second dial splits off a blue cloud; two clouds together for 2 s are one again, and it splits again
+  { Toy w; w.begin(120); w.setSeed(11); w.setMode(Mode::Swarm);
+    w.input2(-1); CHECK(w.two);
+    for (int f = 0; f < 150; f++) w.step(0.02f);             // apart: still two
+    CHECK(w.two && w.swarmTogether == 0);
+    w.target2 = w.target;                                    // bring Dial 2's cloud onto Dial 1's
+    float t = 0; while (w.two && t < 6) { w.step(0.02f); t += 0.02f; }
+    CHECK(!w.two && t > 2.0f && t < 5.0f);   // (the trip from the far end, then 2 s together)
+    for (int f = 0; f < 150; f++) w.step(0.02f);
+    bool yellow = true; for (int i = 1; i < 24; i += 2) if (w.parts[i].live && w.parts[i].hue > 70) yellow = false;
+    CHECK(yellow);
+    w.input2(-3); CHECK(w.two && fabsf(w.target2 - w.target) < 10);   // splits off where the cloud is
+  }
   printf(fails ? "%d FAILED\n" : "all second-dial tests passed\n", fails);
   return fails != 0;
 }
