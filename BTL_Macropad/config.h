@@ -41,6 +41,7 @@ enum class Act : uint8_t {
   Type,        // USB keyboard: body = text to type (US keyboard layout)
   Media,       // USB keyboard: text = "volup", "voldown", "mute", "play", "next", "prev", "stop"
   BtlMusic,    // n = toy::Mode::Music or MusicBars: the lights follow the BTL Music app (on a computer on this Wi-Fi); press again to go back
+  PatPlay,     // text = a stored pattern's id: plays that one (Next stored pattern steps through them in order)
   Count
 };
 
@@ -70,6 +71,7 @@ static const ActInfo ACTS[] = {
   {Act::Note,        "note",     "Notepad: remember this look"},
   {Act::Music,       "music",    "WLED music effect on/off"},
   {Act::BtlMusic,    "btlmusic", "BTL Music on/off"},
+  {Act::PatPlay,     "patplay",  "Play a stored pattern"},
   {Act::Mirror,      "mirror",   "Other lights copy the main light (on/off)"},
   {Act::Aim,         "aim",      "Which light: step to the next (hold + key 1-9 = jump to it)"},
   {Act::AimLight,    "aimlight", "Which light: pick one"},

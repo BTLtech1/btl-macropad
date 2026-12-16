@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.47.2"
+#define FW_VERSION "1.47.3"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1282,6 +1282,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(toyActive ? nextInOrder(game.mode) : game.mode, true); return true;   // the first push starts the toy where it was left
     case Act::PatNext: if (storedNext()) return true; flash(3); return false;
+    case Act::PatPlay: if (a.text[0] && storedPlay(String(a.text))) return true; flash(3); return false;   // that one, by name
     case Act::ToyStop: stopToy(true, "stop-toy action"); flash(1); return true;
     case Act::ToyLight: setToyTarget(cfg::nextTarget(curTarget(), conf.lightCount), true); return true;
     case Act::Sleep: {
