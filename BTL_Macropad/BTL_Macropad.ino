@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.47.5"
+#define FW_VERSION "1.48.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -190,7 +190,9 @@ uint32_t lastInputMs = 0, lastSendMs = 0, lastRefreshMs = 0, lastDiscoverMs = 0;
 uint32_t bothHeldSince = 0, wifiLostSince = 0, lastReconnectMs = 0;
 
 // Toy
-toy::Toy game;
+// The toys (12 KB) live in the heap: the fixed memory for globals (DRAM) is nearly full, and every new toy
+// adds a little to it. Made once at start, before setup(), and never freed.
+toy::Toy& game = *new toy::Toy();
 bool toyActive = false;
 bool paused = false;                           // Pause action: toy and WLED effects frozen
 bool dualOff = false;                          // double-clicked: the other dial is back on its normal job
@@ -1160,6 +1162,22 @@ void kbLoop(uint32_t now) {
 #endif
 // A keyboard action from a key or a dial push. False (three blinks) if this pad can't be a keyboard,
 // no computer is listening on the USB cable, or the text doesn't fit.
+// While a game played on the keys is on (Simon, Rhythm, ...), the keys play it. A key set to a toy action
+// (next toy, stop the toy, another toy) keeps that, so there's always a way out; a key set to start this
+// same toy plays it too, or one colour would be missing. The game also stops by itself when left alone.
+bool toyPlaysKey(int i) {
+  if (!toyActive || !game.wantsKeys() || i < 0 || i >= conf.keyCount) return false;
+  const cfg::Action& a = conf.key[i].press;
+  if (a.a == cfg::Act::ToyNext || a.a == cfg::Act::ToyStop || a.a == cfg::Act::ToyLight) return false;
+  if (a.a == cfg::Act::Toy && toy::usable((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0)) != game.mode) return false;
+  return true;
+}
+void keyToToy(int i, uint32_t now) {
+  setPaused(false, false);
+  game.key(i);
+  lastToyInput = now; toyInputs++; lastInputMs = now;
+}
+
 bool runKeyboard(const cfg::Action& a) {
   if (webAct) return false;
 #if HAS_KB
@@ -1521,7 +1539,15 @@ void handleButtons(uint32_t now) {
   }
   for (int i = 0; i < conf.keyCount; i++) {
     if (conf.key[i].pin < 0) continue;
+    bool wasUp = keyBtn[i].stable;
     Press p = keyBtn[i].update(digitalRead(conf.key[i].pin), now, KEY_HOLD_MS);
+    // A game played on the keys: the key going down is a move, at once, and the key's own action waits
+    if (wasUp && !keyBtn[i].stable && toyPlaysKey(i)) {
+      keyToToy(i, now);
+      keyBtn[i].longFired = true;              // nothing more when it's let go or held
+      keyClicks[i].cancel();
+      continue;
+    }
     // A run of quick presses on a key with extra click actions ended (no new press within the double-click time)
     if (uint8_t n = keyClicks[i].poll(now, !keyBtn[i].stable, DOUBLE_CLICK_MS)) { runClicks(i, n); lastInputMs = now; }
     // Saving a preset is guarded so a leaned-on key can't overwrite one: by default it only works
@@ -1877,6 +1903,7 @@ void setupWeb() {
     if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
     int i = d["k"] | -1;
     if (i < 0 || i >= conf.keyCount) { sendOk(false, "No such key"); return; }
+    if (toyPlaysKey(i)) { keyToToy(i, millis()); sendOk(true); return; }   // a game played on the keys
     bool hold = (d["hold"] | false) && conf.key[i].hold.a != cfg::Act::None;
     // Saving over a preset stays guarded like on the pad: a phone can't hold Dial 1 in, so it only
     // works here when "Save from a key's hold" is set to work without Dial 1.

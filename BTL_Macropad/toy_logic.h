@@ -242,6 +242,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
+  // going down comes here (at once, not when it's let go) instead of doing the key's own action.
+  bool wantsKeys() const { return false; }
+  void key(int k) {
+    sinceInput = 0;
+    (void)k;
+  }
+
   // clicks: already sign-corrected and accelerated by the caller
   void input(int clicks) {
     sinceInput = 0;
