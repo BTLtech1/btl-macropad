@@ -426,23 +426,34 @@ function shellyUrl(d,o,act){const b="http://"+d.ip;
   return b+"/relay/"+o.id+"?turn="+act}   // Gen1 and Gen4 take the short form
 // A friendly name from the device's app id: "PlugUSG4" -> "Shelly Plug US", "S2PMG4" -> "Shelly 2PM", "S1G4" -> "Shelly 1"
 function shellyKind(d){const a=(d.app||"").replace(/G\d$/,"").replace(/^Plus/,"Plus ").replace(/^Plug(?=[A-Z])/,"Plug ").replace(/^S(?=\d)/,"");return a?"Shelly "+a:(d.model||"Shelly")}
+function shellySaved(){try{return JSON.parse(localStorage.getItem("shellyFound")||"[]")}catch(e){return[]}}
+function shellySave(f){try{localStorage.setItem("shellyFound",JSON.stringify(f))}catch(e){}}
 function shellyPicker(onAdd,both){const box=el("div",{class:"shbox"}),st=el("div",{class:"sub"}),list=el("div",{}),ticked=new Set();
   const act=el("select",{});act.append(opt("off","Turn off","off"),opt("on","Turn on","off"),opt("toggle","Switch on/off (toggle)","off"));
-  const add=el("button",{class:"sm",hidden:true},both?"Add the ticked ones (off and on)":"Add the ticked ones");let found=[],timer=0;
+  const add=el("button",{class:"sm",hidden:true},both?"Add the ticked ones (off and on)":"Add the ticked ones");let found=shellySaved(),timer=0;
   const go=el("button",{class:"sm",on:{click:async()=>{go.disabled=true;st.textContent="Searching your network…";
     try{const r=await post("/api/shelly/find",{more:found.length>0});if(!r.ok&&r.err!="Already searching"){st.textContent=r.err||"Couldn't search";go.disabled=false;return}}catch(e){st.textContent=e.message;go.disabled=false;return}
     const poll=async()=>{let d;try{d=await api("/api/shelly")}catch(e){timer=setTimeout(poll,1500);return}found=d.devs||[];draw();
       if(d.state=="searching"){st.textContent="Searching your network… "+d.scanned+" of "+d.total+" addresses · "+found.length+" found";timer=setTimeout(poll,800)}
-      else{go.disabled=false;go.textContent="Search again (keeps these)";st.textContent=found.length?"Found "+found.length+" Shelly device"+(found.length>1?"s":"")+". Tick the switches you want.":"No Shelly devices found. Are they on the same Wi-Fi as the pad?";if(found.length)st.textContent+=" One missing? Search again: a device that was asleep usually answers the second time."}};
+      else{go.disabled=false;go.textContent="Search again (keeps these)";shellySave(found);st.textContent=found.length?"Found "+found.length+" Shelly device"+(found.length>1?"s":"")+". Tick the switches you want.":"No Shelly devices found. Are they on the same Wi-Fi as the pad?";if(found.length)st.textContent+=" One missing? Search again: a device that was asleep usually answers the second time."}};
     poll()}}},"Find Shelly devices");
-  function draw(){list.innerHTML="";for(const d of found)for(const o of d.outs){const key=d.ip+"/"+o.k+o.id;
+  function draw(){list.innerHTML="";
+    const keys=[];for(const d of found)for(const o of d.outs)keys.push(d.ip+"/"+o.k+o.id);
+    if(keys.length>1){const all=keys.every(k=>ticked.has(k));
+      list.append(el("button",{class:"sm",style:"margin:4px 0",on:{click:()=>{if(all)ticked.clear();else keys.forEach(k=>ticked.add(k));draw()}}},all?"Untick all":"Tick all"))}
+    for(const d of found)for(const o of d.outs){const key=d.ip+"/"+o.k+o.id;
     const label=(o.name||d.name||shellyKind(d))+(d.outs.length>1&&!o.name?" · output "+(o.id+1):"")+" · "+d.ip;
-    const cb=el("input",{type:"checkbox",checked:ticked.has(key),on:{change:e=>{e.target.checked?ticked.add(key):ticked.delete(key);add.hidden=!ticked.size}}});
+    const cb=el("input",{type:"checkbox",checked:ticked.has(key),on:{change:e=>{e.target.checked?ticked.add(key):ticked.delete(key);draw()}}});
     list.append(el("label",{style:"display:flex;gap:8px;align-items:center;margin:4px 0"},cb,el("span",{},label)))}
     add.hidden=!ticked.size}
   add.onclick=()=>{const pick=[];for(const d of found)for(const o of d.outs)if(ticked.has(d.ip+"/"+o.k+o.id))pick.push([d,o]);
     if(both)onAdd(pick.map(([d,o])=>shellyUrl(d,o,"off")),pick.map(([d,o])=>shellyUrl(d,o,"on")));else onAdd(pick.map(([d,o])=>shellyUrl(d,o,act.value)));
     ticked.clear();draw();st.textContent="Added. Press Save to keep it."};
+  // the last search's results, straight away: from this browser (they survive the pad restarting), then from
+  // the pad if it searched since (another box, another browser)
+  const shown=()=>{if(!found.length)return;draw();go.textContent="Search again (keeps these)";
+    st.textContent="From your last search: "+found.length+" Shelly device"+(found.length>1?"s":"")+". Tick the switches you want, or search again for new ones."};
+  shown();api("/api/shelly").then(d=>{if(d&&d.state=="done"&&d.devs&&d.devs.length&&!go.disabled){found=d.devs;shellySave(found);shown()}}).catch(()=>{});
   box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px"},go),st,list);
   if(!both)box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin-top:4px"},act,add));else box.append(add);
   return box}
