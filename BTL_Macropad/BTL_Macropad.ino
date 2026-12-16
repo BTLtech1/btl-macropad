@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.45.0"
+#define FW_VERSION "1.45.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -71,45 +71,6 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 #else
   #define HAS_KB 0
 #endif
-// ---------- Web addresses, called in the background ----------
-// Shelly plugs and the like. A key can call several, and "All WLED lights" can include them. Calling them
-// one after another in loop() would hold up the dials for seconds when one is unplugged, so a small task
-// calls them from a queue. A failure is counted, and loop() blinks the LED three times for it.
-struct UrlJob { char url[160]; };
-QueueHandle_t urlQ = nullptr;
-volatile uint16_t urlFails = 0;
-void urlTaskFn(void*) {
-  WiFiClient c;
-  UrlJob j;
-  for (;;) {
-    if (xQueueReceive(urlQ, &j, portMAX_DELAY) != pdTRUE) continue;
-    int code = -1;
-    if (WiFi.status() == WL_CONNECTED) {
-      HTTPClient http;
-      http.setConnectTimeout(800); http.setTimeout(2000);
-      if (http.begin(c, j.url)) { code = http.GET(); http.end(); }
-    }
-    Serial.printf("-> %s %d\n", j.url, code);
-    if (code < 200 || code >= 300) urlFails++;
-  }
-}
-// Puts every web address in a list on the queue. False if none could be (not on Wi-Fi, none there, queue full).
-bool queueUrls(const char* list) {
-  if (WiFi.status() != WL_CONNECTED) return false;
-  if (!urlQ) {
-    urlQ = xQueueCreate(16, sizeof(UrlJob));
-    if (!urlQ) return false;
-    if (xTaskCreate(urlTaskFn, "urls", 6144, nullptr, 1, nullptr) != pdPASS) { vQueueDelete(urlQ); urlQ = nullptr; return false; }
-  }
-  int sent = 0;
-  cfg::eachUrl(list, [&](const char* b, size_t len) {
-    UrlJob j; size_t k = len < sizeof(j.url) - 1 ? len : sizeof(j.url) - 1;
-    memcpy(j.url, b, k); j.url[k] = 0;
-    if (xQueueSend(urlQ, &j, 0) == pdTRUE) sent++; else urlFails++;
-  });
-  return sent > 0;
-}
-
 // ---------- Sleep (battery pads) ----------
 // Every board can doze with Wi-Fi off and wake on any key or dial.
 #define HAS_SLEEP 1
@@ -124,6 +85,11 @@ uint32_t lastWebMs = 0;                    // last request from the settings pag
 // One thing to send: a set of keys held together, or a media key. Up here, above the first function, because
 // Arduino writes its list of functions before that point and kbPut() is in it.
 struct KbEv { uint8_t media, mods; uint8_t keys[6]; };   // media: keys[0..1] = the consumer number (0 = let go)
+
+// ---------- Web addresses, called in the background (the functions are with the actions, below) ----------
+struct UrlJob { char url[160]; };
+QueueHandle_t urlQ = nullptr;
+volatile uint16_t urlFails = 0;
 
 // ---------- Tuning ----------
 const int      BRI_STEP         = 8;       // brightness per click (0-255)
@@ -1226,6 +1192,44 @@ bool runKeyboard(const cfg::Action& a) {
   return false;
 #endif
 }
+
+// ---------- Web addresses, called in the background ----------
+// Shelly plugs and the like. A key can call several, and "All WLED lights" can include them. Calling them
+// one after another in loop() would hold up the dials for seconds when one is unplugged, so a small task
+// calls them from a queue. A failure is counted, and loop() blinks the LED three times for it.
+void urlTaskFn(void*) {
+  WiFiClient c;
+  UrlJob j;
+  for (;;) {
+    if (xQueueReceive(urlQ, &j, portMAX_DELAY) != pdTRUE) continue;
+    int code = -1;
+    if (WiFi.status() == WL_CONNECTED) {
+      HTTPClient http;
+      http.setConnectTimeout(800); http.setTimeout(2000);
+      if (http.begin(c, j.url)) { code = http.GET(); http.end(); }
+    }
+    Serial.printf("-> %s %d\n", j.url, code);
+    if (code < 200 || code >= 300) urlFails++;
+  }
+}
+// Puts every web address in a list on the queue. False if none could be (not on Wi-Fi, none there, queue full).
+bool queueUrls(const char* list) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!urlQ) {
+    urlQ = xQueueCreate(16, sizeof(UrlJob));
+    if (!urlQ) return false;
+    if (xTaskCreate(urlTaskFn, "urls", 6144, nullptr, 1, nullptr) != pdPASS) { vQueueDelete(urlQ); urlQ = nullptr; return false; }
+  }
+  int sent = 0;
+  cfg::eachUrl(list, [&](const char* b, size_t len) {
+    UrlJob j; size_t k = len < sizeof(j.url) - 1 ? len : sizeof(j.url) - 1;
+    memcpy(j.url, b, k); j.url[k] = 0;
+    if (xQueueSend(urlQ, &j, 0) == pdTRUE) sent++; else urlFails++;
+  });
+  return sent > 0;
+}
+
+
 
 // "All WLED lights" on or off: the other lights too, when that's switched on in Settings.
 void otherLights(bool on) {
