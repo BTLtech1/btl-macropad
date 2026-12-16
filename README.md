@@ -14,7 +14,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 ## Features
 
 - **Settings page on the pad** (`http://btl-macropad-xxxx.local`): each key gets a press action and a hold action, and each dial gets turn, push and hold actions.
-  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off (optionally your Shelly plugs too, under Settings → Other lights), one light on/off, sleep timer, pause, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, call any web address (Shelly switches, etc.), custom WLED JSON., call web addresses (several per key, such as Shelly plugs)
+  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off (optionally your Shelly plugs too, under Settings → Other lights), one light on/off, sleep timer, pause, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, custom WLED JSON, and call web addresses (several per key: Shelly plugs, Home Assistant and more, see [Beyond WLED](#beyond-wled-smart-plugs-home-assistant-and-more)). **+ And also** gives a press or hold more than one action.
   - Dials can turn: brightness, the light toy, effect speed, step through effects or palettes, or one of the effect's other settings (intensity, custom 1-3). For WLED's PS Hourglass, "custom 1" with 32 per click steps through its colour modes.
   - A **Test** button next to every action. Preset, effect and palette names are read from your light.
 - **Finds WLED lights** on your network automatically. "All lights on/off" reaches every one.
@@ -121,10 +121,29 @@ polarity before the cell goes in. Not tried on a real board yet (December 2026).
 
 The pad can keep up to 12 light patterns from the [BTL Patterns](https://btlstudios.org/patterns/) library and play them by itself: no page open, no internet.
 
-- **Save one:** on a pattern's page on the website, press **Save to my pad**. Your pad's page opens and stores it. With no internet where the pad is, download the pattern's **Board file (.btlp)** on the website first and load it on the pad's page (Patterns and toys, **Load a board file**).
+- **Save one:** on a pattern's page on the website, press **Copy for my pad**, then paste it into the **Paste** box on your pad's page (quickest). Or press **Save to my pad**: your pad's page opens and stores it. With no internet where the pad is, download the pattern's **Board file (.btlp)** on the website first and load it on the pad's page (Patterns and toys, **Load a board file**).
 - **Play one:** press **Play** next to it on the pad's page, or give a key the action **Next stored pattern** to step through them from the pad.
 - It plays where the light toy plays (same light, same part of the strip). A key for another look, the toy, or Stop ends it.
 - The pad and the lights still need to be on the same Wi-Fi network: the pad sends the picture to WLED over it.
+
+## Beyond WLED: smart plugs, Home Assistant and more
+
+A key's **Call web addresses** action reaches anything on your home network that you can control by opening a
+web address, so the pad isn't only for WLED. With **+ And also**, one press can do several of these at once.
+
+- **Smart plugs and switches.** Shelly (`http://<ip>/rpc/Switch.Toggle?id=0`), Tasmota
+  (`http://<ip>/cm?cmnd=Power%20Toggle`), ESPHome with its web page on (POST to `http://<ip>/switch/<name>/toggle`).
+  The all-lights keys can switch your plugs too: Settings → Other lights.
+- **Home Assistant: almost anything else.** In Home Assistant, make an automation with a **Webhook** trigger, then
+  give a pad key **Call web addresses** with method **POST** to `http://homeassistant.local:8123/api/webhook/<your-id>`.
+  That one key can now do whatever Home Assistant can: turn the TV off, set a Hue scene, change the thermostat,
+  pause Sonos, open the garage, send your phone a message. Webhooks need no password, which is what makes this
+  work. **Node-RED** (an "http in" node) or a small script on a computer works the same way.
+- **More WLED.** Lights the pad doesn't list, or WLED commands it has no action for:
+  `http://<light>/win&PL=3` (playlist 3), `&T=2` (on/off), `&A=60` (brightness).
+
+Limits: plain `http://` on your home network only (no `https://`, so not cloud services like IFTTT), no passwords
+(a device with login protection on won't answer), and the pad doesn't read the reply.
 
 ## Wiring
 
