@@ -46,7 +46,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
     <span slot="unsupported">Your browser can't install from a web page. Use <b>Chrome</b> or <b>Edge</b> on a computer.</span>
     <span slot="not-allowed">This page has to be opened over https.</span>
   </esp-web-install-button>
-  <p class="sub">Works with an <b>ESP32 DevKit</b> (30 or 38 pin), an <b>ESP32-C3 SuperMini</b> and others. If yours isn't compatible, <a href="https://github.com/BTLtech1/btl-macropad/issues/new" target="_blank" rel="noopener">open a ticket on GitHub</a> and I'll try to fix it.</p>
+  <p class="sub">Works with an <b>ESP32 DevKit</b> (30 or 38 pin), an <b>ESP32-C3 SuperMini</b>, <b>ESP32-S3</b> boards (SuperMini, DevKit, LILYGO T-Energy-S3) and others. If yours isn't compatible, <a href="https://github.com/BTLtech1/btl-macropad/issues/new" target="_blank" rel="noopener">open a ticket on GitHub</a> and I'll try to fix it.</p>
 </section>
 
 <h2>How to install</h2>
@@ -58,6 +58,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
   <li>Click <b>Visit device</b>, or open <code>http://btl-macropad-xxxx.local</code> (the last 4 letters are shown in the installer), and set up your buttons.</li>
 </ol>
 <p class="sub">No port shown? Install the <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a> or <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340</a> USB driver for your board. Stuck on "Connecting", or the board keeps resetting? Hold the board's <b>BOOT</b> button, press and let go of <b>RESET</b> (RST) while you keep holding BOOT, then let go of BOOT and click Install again. No RESET button? Hold BOOT while you plug the cable in. When the install is done, press RESET once (or unplug and plug it back in) to start the pad.</p>
+<p class="sub"><b>ESP32-S3 boards:</b> if yours has two USB sockets, use the one marked <b>USB</b>, not COM or UART. That one shows up as "USB JTAG/serial", answers the Wi-Fi question at the end, and lets the pad type as a USB keyboard. To <b>reinstall</b> on an S3 that already runs the pad, put it in install mode first: hold BOOT, press and let go of RESET, let go of BOOT, then click Install.</p>
 <p><b>Brightness dial does nothing on a long strip?</b> That's WLED's power limit, not the pad. In WLED open <b>Config → LED &amp; Hardware</b> (LED Preferences in older WLED) and find <b>Maximum PSU Current</b>. It starts low (often 850 mA), which keeps a long strip dim no matter where the dial is. Set it to your power supply's rating minus about 10% (a 20 A supply: about 18000 mA), never more than the supply and wires can carry. On a USB charger, leave it near the charger's rating.</p>
 <p class="sub">No computer handy? After installing, the pad also makes its own Wi-Fi network called <b>BTL-Macropad-xxxx</b>. Join it from a phone and a setup page opens.</p>
 
@@ -119,14 +120,16 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 </table>
 <p><img src="wiring-esp32.png" alt="Wiring diagram for the ESP32 DevKit"></p>
 <p class="sub">ESP32-C3 SuperMini default: Dial 1 = 0 / 1 / push 3, Dial 2 = 4 / 5 / push 6, Keys 1-4 = 7, 10, 20, 21.</p>
+<p class="sub">ESP32-S3 default (SuperMini, DevKit and others): Dial 1 = 4 / 5 / push 6, Dial 2 = 7 / 8 / push 9, Keys 1-9 = 10 to 18. Safe pins are 1, 2, 4 to 18 and 21. Avoid 0 (the BOOT button) and 3, and leave 19 and 20 alone: they are the USB socket.</p>
 <h2>How many dials and keys fit</h2>
 <p>Each dial uses 3 pins and each key uses 1.</p>
 <table>
 <tr><th>Board</th><th>Fits</th></tr>
 <tr><td>ESP32 DevKit (15 safe pins)</td><td>2 dials + 9 keys, 1 dial + 12 keys, or 15 keys</td></tr>
 <tr><td>ESP32-C3 SuperMini (10 safe pins)</td><td>2 dials + 4 keys, 1 dial + 7 keys, or 10 keys</td></tr>
+<tr><td>ESP32-S3 (18 safe pins)</td><td>2 dials + 12 keys, 1 dial + 15 keys, or 15 keys (the pad takes up to 15 keys)</td></tr>
 </table>
-<p class="sub">More keys than pins? A key matrix (rows and columns, one diode per key) could fit up to 56 keys on an ESP32 or 25 on a SuperMini, but the firmware doesn't support it yet. <a href="https://github.com/BTLtech1/btl-macropad/issues">Request it on GitHub</a> if you'd use it.</p>
+<p class="sub">More keys than pins? A key matrix (rows and columns, one diode per key) could fit up to 56 keys on an ESP32, 25 on a C3 SuperMini or 81 on an S3, but the firmware doesn't support it yet. <a href="https://github.com/BTLtech1/btl-macropad/issues">Request it on GitHub</a> if you'd use it.</p>
 
 <h2>Updating</h2>
 <p>Open the pad's settings page (the address is printed at the top of it, like <code>btl-macropad-xxxx.local</code>). When a new version is out it shows <b>Update ready</b> at the top: tap <b>Update now</b> and the pad downloads and installs it over Wi-Fi by itself, keeping all your settings. You can also check any time from <b>Settings → Update firmware → Check for updates</b>.</p>
@@ -134,6 +137,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 <ul>
   <li><a href="firmware/btl-macropad-esp32-update.bin" download>ESP32 DevKit update (.bin)</a></li>
   <li><a href="firmware/btl-macropad-c3-update.bin" download>ESP32-C3 SuperMini update (.bin)</a></li>
+  <li><a href="firmware/btl-macropad-s3-update.bin" download>ESP32-S3 update (.bin)</a></li>
 </ul>
 <p class="sub">In WLED, keep <b>Config → Sync Interfaces → Receive UDP realtime</b> ticked so the light toy can show. Source, wiring and build guide: <a href="https://github.com/BTLtech1/btl-macropad">github.com/BTLtech1/btl-macropad</a>. MIT licensed, by BTL.</p>
 </main></body></html>

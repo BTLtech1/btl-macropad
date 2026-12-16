@@ -249,4 +249,26 @@ struct Button {
   }
 };
 
+// Counts quick presses of one key, for keys with extra click actions (2 to 5 presses).
+// click() is called when a press is let go; it returns how many presses to act on now, or 0 to wait for
+// another. A key with no extra clicks (most = 1) acts on every press at once, so it never waits; one that
+// has them acts at once when it reaches its highest count. poll() runs every pass and ends the wait when
+// `windowMs` pass after the last release without the key going down again (down = held at this moment), so
+// a slow, deliberate press still counts as part of the run.
+struct Clicker {
+  uint8_t count = 0;
+  uint32_t lastMs = 0;
+  uint8_t click(uint32_t now, int most) {
+    if (count < 255) count++;
+    lastMs = now;
+    if (most <= 1 || count >= most) { uint8_t c = count; count = 0; return c; }
+    return 0;
+  }
+  uint8_t poll(uint32_t now, bool down, uint32_t windowMs) {
+    if (!count || down || now - lastMs < windowMs) return 0;
+    uint8_t c = count; count = 0; return c;
+  }
+  void cancel() { count = 0; }
+};
+
 }  // namespace panel

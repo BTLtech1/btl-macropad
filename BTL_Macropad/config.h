@@ -40,6 +40,7 @@ enum class Act : uint8_t {
   Keys,        // USB keyboard (ESP32-S3 pads): text = a shortcut such as "ctrl+shift+m"
   Type,        // USB keyboard: body = text to type (US keyboard layout)
   Media,       // USB keyboard: text = "volup", "voldown", "mute", "play", "next", "prev", "stop"
+  BtlMusic,    // n = toy::Mode::Music or MusicBars: the lights follow the BTL Music app (on a computer on this Wi-Fi); press again to go back
   Count
 };
 
@@ -68,6 +69,7 @@ static const ActInfo ACTS[] = {
   {Act::Pause,       "pause",    "Pause / resume motion (toy and all lights)"},
   {Act::Note,        "note",     "Notepad: remember this look"},
   {Act::Music,       "music",    "WLED music effect on/off"},
+  {Act::BtlMusic,    "btlmusic", "BTL Music on/off"},
   {Act::Mirror,      "mirror",   "Other lights copy the main light (on/off)"},
   {Act::Aim,         "aim",      "Which light: step to the next (hold + key 1-9 = jump to it)"},
   {Act::AimLight,    "aimlight", "Which light: pick one"},
@@ -339,12 +341,26 @@ struct Key {
   Action press, hold;
 };
 
+// Extra click actions: 2 to 5 quick presses of a key, each its own action. They live in one shared list for the
+// whole pad (at most MAX_CLICKS), not in every Key: an Action is ~300 bytes and the Config is kept twice, so four
+// more per key would cost ~36 KB of RAM, too much for the classic ESP32. In the settings file they sit under
+// their key ("clicks": [{"c": 2, "do": {...}}]), so deleting or moving keys on the page can't mix them up.
+const int MAX_CLICKS = 15;
+const int MIN_CLICK_N = 2, MAX_CLICK_N = 5;
+struct Clicks {
+  int8_t key = -1;              // which key (index into Config::key)
+  uint8_t n = 2;                // how many quick presses
+  Action act;
+};
+
 struct Config {
   int8_t led = 2;
   bool ledInv = false;          // C3 SuperMini LED is on when LOW
   Dial dial[2];
   uint8_t keyCount = 0;
   Key key[MAX_KEYS];
+  uint8_t clickCount = 0;       // extra click actions in use (see Clicks)
+  Clicks clicks[MAX_CLICKS];
   uint8_t toyMode = 0;
   int8_t toyTarget = 0;         // 0-3 = that light only, -1 = all lights (same picture), -2 = all as one long strip
   bool toyFlip = false;         // draw the toy end for end (LED 0 and the last LED swap places)
@@ -377,6 +393,18 @@ struct Config {
   uint8_t lightCount = 0;
   Config() { for (auto& l : lights) l[0] = 0; for (auto& w : walls) w[0] = 0; memset(toyOrder, 0, sizeof(toyOrder)); }
 };
+
+// The most quick presses key `k` has an action for: 1 when it has no extra clicks (then a press acts at once).
+inline int maxClicksFor(const Config& c, int k) {
+  int m = 1;
+  for (int i = 0; i < c.clickCount; i++) if (c.clicks[i].key == k && c.clicks[i].n > m) m = c.clicks[i].n;
+  return m;
+}
+// Key `k`'s action for `n` quick presses (n >= 2), or nullptr if it has none.
+inline const Clicks* clicksFor(const Config& c, int k, int n) {
+  for (int i = 0; i < c.clickCount; i++) if (c.clicks[i].key == k && c.clicks[i].n == n) return &c.clicks[i];
+  return nullptr;
+}
 
 // "120, 240" -> {120, 240}: the LED numbers in a light's corner list, at most `max` of them; returns how many
 inline int parseWalls(const char* s, int* out, int max) {
@@ -519,6 +547,14 @@ inline void toJson(const Config& c, JsonDocument& doc) {
     k["name"] = c.key[i].name;
     actionToJson(c.key[i].press, k["press"].to<JsonObject>());
     actionToJson(c.key[i].hold, k["hold"].to<JsonObject>());
+    JsonArray X;                               // only keys that have extra clicks get a "clicks" list
+    for (int j = 0; j < c.clickCount; j++) {
+      if (c.clicks[j].key != i) continue;
+      if (X.isNull()) X = k["clicks"].to<JsonArray>();
+      JsonObject o = X.add<JsonObject>();
+      o["c"] = c.clicks[j].n;
+      actionToJson(c.clicks[j].act, o["do"].to<JsonObject>());
+    }
   }
 }
 
@@ -594,14 +630,30 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   }
   if (doc["keys"].is<JsonArrayConst>()) {
     c.keyCount = 0;
+    c.clickCount = 0;                          // a keys list carries its keys' extra clicks: start them afresh too
     for (JsonVariantConst k : doc["keys"].as<JsonArrayConst>()) {
       if (c.keyCount >= MAX_KEYS) break;
+      int ki = c.keyCount;
       Key& x = c.key[c.keyCount++];
       x = Key();
       x.pin = k["pin"] | -1;
       copyStr(x.name, sizeof(x.name), k["name"] | "");
       actionFromJson(k["press"], x.press);
       actionFromJson(k["hold"], x.hold);
+      // Extra clicks: 2-5 presses only, one action per count per key, an empty action skipped, and never more
+      // than MAX_CLICKS in all (a hand-edited or older file can't overflow the list).
+      if (!k["clicks"].is<JsonArrayConst>()) continue;
+      for (JsonVariantConst o : k["clicks"].as<JsonArrayConst>()) {
+        if (c.clickCount >= MAX_CLICKS) break;
+        int n = o["c"] | 0;
+        if (n < MIN_CLICK_N || n > MAX_CLICK_N || clicksFor(c, ki, n)) continue;
+        Clicks& e = c.clicks[c.clickCount];
+        e = Clicks();
+        e.key = (int8_t)ki; e.n = (uint8_t)n;
+        actionFromJson(o["do"], e.act);
+        if (e.act.a == Act::None) continue;
+        c.clickCount++;
+      }
     }
   }
 }
@@ -717,6 +769,12 @@ inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
     if (!urlOk(c.key[i].press, what) || !urlOk(c.key[i].hold, what)) return false;
   }
   if (!urlsOk(c.otherOff, bad, sizeof bad) || !urlsOk(c.otherOn, bad, sizeof bad)) { snprintf(err, cap, "Other lights: \"%s\" isn't a web address (start it with http://)", bad); return false; }
+  for (int i = 0; i < c.clickCount; i++) {
+    const Clicks& e = c.clicks[i];
+    if (e.key < 0 || e.key >= c.keyCount) continue;
+    snprintf(what, sizeof(what), "%.24s, %d clicks", c.key[e.key].name[0] ? c.key[e.key].name : "Key", e.n);
+    if (!kbOk(e.act, what) || !urlOk(e.act, what)) return false;
+  }
   if (c.batPin >= 0) {                       // the battery pin: one that can measure while Wi-Fi is on, and free
     if (!batPinOk(b, c.batPin)) { snprintf(err, cap, "Battery level: GPIO %d can't measure a voltage on the %s", c.batPin, b.name); return false; }
     if (c.batPin == c.led) { snprintf(err, cap, "Battery level: GPIO %d is the LED", c.batPin); return false; }

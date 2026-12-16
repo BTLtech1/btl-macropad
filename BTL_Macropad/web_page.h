@@ -11,6 +11,7 @@ static const char WEB_PAGE[] = R"BTLPAGE(<!doctype html>
 @media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--ink:#ececec;--mute:#9a9a9a;--line:#333;--acc:#5aa9ff;--ok:#4cc26a;--bad:#ff6b6b;--hi:#6b5500}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{padding:16px;border-bottom:1px solid var(--line);background:var(--card)}
+a{color:var(--acc)}a:visited{color:var(--acc)}
 h1{margin:0;font-size:20px;letter-spacing:.2px}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:0 0 8px}
 .sub{color:var(--mute);font-size:13px}main{max-width:820px;margin:0 auto;padding:12px 16px 120px}
 section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin:12px 0}
@@ -27,6 +28,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:
 button.sm{padding:4px 9px;font-size:13px}button.bad{color:var(--bad)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.row>button{flex:0 0 auto}
 .act{border-left:3px solid var(--line);padding-left:9px;margin-top:8px}
+.cladd{border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin-top:10px}.cladd .act{border-left:0;padding-left:0}.cladd>button{margin-top:8px}
 .chk{display:flex;gap:6px;align-items:center;margin-top:8px;color:var(--ink);font-size:14px}
 details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 .pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
@@ -220,7 +222,7 @@ function goByNumber(ip){
   location.replace("http://"+ip+location.pathname+qs+location.hash);
 }
 const $=s=>document.querySelector(s);
-const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["patnext","Next stored pattern (saved on this pad)"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["mirror","Other lights copy the main light (on/off)"],["aim","Which light: step to the next (hold + key 1-9 = jump to it)"],["aimlight","Which light: pick one"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"],["keys","Keyboard: press a shortcut"],["type","Keyboard: type text"],["media","Keyboard: volume / media key"]];
+const ACTS=[["none","Nothing"],["preset","WLED preset"],["save","Save current look to preset"],["cycle","Cycle through presets"],["all","All WLED lights on/off"],["allon","All WLED lights on"],["alloff","All WLED lights off"],["light","One light on/off"],["bri","Set brightness"],["color","Set color"],["fx","Set effect"],["fxnext","Next effect"],["fxprev","Previous effect"],["pal","Set palette"],["toy","Start light toy"],["toynext","Next toy mode"],["toystop","Stop light toy"],["patnext","Next stored pattern (saved on this pad)"],["toylight","Toy: next light (or all)"],["sleep","Sleep timer: all lights off after a set time"],["pause","Pause / resume motion (toy and all lights)"],["note","Notepad: remember this look"],["music","WLED music effect on/off"],["btlmusic","BTL Music on/off"],["mirror","Other lights copy the main light (on/off)"],["aim","Which light: step to the next (hold + key 1-9 = jump to it)"],["aimlight","Which light: pick one"],["url","Call a web address (Shelly, etc.)"],["json","Custom WLED command"],["keys","Keyboard: press a shortcut"],["type","Keyboard: type text"],["media","Keyboard: volume / media key"]];
 const KBACT=["keys","type","media"],MEDIA=[["volup","Volume up"],["voldown","Volume down"],["mute","Mute"],["play","Play / pause"],["next","Next track"],["prev","Previous track"],["stop","Stop"]];
 const KBNOTE="Only on a pad that's plugged into the computer with its USB cable. Only a real press on the pad sends keys: Test and the pad on this page don't.";
 const ROLES=[["none","Nothing"],["bri","Brightness"],["toy","Light toy (move the light)"],["speed","Effect speed"],["fx","Step through effects"],["pal","Step through palettes"],["ix","Effect setting: intensity"],["c1","Effect setting: custom 1 (e.g. Hourglass colours)"],["c2","Effect setting: custom 2"],["c3","Effect setting: custom 3"],["vol","Computer volume (USB keyboard)"]];
@@ -240,7 +242,8 @@ function touch(){dirty=true;msg("Unsaved changes","");budget();if(C){renderPad()
 function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(p=>{if(p>=0)used.add(p)}));C.keys.forEach(k=>{if(k.pin>=0)used.add(k.pin)});
   const safe=M.ok.length,free=M.ok.filter(p=>!used.has(p)).length,b=$("#budget");b.innerHTML="";
   b.append(el("b",{},"Pins: "+used.size+" in use, "+free+" safe pin"+(free==1?"":"s")+" free on this "+M.boardName+". "),
-    "Each dial uses 3 pins, each key uses 1, so this board fits 2 dials + "+(safe-6)+" keys, 1 dial + "+(safe-3)+" keys, or "+safe+" keys. ",
+    // the pad takes at most M.maxKeys keys, whatever the pins would allow (an S3 has 18 safe pins, the limit is 15)
+    (()=>{const mk=M.maxKeys||15,f=n=>Math.min(mk,n);return "Each dial uses 3 pins, each key uses 1, so this board fits 2 dials + "+f(safe-6)+" keys, 1 dial + "+f(safe-3)+" keys, or "+f(safe)+" keys"+(safe>mk?" (the pad takes up to "+mk+" keys)":"")+". "})(),
     "Want more keys than pins? A key matrix (keys wired in rows and columns, one diode per key) could fit up to "+(Math.floor(safe/2)*Math.ceil(safe/2))+", but it isn't supported yet: ",
     el("a",{href:"https://github.com/BTLtech1/btl-macropad/issues",target:"_blank"},"request it on GitHub"),".")}
 // Patterns: "Play on my lights" on the BTL Patterns website opens this page at #patterns/<route>. A hidden
@@ -318,7 +321,7 @@ function numSel(list,val,set,first){// list: array of names (index=id) or object
   if(!has)s.prepend(opt(val,val+": (not found)",val));return s}
 function actEditor(a,title,testable){
   const box=el("div",{class:"act"});const params=el("div");
-  const type=el("select",{on:{change:e=>{a.t=e.target.value;a.n=a.t=="bri"?128:1;delete a.s;delete a.s2;delete a.b;if(a.t=="url")a.s2="GET";if(a.t=="json")a.s2="main";if(a.t=="color")a.s="FF8800";if(a.t=="toy")a.n=0;if(a.t=="sleep")a.n=45;if(a.t=="media")a.s="volup";draw();touch()}}});
+  const type=el("select",{on:{change:e=>{a.t=e.target.value;a.n=a.t=="bri"?128:1;delete a.s;delete a.s2;delete a.b;if(a.t=="url")a.s2="GET";if(a.t=="json")a.s2="main";if(a.t=="color")a.s="FF8800";if(a.t=="toy")a.n=0;if(a.t=="btlmusic")a.n=19;if(a.t=="sleep")a.n=45;if(a.t=="media")a.s="volup";draw();touch()}}});
   for(const[i,t]of ACTS)if(!KBACT.includes(i)||(M&&M.kb)||a.t==i)type.append(opt(i,t,a.t||"none"));
   function draw(){params.innerHTML="";const t=a.t||"none";
     if(t=="preset"||t=="save"){params.append(el("label",{},"Preset"),numSel(PRE,a.n||1,v=>a.n=v,1))}
@@ -334,6 +337,9 @@ function actEditor(a,title,testable){
     if(t=="music"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});if(!a.n)a.n=132;MUSICFX.forEach(([i,n])=>s.append(opt(i,n,a.n)));
       params.append(el("label",{},"Music effect"),s,el("div",{class:"sub"},"Press once and every light switches to this effect and listens for sound; press again and they go back to what they were showing. The first press also switches on \"receive sound\" in each light's own WLED settings, so nobody has to open them. The sound has to come from somewhere: an app on a computer that streams what it's playing to the lights, or a WLED light with a microphone set to send. The pad's LED blinks twice for on, once for off, three times if no light could do it (needs WLED 0.15 or newer on an ESP32)."))}
     if(t=="toy"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});toyOpts(s,a.n||0);params.append(el("label",{},"Mode"),s)}
+  // BTL Music on/off: the light toy's two music modes (19 = Music, 20 = Music bars, as in toy_logic.h)
+  if(t=="btlmusic"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});if(a.n!=20)a.n=19;[[19,"Music: kicks, claps and chords each get their own light"],[20,"Music bars: level bars, bass to treble"]].forEach(([i,n])=>s.append(opt(i,n,a.n)));
+    params.append(el("label",{},"Show it as"),s,el("div",{class:"sub",style:"margin-top:4px"},"Press once and the lights follow the BTL Music app on your computer; press again and they go back to what they were showing. The app has to be running on a computer on the same Wi-Fi. The pad's LED blinks twice for on, once for off, three times if it can't hear the app."))}
     if(t=="url"){const m=el("select",{on:{change:e=>{a.s2=e.target.value;if(a.s2=="POST"){a.s=(urlLines(a.s)[0]||"");a.b=""}draw();touch()}}});m.append(opt("GET","GET",a.s2),opt("POST","POST",a.s2));
       if(a.s2=="POST"){params.append(el("label",{},"Web address"),el("input",{type:"text",value:a.s||"",maxlength:95,placeholder:"http://192.168.1.50/relay/0?turn=toggle",on:{input:e=>{a.s=e.target.value;touch()}}}),el("label",{},"Method"),m,
         el("label",{},"Body (optional)"),el("textarea",{value:a.b||"",on:{input:e=>{a.b=e.target.value;touch()}}}))}
@@ -355,8 +361,10 @@ function actEditor(a,title,testable){
   box.append(head,params);return box}
 async function test(a){try{const r=await post("/api/test",a);msg(r.ok?"Test sent":"Test failed: "+(r.err||"no reply"),r.ok?"ok":"err")}catch(e){msg("Test failed: "+e.message,"err")}}
 function renderLights(){setTimeout(renderTarget,0);const d=$("#lights");d.innerHTML="";if(!C.lights.length)d.append(el("div",{class:"sub",style:"margin-top:8px"},"No lights yet. Add one or use Find lights."));
-  C.lights.forEach((h,i)=>{d.append(el("div",{class:"row",style:"margin-top:8px"},el("input",{type:"text",value:h,placeholder:"192.168.1.50",on:{input:e=>{C.lights[i]=e.target.value.trim();touch()}}}),el("button",{class:"sm",on:{click:()=>{C.lights.splice(i,1);renderLights();touch()}}},"Remove")));
+  C.lights.forEach((h,i)=>{d.append(el("div",{class:"row",style:"margin-top:8px"},el("input",{type:"text",value:h,placeholder:"192.168.1.50",on:{input:e=>{C.lights[i]=e.target.value.trim();touch()}}}),h&&NAMES[h]!==undefined?el("button",{class:"sm",title:"Give this light a name. It's saved on the light, so the WLED app shows it too",on:{click:()=>renameLight(h)}},"Rename"):null,el("button",{class:"sm",on:{click:()=>{C.lights.splice(i,1);renderLights();touch()}}},"Remove")));
     if(h&&(NAMES[h]||LEDS[h]))d.append(el("div",{class:"sub",style:"margin-top:2px"},(i==0?"Main light · ":"Light "+(i+1)+" · ")+(NAMES[h]||"")+(LEDS[h]?" · "+LEDS[h]+" LEDs":"")))})}
+async function renameLight(h){const n=prompt("A name for this light (it's saved on the light, so the WLED app shows it too):",NAMES[h]||"");if(n===null||!n.trim())return;
+  try{const r=await post("/api/lights/rename",{ip:h,name:n.trim()});if(!r.ok){msg(r.err||"Couldn't rename it","err");return}gotNames(r);msg("Renamed","ok")}catch(e){msg("Couldn't rename it: "+e.message,"err")}}
 function addLight(){if(C.lights.length>=4){msg("Up to 4 lights","err");return}C.lights.push("");renderLights();touch()}
 async function findLights(){$("#found").textContent="Searching…";try{const r=await post("/api/discover",{});FOUND=r.found||[];gotNames(r);showFound()}catch(e){$("#found").textContent="Search failed"}}
 function gotNames(r){const n=JSON.stringify([r.names||{},r.ledCounts||{}]);if(n==gotNames.last)return;gotNames.last=n;NAMES=r.names||{};LEDS=r.ledCounts||{};if(C&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#strips")))renderStrips();
@@ -375,12 +383,33 @@ function renderDials(){const d=$("#dials");d.innerHTML="";C.dials.forEach((x,i)=
     el("label",{class:"chk"},el("input",{type:"checkbox",checked:!!x.rev,on:{change:e=>{x.rev=e.target.checked;touch()}}}),"Reverse direction"),
     actEditor(x.push,"Push",true),actEditor(x.hold,"Hold (1.2 s)",true),
     el("details",{},el("summary",{},"Wiring"),el("label",{},"A pin"),pinSel(x.a,v=>x.a=v),el("label",{},"B pin"),pinSel(x.b,v=>x.b=v),el("label",{},"Push pin"),pinSel(x.sw,v=>x.sw=v))))});applySel()}
-function renderKeys(){const d=$("#keys");d.innerHTML="";C.keys.forEach((k,i)=>{const sum=el("summary",{},"Wiring: "+pinName(k.pin));
+// Extra presses: 2 to 5 quick presses of a key, each its own action (k.clicks = [{c:2,do:{...}}]). The pad keeps
+// at most M.maxClicks of them across all keys. A key with any waits a moment after a press to see if another
+// comes; keys without them still act at once. An entry left on "Nothing" is dropped on Save.
+function clicksEditor(k){
+  const max=(M&&M.maxClicks)||15,total=C.keys.reduce((s,x)=>s+((x.clicks||[]).length),0),box=el("div",{class:"act"});
+  const list=(k.clicks||[]).sort((a,b)=>a.c-b.c);
+  box.append(el("b",{},"More presses"),el("div",{class:"sub",style:"margin:2px 0 6px"},
+    "Give this key something else to do on 2 to 5 quick presses. A key with these waits a moment (about a third of a second) after a press to see if another is coming; keys without them react at once. Up to "+max+" across the whole pad ("+(max-total)+" left)."));
+  list.forEach((e,j)=>box.append(actEditor(e.do,e.c+" quick presses",true),
+    el("button",{class:"sm bad",style:"margin:2px 0 8px",on:{click:()=>{list.splice(j,1);if(!list.length)delete k.clicks;renderKeys();touch()}}},"Remove "+e.c+" presses")));
+  // Adding one: pick how many presses and what they do first, then Add (so nothing changes shape under the pointer).
+  // The half-made one is kept aside (CLDRAFT), not in the settings, until Add.
+  const free=[2,3,4,5].filter(n=>!list.some(e=>e.c==n));
+  if(free.length&&total<max){const d=CLDRAFT.get(k)||{c:free[0],do:{t:"none",n:1}};if(!free.includes(d.c))d.c=free[0];CLDRAFT.set(k,d);
+    const pick=el("select",{on:{change:e=>{d.c=+e.target.value}}});for(const n of free)pick.append(opt(n,n+" quick presses",d.c));
+    const add=el("button",{class:"sm",on:{click:()=>{if(d.do.t=="none"){msg("Pick what "+d.c+" quick presses should do, then Add","err");return}
+      (k.clicks=k.clicks||[]).push({c:d.c,do:d.do});CLDRAFT.delete(k);renderKeys();touch()}}},"Add");
+    box.append(el("div",{class:"cladd"},el("label",{},"Add another"),pick,actEditor(d.do,"does",false),add))}
+  else if(free.length)box.append(el("div",{class:"sub"},"All "+max+" extra presses are in use on this pad. Remove one from another key to add one here."));
+  return box}
+const CLDRAFT=new WeakMap();
+function renderKeys(){const d=$("#keys");d.innerHTML="";C.keys.forEach((k,i)=>{const sum=el("summary",{},"Wiring: "+pinName(k.pin)),wired=el("span",{class:"sub",style:"flex:1"},"Wired to "+pinName(k.pin));
   const det=el("button",{class:"sm",title:"Then press the real key on the pad",on:{click:()=>{learn=(learn===i?null:i);renderKeys();if(learn!==null)msg("Now press the real key on the pad…","")}}},learn===i?"Waiting: press the key on the pad… (cancel)":"Detect pin");
   d.append(el("div",{class:"ctl","data-id":"k"+i},el("h3",{},"Key "+(i+1)),el("div",{class:"row"},el("input",{type:"text",value:k.name||"",placeholder:"Key "+(i+1),on:{input:e=>{k.name=e.target.value;touch()}}}),el("button",{class:"sm bad",title:"Remove key",on:{click:()=>{C.keys.splice(i,1);SEL=null;learn=null;renderKeys();touch()}}},"✕")),
-    actEditor(k.press,"Press",true),actEditor(k.hold,"Hold (1.5 s)",true),
-    el("div",{class:"row",style:"margin-top:8px"},el("span",{class:"sub",style:"flex:1"},"Wired to "+pinName(k.pin)),det),
-    el("details",{},sum,el("label",{},"Pin"),pinSel(k.pin,v=>{k.pin=v;sum.textContent="Wiring: "+pinName(v)}))))});
+    actEditor(k.press,"Press",true),actEditor(k.hold,"Hold (1.5 s)",true),clicksEditor(k),
+    el("div",{class:"row",style:"margin-top:8px"},wired,det),
+    el("details",{},sum,el("label",{},"Pin"),pinSel(k.pin,v=>{k.pin=v;sum.textContent="Wiring: "+pinName(v);wired.textContent="Wired to "+pinName(v)}))))});
   $("#addKey").disabled=C.keys.length>=(M.maxKeys||15);budget();applySel()}
 function addKey(){if(C.keys.length>=(M.maxKeys||15))return;const n=C.keys.length+1;C.keys.push({pin:-1,name:"Key "+n,press:{t:"preset",n:n},hold:{t:"none",n:1}});SEL="k"+(n-1);renderKeys();touch()}
 // Which key or dial is open for editing (clicked in the picture), and "Detect pin" waiting for a key press

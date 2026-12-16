@@ -284,6 +284,48 @@ int main() {
     copyStr(c.otherOn, sizeof c.otherOn, "turn it on");
     CHECK(!validate(c, board("esp32"), err, sizeof err) && strstr(err, "Other lights")); }
 
+  // BTL Music on/off: its saved name works both ways, it isn't a keyboard action, and every action has a name
+  { CHECK(actFromId("btlmusic") == Act::BtlMusic && strcmp(actId(Act::BtlMusic), "btlmusic") == 0 && !actIsKeyboard(Act::BtlMusic));
+    for (int i = 1; i < (int)Act::Count; i++) CHECK(actFromId(actId((Act)i)) == (Act)i);
+    Config c; defaults(c, "esp32"); c.key[0].press = makeAction(Act::BtlMusic, 20);
+    JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r);
+    CHECK(r.key[0].press.a == Act::BtlMusic && r.key[0].press.n == 20); }
+
+  // extra click actions: kept under their key, at most MAX_CLICKS in all, only 2-5 presses, one per count per key
+  { Config c; defaults(c, "esp32"); CHECK(c.clickCount == 0 && maxClicksFor(c, 0) == 1 && !clicksFor(c, 0, 2));
+    // an older settings file has no "clicks": nothing changes
+    { JsonDocument j; toJson(c, j); CHECK(j["keys"][0]["clicks"].isNull()); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(r.clickCount == 0); }
+    JsonDocument j; toJson(c, j);
+    JsonArray x = j["keys"][2]["clicks"].to<JsonArray>();
+    { JsonObject o = x.add<JsonObject>(); o["c"] = 3; o["do"]["t"] = "all"; }
+    { JsonObject o = x.add<JsonObject>(); o["c"] = 2; o["do"]["t"] = "preset"; o["do"]["n"] = 7; }
+    { JsonObject o = x.add<JsonObject>(); o["c"] = 2; o["do"]["t"] = "preset"; o["do"]["n"] = 8; }   // a second 2-press: ignored
+    { JsonObject o = x.add<JsonObject>(); o["c"] = 6; o["do"]["t"] = "preset"; }                     // 6 presses: not allowed
+    { JsonObject o = x.add<JsonObject>(); o["c"] = 1; o["do"]["t"] = "preset"; }                     // 1 is the normal press
+    { JsonObject o = x.add<JsonObject>(); o["c"] = 4; o["do"]["t"] = "none"; }                       // empty: dropped
+    Config r; fromJson(j.as<JsonVariantConst>(), r);
+    CHECK(r.clickCount == 2 && maxClicksFor(r, 2) == 3 && maxClicksFor(r, 0) == 1);
+    CHECK(clicksFor(r, 2, 2) && clicksFor(r, 2, 2)->act.a == Act::Preset && clicksFor(r, 2, 2)->act.n == 7);
+    CHECK(clicksFor(r, 2, 3) && clicksFor(r, 2, 3)->act.a == Act::AllToggle && !clicksFor(r, 2, 4));
+    // they survive a save and load, still on key 3
+    JsonDocument j2; toJson(r, j2); Config r2; fromJson(j2.as<JsonVariantConst>(), r2);
+    CHECK(r2.clickCount == 2 && clicksFor(r2, 2, 3) && !clicksFor(r2, 0, 3) && j2["keys"][2]["clicks"].size() == 2);
+    // the page deletes key 1: the extra clicks move with their key (now key 2), not left on the old number
+    JsonArray ks = j2["keys"].as<JsonArray>(); ks.remove(0); Config r3; fromJson(j2.as<JsonVariantConst>(), r3);
+    CHECK(r3.keyCount == 8 && clicksFor(r3, 1, 3) && !clicksFor(r3, 2, 3));
+    // never more than MAX_CLICKS, however many the file asks for (4 per key x 9 keys = 36)
+    JsonDocument big; toJson(c, big);
+    for (JsonObject k : big["keys"].as<JsonArray>()) { JsonArray a = k["clicks"].to<JsonArray>();
+      for (int n = 2; n <= 5; n++) { JsonObject o = a.add<JsonObject>(); o["c"] = n; o["do"]["t"] = "all"; } }
+    Config rb; fromJson(big.as<JsonVariantConst>(), rb); CHECK(rb.clickCount == MAX_CLICKS);
+    // a "keys" list without any clicks clears the old ones; settings without "keys" keep them
+    { JsonDocument none; none["led"] = 2; Config keep = r; fromJson(none.as<JsonVariantConst>(), keep); CHECK(keep.clickCount == 2); }
+    { JsonDocument k0; toJson(c, k0); Config cl = r; fromJson(k0.as<JsonVariantConst>(), cl); CHECK(cl.clickCount == 0); }
+    // a keyboard shortcut on an extra click is checked on Save like any other
+    Config s; defaults(s, "s3"); s.clickCount = 1; s.clicks[0].key = 0; s.clicks[0].n = 2;
+    s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+shift+m"); CHECK(validate(s, board("s3"), err, sizeof err));
+    s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+banana");  CHECK(!validate(s, board("s3"), err, sizeof err) && strstr(err, "2 clicks")); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

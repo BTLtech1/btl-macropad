@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.45.1"
+#define FW_VERSION "1.46.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -180,6 +180,8 @@ void IRAM_ATTR encISR(void* arg) {
 panel::Button dialBtn[2], keyBtn[cfg::MAX_KEYS];
 uint32_t lastTurnMs[2] = {0, 0};
 int cycleState[2 + cfg::MAX_KEYS][2];          // last preset used by each Cycle action
+int clickCycle[cfg::MAX_CLICKS];               // the same for each extra click action (by its place in conf.clicks)
+panel::Clicker keyClicks[cfg::MAX_KEYS];        // quick presses counted on keys that have extra click actions
 int pendingSteps[2] = {0, 0};                   // effect/palette dial steps waiting to send
 int sliderSteps[2] = {0, 0};                    // effect-setting dial clicks (intensity, custom 1-3) waiting to send
 bool briDirty = false, speedDirty = false;
@@ -1247,10 +1249,10 @@ bool runAction(const cfg::Action& a, int* cycle) {
   // picking another look ends music mode without putting the old effect back over it
   if (streamOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
                    a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json || a.a == Act::Color || a.a == Act::Palette || a.a == Act::Music ||
-                   a.a == Act::ToyStop || a.a == Act::Mirror || a.a == Act::AllOff || a.a == Act::AllToggle || a.a == Act::Sleep))
+                   a.a == Act::BtlMusic || a.a == Act::ToyStop || a.a == Act::Mirror || a.a == Act::AllOff || a.a == Act::AllToggle || a.a == Act::Sleep))
     stopStream(false, "a key picked another look");
   if (musicOn && (a.a == Act::Preset || a.a == Act::Cycle || a.a == Act::Effect || a.a == Act::EffectNext || a.a == Act::EffectPrev ||
-                  a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json)) {
+                  a.a == Act::Toy || a.a == Act::ToyNext || a.a == Act::Json || a.a == Act::BtlMusic)) {
     musicOn = false;
     for (int i = 0; i < cfg::MAX_LIGHTS; i++) musicPrevFx[i] = -1;
   }
@@ -1270,6 +1272,15 @@ bool runAction(const cfg::Action& a, int* cycle) {
       bool ok = setMusic(on, a.n > 0 ? a.n : 132);
       flash(!ok ? 3 : on ? 2 : 1);
       return ok;
+    }
+    case Act::BtlMusic: {                       // the lights follow the BTL Music app; press again to go back
+      bool showing = toyActive && (game.mode == toy::Mode::Music || game.mode == toy::Mode::MusicBars);
+      if (showing) { stopToy(true, "BTL Music off"); flash(1); return true; }   // 1 blink = off, back to what was showing
+      // Not heard from the app in the last 3 s (it isn't running, or is on another network): say so, start nothing
+      if (!musicSeenMs || millis() - musicSeenMs > 3000) { flash(3); return false; }
+      setToyMode(a.n == (int)toy::Mode::MusicBars ? toy::Mode::MusicBars : toy::Mode::Music, true);
+      flash(2);                                // 2 blinks = on
+      return true;
     }
     case Act::Toy:     setToyMode((toy::Mode)(a.n >= 0 && a.n < (int)toy::Mode::Count ? a.n : 0), true); return true;
     case Act::ToyNext: setToyMode(toyActive ? nextInOrder(game.mode) : game.mode, true); return true;   // the first push starts the toy where it was left
@@ -1429,6 +1440,14 @@ void handleDials(uint32_t now) {
   }
 }
 
+// Key i was pressed n times quickly: 1 = its normal press action, 2-5 = that extra click action if it has one
+// (a count with nothing set does nothing, so a miscount never fires the wrong thing).
+void runClicks(int i, uint8_t n) {
+  if (n <= 1) { runAction(conf.key[i].press, &cycleState[2 + i][0]); return; }
+  const cfg::Clicks* e = cfg::clicksFor(conf, i, n);
+  if (e) runAction(e->act, &clickCycle[e - conf.clicks]);
+}
+
 void handleButtons(uint32_t now) {
   using panel::Press;
   // Factory reset: both dial buttons held 10 s
@@ -1495,6 +1514,8 @@ void handleButtons(uint32_t now) {
   for (int i = 0; i < conf.keyCount; i++) {
     if (conf.key[i].pin < 0) continue;
     Press p = keyBtn[i].update(digitalRead(conf.key[i].pin), now, KEY_HOLD_MS);
+    // A run of quick presses on a key with extra click actions ended (no new press within the double-click time)
+    if (uint8_t n = keyClicks[i].poll(now, !keyBtn[i].stable, DOUBLE_CLICK_MS)) { runClicks(i, n); lastInputMs = now; }
     // Saving a preset is guarded so a leaned-on key can't overwrite one: by default it only works
     // while Dial 1 is pushed in. Dial 1 is then a "shift" key, so its own push/hold action is skipped.
     bool dial1Down = conf.dial[0].sw >= 0 && !dialBtn[0].stable;
@@ -1514,9 +1535,18 @@ void handleButtons(uint32_t now) {
     if (p == Press::Long && !hold && conf.key[i].press.a == cfg::Act::Aim) { aimShowStart(&keyBtn[i]); lastInputMs = now; continue; }   // held: show which light
     if (hold && conf.key[i].hold.a == cfg::Act::SavePreset &&
         !(conf.presetSave == 2 || (conf.presetSave == 1 && dial1Down))) hold = false;   // not allowed: do the press action
-    const cfg::Action& a = hold ? conf.key[i].hold : conf.key[i].press;
-    bool ok = runAction(a, &cycleState[2 + i][hold ? 1 : 0]);
-    if (hold && ok && a.a == cfg::Act::SavePreset) flash(2);
+    if (hold) keyClicks[i].cancel();           // a hold ends any run of quick presses: it's its own action
+    else {
+      // A press: on a key with extra click actions, count it and act once the run is over (or at its highest
+      // count); every other key gets most = 1 and acts at once, exactly as before.
+      uint8_t n = keyClicks[i].click(now, cfg::maxClicksFor(conf, i));
+      if (n) runClicks(i, n);
+      lastInputMs = now;
+      continue;
+    }
+    const cfg::Action& a = conf.key[i].hold;
+    bool ok = runAction(a, &cycleState[2 + i][1]);
+    if (ok && a.a == cfg::Act::SavePreset) flash(2);
     lastInputMs = now;
   }
 }
@@ -1721,6 +1751,7 @@ void setupWeb() {
     JsonArray ok = d["ok"].to<JsonArray>();   for (int i = 0; i < BOARD.okCount; i++) ok.add(BOARD.okPins[i]);
     JsonArray w = d["warn"].to<JsonArray>();  for (int i = 0; i < BOARD.warnCount; i++) w.add(BOARD.warnPins[i]);
     d["maxKeys"] = cfg::MAX_KEYS;
+    d["maxClicks"] = cfg::MAX_CLICKS;
     d["kb"] = (bool)HAS_KB;                   // this pad can be a USB keyboard
     d["sleep"] = (bool)HAS_SLEEP;             // this pad can sleep when idle (battery pads)
     sendJson(d);
@@ -1909,6 +1940,30 @@ void setupWeb() {
     JsonDocument d; JsonArray f = d["found"].to<JsonArray>(); for (int i = 0; i < foundCount; i++) f.add(found[i]);
     addNames(d);
     sendJson(d);
+  });
+
+  // Rename one of the lights: WLED keeps its name in its own settings ("Device Name"), so the pad sends it there
+  // (/json/cfg, saved by WLED) and reads it back. A light with a settings PIN refuses; it says so.
+  server.on("/api/lights/rename", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument d;
+    if (deserializeJson(d, server.arg("plain"))) { sendOk(false, "Bad request"); return; }
+    String ip = d["ip"] | "", name = d["name"] | "";
+    name.trim();
+    if (!ip.length() || !name.length() || name.length() > 32) { sendOk(false, "Give a name of 1 to 32 letters"); return; }
+    bool mine = false;
+    for (int i = 0; i < conf.lightCount; i++) if (ip == conf.lights[i]) mine = true;
+    for (int i = 0; i < foundCount; i++) if (ip == found[i]) mine = true;
+    if (!mine) { sendOk(false, "That light isn't in your list"); return; }
+    JsonDocument b; b["id"]["name"] = name;
+    String body; serializeJson(b, body);
+    if (!postPath(ip.c_str(), "/json/cfg", body.c_str(), 1500)) {
+      sendOk(false, "The light didn't take it. If it has a settings PIN, rename it on its own page (Config, User Interface)");
+      return;
+    }
+    fetchInfo(ip.c_str());
+    JsonDocument r; r["ok"] = true; addNames(r);
+    sendJson(r);
   });
 
   server.on("/api/pins", HTTP_GET, []() {
@@ -2178,6 +2233,15 @@ void setup() {
   Serial.begin(115200);
 #if HAS_KB
   usbKb.begin(); usbCc.begin(); USB.begin();
+#if ARDUINO_USB_CDC_ON_BOOT
+  // On the S3 the USB port is our own (TinyUSB), and by default it reboots into the chip's install mode when a
+  // computer flips the port's control lines in esptool's pattern. Windows does exactly that just by opening and
+  // closing the port, so the install page's Connect (and any serial monitor) knocked a running pad into install
+  // mode: no Wi-Fi setup over USB, no setup hotspot, until RST was pressed. Turned off, the pad keeps running
+  // and answers the install page's Wi-Fi question. Updates come over Wi-Fi; to reinstall over USB, hold BOOT
+  // and tap RST first.
+  Serial.enableReboot(false);
+#endif
 #endif
   delay(200);
   WiFi.mode(WIFI_STA);
@@ -2197,6 +2261,7 @@ void setup() {
   game.mode = (toy::Mode)conf.toyMode;
   game.setSeed(esp_random());
   memset(cycleState, 0, sizeof(cycleState));
+  memset(clickCycle, 0, sizeof(clickCycle));
 
   // Phone setup network: no Wi-Fi saved, Dial 1 held at power-up, or Wi-Fi won't connect
   setup_portal::Config w; setup_portal::load(w);

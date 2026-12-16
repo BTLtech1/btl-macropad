@@ -95,6 +95,23 @@ int main() {
   for (uint32_t ms = 1500; ms < 1600; ms++) { p = btn.update(true, t0 + ms); if (p == Press::Short) shorts++; if (p == Press::Long) longs++; }
   CHECK(shorts == 0 && longs == 1);
 
+  // Quick presses (keys with extra click actions)
+  { Clicker k;                                              // a key with no extra clicks acts on every press at once
+    CHECK(k.click(1000, 1) == 1 && k.click(1100, 1) == 1 && k.poll(5000, false, 350) == 0); }
+  { Clicker k;                                              // up to 3 presses: 1 press waits, then acts when the time runs out
+    CHECK(k.click(1000, 3) == 0);
+    CHECK(k.poll(1200, false, 350) == 0);                   // still inside the wait
+    CHECK(k.poll(1350, false, 350) == 1);                   // nothing more came: one press
+    CHECK(k.poll(2000, false, 350) == 0); }                 // and only once
+  { Clicker k;                                              // 2 presses, then nothing: 2
+    CHECK(k.click(1000, 3) == 0 && k.click(1200, 3) == 0 && k.poll(1500, false, 350) == 0 && k.poll(1550, false, 350) == 2); }
+  { Clicker k;                                              // reaching the highest count acts at once, no wait
+    CHECK(k.click(1000, 3) == 0 && k.click(1200, 3) == 0 && k.click(1400, 3) == 3 && k.poll(9000, false, 350) == 0); }
+  { Clicker k;                                              // a slow press: held down past the wait still counts as part of the run
+    CHECK(k.click(1000, 2) == 0 && k.poll(1500, true, 350) == 0 && k.click(1600, 2) == 2); }
+  { Clicker k;                                              // cancelled (the key was held for its hold action): nothing fires
+    CHECK(k.click(1000, 4) == 0); k.cancel(); CHECK(k.poll(5000, false, 350) == 0); }
+
   // ---- Move dial ----
   // Parse fx / segment range / offset
   const char* js2 = "{\"on\":true,\"bri\":128,\"seg\":[{\"id\":0,\"start\":50,\"stop\":150,\"len\":100,"
