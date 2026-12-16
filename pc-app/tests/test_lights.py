@@ -128,6 +128,7 @@ class FakeWled:
 
             def do_GET(self):
                 if self.path == "/json/info": return self._send({"ver": "0.15.0", "name": "Pretend strip", "leds": {"count": leds}, "live": fake.live_from is not None, "lip": fake.live_from or ""})
+                if self.path == "/json/si": return self._send({"state": fake.state, "info": {"ver": "0.15.0", "name": "Pretend strip", "leds": {"count": leds}, "live": fake.live_from is not None, "lip": fake.live_from or ""}})
                 if self.path == "/json/state": return self._send(fake.state)
                 self.send_response(404); self.end_headers()
 
@@ -200,6 +201,12 @@ def test_a_light_is_taken_over_for_music_and_given_back():
     show.touch(); time.sleep(0.5)                                                       # using the app doesn't take it back
     assert len(w.frames) == n and show.state()["lights"][0]["held"]
     w.live_from = None; time.sleep(3.2)                                                 # the pad lets go: the app plays again
+    assert len(w.frames) > n + 10 and not show.state()["lights"][0]["held"]
+    # someone switches the light off (a pad's "all lights off"): the app stops sending there (WLED would show the
+    # frames anyway), and starts again when it's switched on
+    w.state["on"] = False; time.sleep(1.0); n = len(w.frames); time.sleep(0.5)
+    assert len(w.frames) == n and show.state()["lights"][0]["held"] and show.state()["lights"][0]["held_by"] == "off"
+    w.state["on"] = True; time.sleep(3.2)
     assert len(w.frames) > n + 10 and not show.state()["lights"][0]["held"]
     # LED finder on part of the strip: the toy plays on LEDs 10-59 only, and the page is told which LED is lit
     lit = lambda: [i for i in range(90) if w.frames[-1][1][4 + i * 3:7 + i * 3] == b"\xff\xff\xff"]

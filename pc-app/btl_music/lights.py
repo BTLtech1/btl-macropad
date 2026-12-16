@@ -339,6 +339,7 @@ class Show(threading.Thread):
     # there, and using the app's own controls doesn't take it back (that made the two fight frame by frame: a
     # pattern the pad streams doesn't step aside). When the other sender stops, the app picks the light up again
     # within a few seconds. Checked three times a second, so a pad taking over flickers for a moment at most.
+    # A light that's switched off is left alone the same way (held_by "off") until it's switched on again.
     def touch(self):
         self.override_until = time.monotonic() + 4.0   # kept for the page ("you just used it"); holds stay
 
@@ -352,11 +353,16 @@ class Show(threading.Thread):
             if not self.on: continue
             with self.lock: ls = [L for L in self.lights if L.use and L.state == "on"]
             for L in ls:
-                try: info = http_json(L.addr, "/json/info", timeout=0.8)
+                try: si = http_json(L.addr, "/json/si", timeout=0.8)
                 except Exception: continue
+                info, st = si.get("info") or {}, si.get("state") or {}
                 lip = str(info.get("lip") or "")
                 if info.get("live") and lip and lip != "0.0.0.0" and lip not in self.own:
                     L.held_until = time.monotonic() + 2.5; L.held_by = lip
+                elif st.get("on") is False:
+                    # Switched off (a pad's "all lights off", the WLED app): WLED would still show the app's live
+                    # frames, so the bars came back by themselves. Keep off it until someone switches it on again.
+                    L.held_until = time.monotonic() + 2.5; L.held_by = "off"
 
     def click2(self):
         """The second dial clicked, on every light."""
