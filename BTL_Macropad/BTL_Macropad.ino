@@ -883,16 +883,9 @@ void pollMusic(uint32_t now) {
     musicSeenMs = now ? now : 1;
     bool fresh = musicLink.fresh(m), beat = musicLink.freshBeat(m);
     musicBpm = m.beatOn ? m.bpm : 0;
-    // The app is playing on a light by itself, and my toy is on the same light: two pictures on one strip.
-    // Step aside, unless the dial is being played right now (then the toy keeps it until it's left alone).
-    if (toyActive && m.drivingCount && now - lastToyInput > 4000) {
-      for (int i = 0; i < conf.lightCount; i++) {
-        IPAddress ip;
-        if (!inToy[i] || !ip.fromString(conf.lights[i])) continue;
-        uint8_t b[4] = {ip[0], ip[1], ip[2], ip[3]};
-        if (music::drives(m, b)) { stopToy(false, "BTL Music is playing on this light itself"); break; }
-      }
-    }
+    // (The toy used to step aside when the app said it was playing on one of the toy's lights, and it stopped on
+    // every light, a few seconds after the toy started. The pad wins now: BTL Music 0.11.5 and newer keep off a
+    // light the pad is sending to, so the toy carries on.)
     if (!toyActive || paused || !game.wantsMusic()) continue;
     game.musicLevels(m.volume, m.bass, m.swell, m.hue);
     game.musicBands(m.bands);
