@@ -433,7 +433,7 @@ function shellyPicker(onAdd,both){const box=el("div",{class:"shbox"}),st=el("div
   const act=el("select",{});act.append(opt("off","Turn off","off"),opt("on","Turn on","off"),opt("toggle","Switch on/off (toggle)","off"));
   const add=el("button",{class:"sm",hidden:true},both?"Add the ticked ones (off and on)":"Add the ticked ones");let found=shellySaved(),timer=0;
   const go=el("button",{class:"sm",on:{click:async()=>{go.disabled=true;st.textContent="Searching your network…";
-    try{const r=await post("/api/shelly/find",{more:found.length>0});if(!r.ok&&r.err!="Already searching"){st.textContent=r.err||"Couldn't search";go.disabled=false;return}}catch(e){st.textContent=e.message;go.disabled=false;return}
+    try{const r=await post("/api/shelly/find",{more:found.length>0,ips:found.map(d=>d.ip)});if(!r.ok&&r.err!="Already searching"){st.textContent=r.err||"Couldn't search";go.disabled=false;return}}catch(e){st.textContent=e.message;go.disabled=false;return}
     const poll=async()=>{let d;try{d=await api("/api/shelly")}catch(e){timer=setTimeout(poll,1500);return}found=d.devs||[];draw();
       if(d.state=="searching"){st.textContent="Searching your network… "+d.scanned+" of "+d.total+" addresses · "+found.length+" found";timer=setTimeout(poll,800)}
       else{go.disabled=false;go.textContent="Search again (keeps these)";shellySave(found);st.textContent=found.length?"Found "+found.length+" Shelly device"+(found.length>1?"s":"")+". Tick the switches you want.":"No Shelly devices found. Are they on the same Wi-Fi as the pad?";if(found.length)st.textContent+=" One missing? Search again: a device that was asleep usually answers the second time."}};

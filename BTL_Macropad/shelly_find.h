@@ -23,8 +23,9 @@ volatile int state = 0;         // 0 never run, 1 searching, 2 done
 volatile int scanned = 0;       // addresses swept so far, of 254
 Dev devs[MAX_DEV];
 volatile int devCount = 0;      // entries are filled in completely before this goes up, so the page can read them as they come
+uint32_t hints[MAX_DEV];        // addresses found by earlier searches (the page remembers them): asked first, directly
+int hintCount = 0;
 
-inline bool known(uint32_t ip) { for (int i = 0; i < devCount; i++) if (devs[i].ip == ip) return true; return false; }
 
 inline bool getJson(IPAddress ip, const char* path, JsonDocument& doc, JsonDocument* filter = nullptr) {
   WiFiClient c; HTTPClient http;
@@ -38,40 +39,55 @@ inline bool getJson(IPAddress ip, const char* path, JsonDocument& doc, JsonDocum
 }
 
 // Is there a Shelly at ip? If so, read its model, name and outputs (with the names given in the Shelly app).
+// A device already in the list is read again and its entry replaced ("Search again" fixes a partial read).
 inline void probe(uint32_t ip32) {
-  if (devCount >= MAX_DEV || known(ip32)) return;
+  int at = -1;
+  for (int i = 0; i < devCount; i++) if (devs[i].ip == ip32) at = i;
+  if (at < 0 && devCount >= MAX_DEV) return;
   IPAddress ip(ip32);
   JsonDocument d;
   if (!getJson(ip, "/shelly", d) || d["mac"].isNull()) return;      // not a Shelly
-  Dev& v = devs[devCount];
-  v = Dev(); v.ip = ip32; v.gen = d["gen"] | 1;
+  Dev v = Dev(); v.ip = ip32; v.gen = d["gen"] | 1;
   strlcpy(v.model, d["model"] | (d["type"] | ""), sizeof v.model);
   strlcpy(v.app, d["app"] | "", sizeof v.app);                      // "PlugUSG4", "S2PMG4": the page makes a friendly name of it
   strlcpy(v.name, d["name"] | "", sizeof v.name);
   if (v.gen >= 2) {
-    // each switch, then each light, until the device says there's no such one
-    const char* kinds[2] = {"Switch", "Light"};
-    for (int k = 0; k < 2 && v.outs < 4; k++)
-      for (int id = 0; id < 4 && v.outs < 4; id++) {
-        char path[48]; snprintf(path, sizeof path, "/rpc/%s.GetConfig?id=%d", kinds[k], id);
-        JsonDocument c;
-        if (!getJson(ip, path, c) || c["id"].isNull()) break;
-        Out& o = v.out[v.outs++]; o.kind = k ? 'l' : 's'; o.id = (uint8_t)id; strlcpy(o.name, c["name"] | "", sizeof o.name);
+    // All its outputs in one request (one question per output let a slow answer cut the list short: seen on a
+    // 2PM that came back with one output of two). Only the parts needed are kept from the ~3 KB reply.
+    JsonDocument f; char key[12];
+    for (int k = 0; k < 2; k++) for (int id = 0; id < 4; id++) { snprintf(key, sizeof key, "%s:%d", k ? "light" : "switch", id); f[key]["name"] = true; f[key]["id"] = true; }
+    f["sys"]["device"]["name"] = true;
+    JsonDocument c;
+    bool ok = getJson(ip, "/rpc/Shelly.GetConfig", c, &f) || getJson(ip, "/rpc/Shelly.GetConfig", c, &f);   // one retry
+    if (ok) {
+      if (!v.name[0]) strlcpy(v.name, c["sys"]["device"]["name"] | "", sizeof v.name);
+      for (int k = 0; k < 2; k++) for (int id = 0; id < 4 && v.outs < 4; id++) {
+        snprintf(key, sizeof key, "%s:%d", k ? "light" : "switch", id);
+        if (c[key].isNull()) continue;
+        Out& o = v.out[v.outs++]; o.kind = k ? 'l' : 's'; o.id = (uint8_t)id; strlcpy(o.name, c[key]["name"] | "", sizeof o.name);
       }
+    }
   } else {
     JsonDocument f; f["name"] = true; f["relays"][0]["name"] = true; f["lights"][0]["name"] = true;
-    JsonDocument s;
-    if (getJson(ip, "/settings", s, &f)) {
-      if (!v.name[0]) strlcpy(v.name, s["name"] | "", sizeof v.name);
-      int id = 0; for (JsonVariant r : s["relays"].as<JsonArray>()) { if (v.outs >= 4) break; Out& o = v.out[v.outs++]; o.kind = 's'; o.id = id++; strlcpy(o.name, r["name"] | "", sizeof o.name); }
-      id = 0;     for (JsonVariant r : s["lights"].as<JsonArray>()) { if (v.outs >= 4) break; Out& o = v.out[v.outs++]; o.kind = 'l'; o.id = id++; strlcpy(o.name, r["name"] | "", sizeof o.name); }
+    JsonDocument st;
+    if (getJson(ip, "/settings", st, &f)) {
+      if (!v.name[0]) strlcpy(v.name, st["name"] | "", sizeof v.name);
+      int id = 0; for (JsonVariant r : st["relays"].as<JsonArray>()) { if (v.outs >= 4) break; Out& o = v.out[v.outs++]; o.kind = 's'; o.id = id++; strlcpy(o.name, r["name"] | "", sizeof o.name); }
+      id = 0;     for (JsonVariant r : st["lights"].as<JsonArray>()) { if (v.outs >= 4) break; Out& o = v.out[v.outs++]; o.kind = 'l'; o.id = id++; strlcpy(o.name, r["name"] | "", sizeof o.name); }
     }
   }
-  if (!v.outs) { v.outs = 1; v.out[0].kind = 's'; v.out[0].id = 0; }   // couldn't read them: assume one switch
-  devCount++;
+  if (!v.outs) {                                                     // couldn't read them: keep what an earlier search found
+    if (at >= 0) return;
+    v.outs = 1; v.out[0].kind = 's'; v.out[0].id = 0;                // or assume one switch
+  }
+  if (at >= 0) devs[at] = v;
+  else { devs[devCount] = v; devCount++; }
 }
 
 inline void task(void*) {
+  // 0. the ones found before: asked directly, with time to answer (a sleepy device can miss the sweep's short
+  //    wait; seen on a real network: 4, 5 and 6 of 6 found on three runs)
+  for (int i = 0; i < hintCount; i++) probe(hints[i]);
   // 1. the ones that announce themselves
   int n = MDNS.queryService("shelly", "tcp");
   for (int i = 0; i < n; i++) { IPAddress a = MDNS.IP(i); if ((uint32_t)a) probe((uint32_t)a); }
@@ -110,9 +126,10 @@ inline void task(void*) {
 
 // Starts a search (unless one is running). keep: add to what earlier searches found ("Search again" catches a
 // device that was slow to answer), else start the list afresh.
-inline bool start(bool keep) {
+inline bool start(bool keep, const uint32_t* hint, int nHint) {
   if (state == 1 || WiFi.status() != WL_CONNECTED) return false;
   if (!keep) devCount = 0;
+  hintCount = 0; for (int i = 0; i < nHint && hintCount < MAX_DEV; i++) if (hint[i]) hints[hintCount++] = hint[i];
   scanned = 0; state = 1;
   if (xTaskCreate(task, "shellyfind", 8192, nullptr, 1, nullptr) != pdPASS) { state = 2; return false; }
   return true;

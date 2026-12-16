@@ -1979,7 +1979,9 @@ void setupWeb() {
   server.on("/api/shelly/find", HTTP_POST, []() {
     if (!authed()) return;
     JsonDocument b; deserializeJson(b, server.arg("plain"));
-    bool ok = shellyfind::start(b["more"] | false);
+    uint32_t hint[shellyfind::MAX_DEV]; int nHint = 0;      // "ips": the ones the page found before, asked first
+    for (JsonVariant v : b["ips"].as<JsonArray>()) { IPAddress a; if (nHint < shellyfind::MAX_DEV && a.fromString(v.as<const char*>())) hint[nHint++] = (uint32_t)a; }
+    bool ok = shellyfind::start(b["more"] | false, hint, nHint);
     sendOk(ok, ok ? nullptr : (shellyfind::state == 1 ? "Already searching" : "Not on Wi-Fi"));
   });
   server.on("/api/shelly", HTTP_GET, []() {
