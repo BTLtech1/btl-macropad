@@ -41,10 +41,11 @@
 #include "web_page_gz.h"   // the settings page (web_page.h), packed by tools/pack_page.py
 #include "btlvm.h"         // the BTL board pattern player (copied from btl-patterns/board)
 #include "updater.h"
+#include "shelly_find.h"     // Find Shelly devices (settings page)
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.46.2"
+#define FW_VERSION "1.47.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1977,6 +1978,18 @@ void setupWeb() {
     fetchInfo(ip.c_str());
     JsonDocument r; r["ok"] = true; addNames(r);
     sendJson(r);
+  });
+
+  // Find Shelly devices: start a search (runs in the background), then poll for what it found
+  server.on("/api/shelly/find", HTTP_POST, []() {
+    if (!authed()) return;
+    JsonDocument b; deserializeJson(b, server.arg("plain"));
+    bool ok = shellyfind::start(b["more"] | false);
+    sendOk(ok, ok ? nullptr : (shellyfind::state == 1 ? "Already searching" : "Not on Wi-Fi"));
+  });
+  server.on("/api/shelly", HTTP_GET, []() {
+    if (!authed()) return;
+    JsonDocument d; shellyfind::toJson(d); sendJson(d);
   });
 
   server.on("/api/pins", HTTP_GET, []() {

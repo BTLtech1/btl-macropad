@@ -131,6 +131,10 @@ The pad can keep up to 12 light patterns from the [BTL Patterns](https://btlstud
 A key's **Call web addresses** action reaches anything on your home network that you can control by opening a
 web address, so the pad isn't only for WLED. With **+ And also**, one press can do several of these at once.
 
+- **Find Shelly devices:** a button under Call web addresses (and under Settings → Other lights) searches your
+  network (about 30 seconds), lists every Shelly switch by the name you gave it in the Shelly app, and writes the
+  off, on or toggle addresses for the ones you tick. No addresses to look up. One missing? Search again: a
+  device that was dozing on Wi-Fi usually answers the second time.
 - **Smart plugs and switches.** Shelly (`http://<ip>/rpc/Switch.Toggle?id=0`), Tasmota
   (`http://<ip>/cm?cmnd=Power%20Toggle`), ESPHome with its web page on (POST to `http://<ip>/switch/<name>/toggle`).
   The all-lights keys can switch your plugs too: Settings → Other lights.

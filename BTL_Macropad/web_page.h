@@ -37,6 +37,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px}
 #bar .in{max-width:820px;margin:0 auto;display:flex;gap:10px;align-items:center}
 #msg{flex:1;font-size:14px}.ok{color:var(--ok)}.err{color:var(--bad)}
+.shbox{border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin:8px 0}
 .updok{color:var(--ok);font-weight:700;font-size:18px;opacity:0;transition:opacity 1s;display:none;margin-right:6px}.updok.on{opacity:1}
 .lights li{margin:4px 0}ul{padding-left:18px;margin:6px 0}
 .pad .dials{display:flex;justify-content:space-around;gap:10px;margin-bottom:12px}.pad .dl{flex:1;max-width:220px;overflow-wrap:anywhere;text-align:center;font-size:12px;color:var(--mute)}
@@ -190,7 +191,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <label><input type="checkbox" id="otherAll"> Include these when a key switches all WLED lights on or off</label>
 <div class="sub">Off unless you tick it. Works with the "All WLED lights on", "off" and "on/off" actions.</div>
 <label>Web addresses that turn them off (one per line)</label><textarea id="otherOff" rows="4" placeholder="http://192.168.1.106/rpc/Switch.Set?id=0&on=false"></textarea>
-<label>Web addresses that turn them on (one per line)</label><textarea id="otherOn" rows="4" placeholder="http://192.168.1.106/rpc/Switch.Set?id=0&on=true"></textarea>
+<label>Web addresses that turn them on (one per line)</label><textarea id="otherOn" rows="4" placeholder="http://192.168.1.106/rpc/Switch.Set?id=0&on=true"></textarea><div id="othershelly"></div>
 <div class="sub" id="otherNow"></div>
 <div class="sub">Each address is what you'd open in a browser to switch that light. For a newer Shelly (Plus, Pro, Gen3): <code>/rpc/Switch.Set?id=0&amp;on=false</code> after its address; for an older Shelly: <code>/relay/0?turn=off</code>. Open one in your phone's browser first: if the light switches, it will work here. A light that doesn't answer makes the pad's LED blink three times.</div>
 </details>
@@ -357,7 +358,8 @@ function actEditor(a,title,testable){
         const pack=v=>{const ls=urlLines(v);let s="",b="",over=0;for(const l of ls){if(!b&&(s?s.length+1:0)+l.length<=95)s+=(s?"\n":"")+l;else if((b?b.length+1:0)+l.length<=191)b+=(b?"\n":"")+l;else over++}a.s=s;a.b=b;
           note.textContent=(ls.length?ls.length+(ls.length==1?" address":" addresses")+". ":"")+(over?over+(over==1?" doesn't":" don't")+" fit: there's room for about 6. ":"")+"One press calls them all. Open one in your phone's browser first: if the light switches, it will work here."};
         const ta=el("textarea",{rows:4,value:[a.s||"",a.b||""].filter(Boolean).join("\n"),placeholder:"http://192.168.1.106/rpc/Switch.Toggle?id=0\nhttp://192.168.1.107/rpc/Switch.Toggle?id=0",on:{input:e=>{pack(e.target.value);touch()}}});
-        pack(ta.value);params.append(el("label",{},"Web addresses (one per line)"),ta,note,el("label",{},"Method"),m)}
+        pack(ta.value);params.append(el("label",{},"Web addresses (one per line)"),ta,note,
+          shellyPicker(lines=>{ta.value=[...urlLines(ta.value),...lines].join("\n");pack(ta.value);touch()}),el("label",{},"Method"),m)}
       // a shoutout: Home Assistant's webhooks turn one key into anything Home Assistant can do
       params.append(el("div",{class:"sub",style:"margin-top:4px"},"Have Home Assistant? Make an automation with a Webhook trigger, then POST here to http://homeassistant.local:8123/api/webhook/your-id: this key can then do anything Home Assistant can (TV, Hue, thermostat, a message to your phone)."))}
     if(t=="keys"){params.append(el("label",{},"Shortcut"),el("input",{type:"text",value:a.s||"",maxlength:90,placeholder:"ctrl+shift+m",on:{input:e=>{a.s=e.target.value;touch()}}}),el("div",{class:"sub"},"Join keys with +. Holders: ctrl, shift, alt, win (cmd on a Mac). Keys: letters, numbers, f1 to f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, printscreen. "+KBNOTE))}
@@ -415,6 +417,35 @@ function clicksEditor(k){
   else if(free.length)box.append(el("div",{class:"sub"},"All "+max+" extra presses are in use on this pad. Remove one from another key to add one here."));
   return box}
 const CLDRAFT=new WeakMap();
+// Find Shelly devices: the pad searches the network (announcements, then every address), the page lists each
+// Shelly's switches with tick boxes, and writes the web addresses for the ticked ones. onAdd(lines) gets the
+// addresses for the chosen action; with both, onAdd(offLines, onLines) gets both lists (Other lights).
+function shellyUrl(d,o,act){const b="http://"+d.ip;
+  if(o.k=="l")return d.gen>=2?(act=="toggle"?b+"/rpc/Light.Toggle?id="+o.id:b+"/rpc/Light.Set?id="+o.id+"&on="+(act=="on")):b+"/light/"+o.id+"?turn="+act;
+  if(d.gen==2||d.gen==3)return act=="toggle"?b+"/rpc/Switch.Toggle?id="+o.id:b+"/rpc/Switch.Set?id="+o.id+"&on="+(act=="on");
+  return b+"/relay/"+o.id+"?turn="+act}   // Gen1 and Gen4 take the short form
+// A friendly name from the device's app id: "PlugUSG4" -> "Shelly Plug US", "S2PMG4" -> "Shelly 2PM", "S1G4" -> "Shelly 1"
+function shellyKind(d){const a=(d.app||"").replace(/G\d$/,"").replace(/^Plus/,"Plus ").replace(/^Plug(?=[A-Z])/,"Plug ").replace(/^S(?=\d)/,"");return a?"Shelly "+a:(d.model||"Shelly")}
+function shellyPicker(onAdd,both){const box=el("div",{class:"shbox"}),st=el("div",{class:"sub"}),list=el("div",{}),ticked=new Set();
+  const act=el("select",{});act.append(opt("off","Turn off","off"),opt("on","Turn on","off"),opt("toggle","Switch on/off (toggle)","off"));
+  const add=el("button",{class:"sm",hidden:true},both?"Add the ticked ones (off and on)":"Add the ticked ones");let found=[],timer=0;
+  const go=el("button",{class:"sm",on:{click:async()=>{go.disabled=true;st.textContent="Searching your network…";
+    try{const r=await post("/api/shelly/find",{more:found.length>0});if(!r.ok&&r.err!="Already searching"){st.textContent=r.err||"Couldn't search";go.disabled=false;return}}catch(e){st.textContent=e.message;go.disabled=false;return}
+    const poll=async()=>{let d;try{d=await api("/api/shelly")}catch(e){timer=setTimeout(poll,1500);return}found=d.devs||[];draw();
+      if(d.state=="searching"){st.textContent="Searching your network… "+d.scanned+" of "+d.total+" addresses · "+found.length+" found";timer=setTimeout(poll,800)}
+      else{go.disabled=false;go.textContent="Search again (keeps these)";st.textContent=found.length?"Found "+found.length+" Shelly device"+(found.length>1?"s":"")+". Tick the switches you want.":"No Shelly devices found. Are they on the same Wi-Fi as the pad?";if(found.length)st.textContent+=" One missing? Search again: a device that was asleep usually answers the second time."}};
+    poll()}}},"Find Shelly devices");
+  function draw(){list.innerHTML="";for(const d of found)for(const o of d.outs){const key=d.ip+"/"+o.k+o.id;
+    const label=(o.name||d.name||shellyKind(d))+(d.outs.length>1&&!o.name?" · output "+(o.id+1):"")+" · "+d.ip;
+    const cb=el("input",{type:"checkbox",checked:ticked.has(key),on:{change:e=>{e.target.checked?ticked.add(key):ticked.delete(key);add.hidden=!ticked.size}}});
+    list.append(el("label",{style:"display:flex;gap:8px;align-items:center;margin:4px 0"},cb,el("span",{},label)))}
+    add.hidden=!ticked.size}
+  add.onclick=()=>{const pick=[];for(const d of found)for(const o of d.outs)if(ticked.has(d.ip+"/"+o.k+o.id))pick.push([d,o]);
+    if(both)onAdd(pick.map(([d,o])=>shellyUrl(d,o,"off")),pick.map(([d,o])=>shellyUrl(d,o,"on")));else onAdd(pick.map(([d,o])=>shellyUrl(d,o,act.value)));
+    ticked.clear();draw();st.textContent="Added. Press Save to keep it."};
+  box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px"},go),st,list);
+  if(!both)box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin-top:4px"},act,add));else box.append(add);
+  return box}
 // Extra actions in use across the pad: More presses and "And also" share the pad's list of M.maxClicks.
 function extrasUsed(){return C.keys.reduce((s,x)=>s+((x.clicks||[]).length)+((x.also||[]).length),0)}
 // "And also": more actions after a key's press (or hold), in order, such as switching a Shelly plug as well
@@ -463,6 +494,9 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   {const oa=$("#otherAll"),of=$("#otherOff"),on=$("#otherOn"),show=()=>{const f=urlLines(C.otherOff||"").length,o=urlLines(C.otherOn||"").length;$("#otherNow").textContent=(f||o)?f+" to turn off, "+o+" to turn on"+(C.otherAll?". Included with the all-lights keys.":". Not included yet: tick the box above."):""};
     oa.checked=!!C.otherAll;of.value=C.otherOff||"";on.value=C.otherOn||"";if(C.otherAll||C.otherOff||C.otherOn)$("#otherBox").open=true;
     oa.onchange=e=>{C.otherAll=e.target.checked;show();touch()};of.oninput=e=>{C.otherOff=e.target.value.slice(0,299);show();touch()};on.oninput=e=>{C.otherOn=e.target.value.slice(0,299);show();touch()};show()}
+  {const box=$("#othershelly");box.innerHTML="";box.append(shellyPicker((offs,ons)=>{const of=$("#otherOff"),on=$("#otherOn");
+    of.value=[...urlLines(of.value),...offs].join("\n").slice(0,299);on.value=[...urlLines(on.value),...ons].join("\n").slice(0,299);
+    of.dispatchEvent(new Event("input"));on.dispatchEvent(new Event("input"))},true))}
   {const dp=$("#deep");dp.checked=C.deep!==false;dp.onchange=e=>{C.deep=e.target.checked;touch()}}
   $("#sleepBox").hidden=!(M&&M.sleep);{const sm=$("#sleepMin");sm.value=String(C.sleepMin||0);sm.oninput=e=>{C.sleepMin=Math.max(0,Math.min(240,Math.round(+e.target.value||0)));touch()};sm.onchange=e=>{e.target.value=String(C.sleepMin||0)}}
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
