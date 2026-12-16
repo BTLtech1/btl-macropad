@@ -7,7 +7,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 24);   // 24 since Colour drop was added
+  CHECK((int)Mode::Count == 25);   // 25 since Stacker was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -110,6 +110,36 @@ int main() {
     { Toy l; l.begin(300); l.setMode(Mode::Toggle); l.input(1); for (int f = 0; f < 50; f++) l.step(0.02f);
       int n = 0; for (int i = 0; i < 300; i++) n += l.heat[i] > 0; CHECK(n == 4); }
     CHECK(!t.moving()); }
+
+  // Stacker: played on the keys; a stop keeps the part over the bar below; ten levels is the top; a miss ends it
+  for (int len : {20, 60, 300}) {
+    Toy t; t.begin(len); t.setSeed(3); t.setMode(Mode::Stacker);
+    CHECK(t.wantsKeys() && t.stkLevel == 0 && t.stkLen > 0 && fabsf(t.stkHi - t.stkLo - t.stkLen0) < 0.01f);
+    std::vector<uint8_t> px(len * 3);
+    // perfect stops all the way up: wait for the bar to sit right over the bar below, then press
+    bool won = false;
+    for (int f = 0; f < 200000 && !won; f++) {
+      t.step(0.005f); render(t, px.data(), 0.005f);
+      if (t.stkEnd > 0) { won = t.stkWon; if (!won) break; }
+      else if (t.stkWait <= 0 && fabsf(t.stkPos - t.stkLo) < 0.3f) { float l0 = t.stkLen; int lv = t.stkLevel; t.key(2); if (!t.stkEnd) CHECK(t.stkLevel == lv + 1 && t.stkLen <= l0 + 0.01f); }
+    }
+    CHECK(won && t.stkLevel == Toy::STK_WIN);
+    for (int f = 0; f < 1000; f++) t.step(0.005f);           // the ending runs out: a new game
+    CHECK(t.stkLevel == 0 && t.stkEnd <= 0);
+    // half on, half off: half the bar stays
+    t.stkWait = 0; t.stkPos = t.stkLo + t.stkLen * 0.5f; float keep = t.stkHi - t.stkPos; t.key(0);
+    CHECK(t.stkLevel == 1 && fabsf((t.stkHi - t.stkLo) - keep) < 0.01f && t.stkCut > 0 && t.stkLen <= keep + 0.01f);
+    // right off the end of the bar below: over
+    t.stkWait = 0; t.stkPos = t.stkHi + 1; if (t.stkPos + t.stkLen > t.stkField()) t.stkPos = t.stkLo - t.stkLen - 1;
+    if (t.stkPos >= 0) { t.key(0); CHECK(t.stkEnd > 0 && !t.stkWon && t.stkLevel == 1); }
+    // a dial flick is one stop, however many clicks
+    Toy d; d.begin(len); d.setSeed(5); d.setMode(Mode::Stacker); d.stkWait = 0; d.stkPos = d.stkLo;
+    d.input(3); d.input(2); d.input(4); CHECK(d.stkLevel == 1);
+    for (int f = 0; f < 100; f++) { d.step(0.005f); d.input(1); }   // still turning: no more stops
+    CHECK(d.stkLevel == 1);
+    CHECK(d.moving());
+  }
+  { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
   printf(fails ? "%d FAILED\n" : "all new mode tests passed\n", fails);
   // Pictures: each new mode over 8 s
