@@ -1443,8 +1443,18 @@ void handleDials(uint32_t now) {
 
 // Key i was pressed n times quickly: 1 = its normal press action, 2-5 = that extra click action if it has one
 // (a count with nothing set does nothing, so a miscount never fires the wrong thing).
+// Key i's "and also" actions, in order, after its press (or hold). From the page (fromWeb), keyboard ones are
+// skipped: they only run from a real press on the pad.
+void runAlso(int i, bool hold, bool fromWeb) {
+  for (int j = 0; j < conf.clickCount; j++) {
+    const cfg::Clicks& e = conf.clicks[j];
+    if (e.key != i || e.n != (hold ? 0 : 1)) continue;
+    if (fromWeb && cfg::actIsKeyboard(e.act.a)) continue;
+    runAction(e.act, &clickCycle[j]);
+  }
+}
 void runClicks(int i, uint8_t n) {
-  if (n <= 1) { runAction(conf.key[i].press, &cycleState[2 + i][0]); return; }
+  if (n <= 1) { runAction(conf.key[i].press, &cycleState[2 + i][0]); runAlso(i, false, false); return; }
   const cfg::Clicks* e = cfg::clicksFor(conf, i, n);
   if (e) runAction(e->act, &clickCycle[e - conf.clicks]);
 }
@@ -1548,6 +1558,7 @@ void handleButtons(uint32_t now) {
     const cfg::Action& a = conf.key[i].hold;
     bool ok = runAction(a, &cycleState[2 + i][1]);
     if (ok && a.a == cfg::Act::SavePreset) flash(2);
+    runAlso(i, true, false);
     lastInputMs = now;
   }
 }
@@ -1873,6 +1884,7 @@ void setupWeb() {
     if (cfg::actIsKeyboard(a.a)) { sendOk(false, "Keyboard actions only run from a real press on the pad"); return; }
     bool ok = runAction(a, &cycleState[2 + i][hold ? 1 : 0]);
     if (hold && ok && a.a == cfg::Act::SavePreset) flash(2);
+    runAlso(i, hold, true);
     sendOk(ok, ok ? nullptr : "The light or address didn't answer");
   });
 

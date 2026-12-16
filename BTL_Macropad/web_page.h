@@ -395,10 +395,10 @@ function renderDials(){const d=$("#dials");d.innerHTML="";C.dials.forEach((x,i)=
 // at most M.maxClicks of them across all keys. A key with any waits a moment after a press to see if another
 // comes; keys without them still act at once. An entry left on "Nothing" is dropped on Save.
 function clicksEditor(k){
-  const max=(M&&M.maxClicks)||15,total=C.keys.reduce((s,x)=>s+((x.clicks||[]).length),0),box=el("div",{class:"act"});
+  const max=(M&&M.maxClicks)||15,total=extrasUsed(),box=el("div",{class:"act"});
   const list=(k.clicks||[]).sort((a,b)=>a.c-b.c);
   box.append(el("b",{},"More presses"),el("div",{class:"sub",style:"margin:2px 0 6px"},
-    "Give this key something else to do on 2 to 5 quick presses. A key with these waits a moment (about a third of a second) after a press to see if another is coming; keys without them react at once. Up to "+max+" across the whole pad ("+(max-total)+" left)."));
+    "Give this key something else to do on 2 to 5 quick presses. A key with these waits a moment (about a third of a second) after a press to see if another is coming; keys without them react at once. Up to "+max+" extra actions across the whole pad, these and \"And also\" together ("+(max-total)+" left)."));
   list.forEach((e,j)=>box.append(actEditor(e.do,e.c+" quick presses",true),
     el("button",{class:"sm bad",style:"margin:2px 0 8px",on:{click:()=>{list.splice(j,1);if(!list.length)delete k.clicks;renderKeys();touch()}}},"Remove "+e.c+" presses")));
   // Adding one: pick how many presses and what they do first, then Add (so nothing changes shape under the pointer).
@@ -412,10 +412,21 @@ function clicksEditor(k){
   else if(free.length)box.append(el("div",{class:"sub"},"All "+max+" extra presses are in use on this pad. Remove one from another key to add one here."));
   return box}
 const CLDRAFT=new WeakMap();
+// Extra actions in use across the pad: More presses and "And also" share the pad's list of M.maxClicks.
+function extrasUsed(){return C.keys.reduce((s,x)=>s+((x.clicks||[]).length)+((x.also||[]).length),0)}
+// "And also": more actions after a key's press (or hold), in order, such as switching a Shelly plug as well
+// (k.also = [{h: false for the press / true for the hold, do: {...}}]). An entry left on "Nothing" is dropped on Save.
+function alsoEditor(k,hold){const max=(M&&M.maxClicks)||15,used=extrasUsed(),box=el("div",{}),list=k.also||[];
+  list.forEach((e,j)=>{if(!!e.h!==hold)return;
+    box.append(actEditor(e.do,"And also",true),el("button",{class:"sm bad",style:"margin:2px 0 6px",on:{click:()=>{list.splice(j,1);if(!list.length)delete k.also;renderKeys();touch()}}},"Remove this one"))});
+  box.append(el("button",{class:"sm",style:"margin:4px 0 2px",disabled:used>=max,
+    title:used>=max?"All "+max+" extra actions on this pad are in use":"Another action on the same "+(hold?"hold":"press")+", such as switching a Shelly plug too",
+    on:{click:()=>{(k.also=k.also||[]).push({h:hold,do:{t:"none",n:1}});renderKeys();touch()}}},"+ And also"));
+  return box}
 function renderKeys(){const d=$("#keys");d.innerHTML="";C.keys.forEach((k,i)=>{const sum=el("summary",{},"Wiring: "+pinName(k.pin)),wired=el("span",{class:"sub",style:"flex:1"},"Wired to "+pinName(k.pin));
   const det=el("button",{class:"sm",title:"Then press the real key on the pad",on:{click:()=>{learn=(learn===i?null:i);renderKeys();if(learn!==null)msg("Now press the real key on the pad…","")}}},learn===i?"Waiting: press the key on the pad… (cancel)":"Detect pin");
   d.append(el("div",{class:"ctl","data-id":"k"+i},el("h3",{},"Key "+(i+1)),el("div",{class:"row"},el("input",{type:"text",value:k.name||"",placeholder:"Key "+(i+1),on:{input:e=>{k.name=e.target.value;touch()}}}),el("button",{class:"sm bad",title:"Remove key",on:{click:()=>{C.keys.splice(i,1);SEL=null;learn=null;renderKeys();touch()}}},"✕")),
-    actEditor(k.press,"Press",true),actEditor(k.hold,"Hold (1.5 s)",true),clicksEditor(k),
+    actEditor(k.press,"Press",true),alsoEditor(k,false),actEditor(k.hold,"Hold (1.5 s)",true),alsoEditor(k,true),clicksEditor(k),
     el("div",{class:"row",style:"margin-top:8px"},wired,det),
     el("details",{},sum,el("label",{},"Pin"),pinSel(k.pin,v=>{k.pin=v;sum.textContent="Wiring: "+pinName(v);wired.textContent="Wired to "+pinName(v)}))))});
   $("#addKey").disabled=C.keys.length>=(M.maxKeys||15);budget();applySel()}

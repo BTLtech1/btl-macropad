@@ -326,6 +326,31 @@ int main() {
     s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+shift+m"); CHECK(validate(s, board("s3"), err, sizeof err));
     s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+banana");  CHECK(!validate(s, board("s3"), err, sizeof err) && strstr(err, "2 clicks")); }
 
+  // "and also": extra actions after a key's press or hold, from the same list as extra clicks
+  { Config c; defaults(c, "esp32"); JsonDocument j; toJson(c, j);
+    JsonArray al = j["keys"][0]["also"].to<JsonArray>();
+    { JsonObject o = al.add<JsonObject>(); o["do"]["t"] = "url"; o["do"]["s"] = "http://192.168.1.104/rpc/Switch.Set?id=0&on=true"; o["do"]["s2"] = "GET"; }
+    { JsonObject o = al.add<JsonObject>(); o["do"]["t"] = "url"; o["do"]["s"] = "http://192.168.1.105/rpc/Switch.Set?id=0&on=true"; o["do"]["s2"] = "GET"; }
+    { JsonObject o = al.add<JsonObject>(); o["h"] = true; o["do"]["t"] = "alloff"; }
+    { JsonObject o = al.add<JsonObject>(); o["do"]["t"] = "none"; }                               // empty: dropped
+    JsonArray cl = j["keys"][0]["clicks"].to<JsonArray>(); { JsonObject o = cl.add<JsonObject>(); o["c"] = 2; o["do"]["t"] = "fxnext"; }
+    Config r; fromJson(j.as<JsonVariantConst>(), r);
+    int press = 0, hold = 0; for (int i = 0; i < r.clickCount; i++) { if (r.clicks[i].key == 0 && r.clicks[i].n == 1) press++; if (r.clicks[i].key == 0 && r.clicks[i].n == 0) hold++; }
+    CHECK(r.clickCount == 4 && press == 2 && hold == 1);
+    CHECK(maxClicksFor(r, 0) == 2 && clicksFor(r, 0, 2));                   // "and also" doesn't make the key wait longer
+    { Config o; defaults(o, "esp32"); fromJson(j.as<JsonVariantConst>(), o); Config n2; defaults(n2, "esp32"); CHECK(maxClicksFor(n2, 0) == 1); }
+    CHECK(validate(r, board("esp32"), err, sizeof err));
+    JsonDocument j2; toJson(r, j2);                                           // saved back under the key, in order
+    CHECK(j2["keys"][0]["also"].size() == 3 && j2["keys"][0]["clicks"].size() == 1 && (j2["keys"][0]["also"][2]["h"] | false));
+    CHECK(strcmp(j2["keys"][0]["also"][1]["do"]["s"] | "", "http://192.168.1.105/rpc/Switch.Set?id=0&on=true") == 0);
+    // a bad address in an "and also" is named on Save
+    { int a = 0; while (r.clicks[a].n != 1) a++; r.clicks[a].act = makeAction(Act::Url, 1, "lamp", "GET"); }
+    CHECK(!validate(r, board("esp32"), err, sizeof err) && strstr(err, "and also"));
+    // the shared list never goes past MAX_CLICKS
+    JsonDocument big; toJson(c, big); JsonArray b = big["keys"][1]["also"].to<JsonArray>();
+    for (int n = 0; n < 40; n++) { JsonObject o = b.add<JsonObject>(); o["do"]["t"] = "allon"; }
+    Config rb; fromJson(big.as<JsonVariantConst>(), rb); CHECK(rb.clickCount == MAX_CLICKS); }
+
   // deeper colours: on unless switched off, and older settings files (no "deep") keep it on
   { Config c; defaults(c, "esp32"); CHECK(c.deep);
     c.deep = false; JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(!r.deep);

@@ -349,7 +349,7 @@ const int MAX_CLICKS = 15;
 const int MIN_CLICK_N = 2, MAX_CLICK_N = 5;
 struct Clicks {
   int8_t key = -1;              // which key (index into Config::key)
-  uint8_t n = 2;                // how many quick presses
+  uint8_t n = 2;                // how many quick presses (2-5); 1 = "and also" on a press, 0 = "and also" on a hold
   Action act;
 };
 
@@ -549,13 +549,20 @@ inline void toJson(const Config& c, JsonDocument& doc) {
     k["name"] = c.key[i].name;
     actionToJson(c.key[i].press, k["press"].to<JsonObject>());
     actionToJson(c.key[i].hold, k["hold"].to<JsonObject>());
-    JsonArray X;                               // only keys that have extra clicks get a "clicks" list
+    JsonArray X, A;                            // only keys that have them get a "clicks" or "also" list
     for (int j = 0; j < c.clickCount; j++) {
       if (c.clicks[j].key != i) continue;
-      if (X.isNull()) X = k["clicks"].to<JsonArray>();
-      JsonObject o = X.add<JsonObject>();
-      o["c"] = c.clicks[j].n;
-      actionToJson(c.clicks[j].act, o["do"].to<JsonObject>());
+      if (c.clicks[j].n >= MIN_CLICK_N) {
+        if (X.isNull()) X = k["clicks"].to<JsonArray>();
+        JsonObject o = X.add<JsonObject>();
+        o["c"] = c.clicks[j].n;
+        actionToJson(c.clicks[j].act, o["do"].to<JsonObject>());
+      } else {                                 // "and also": another action after the press (or hold)
+        if (A.isNull()) A = k["also"].to<JsonArray>();
+        JsonObject o = A.add<JsonObject>();
+        o["h"] = c.clicks[j].n == 0;
+        actionToJson(c.clicks[j].act, o["do"].to<JsonObject>());
+      }
     }
   }
 }
@@ -645,18 +652,30 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
       actionFromJson(k["hold"], x.hold);
       // Extra clicks: 2-5 presses only, one action per count per key, an empty action skipped, and never more
       // than MAX_CLICKS in all (a hand-edited or older file can't overflow the list).
-      if (!k["clicks"].is<JsonArrayConst>()) continue;
-      for (JsonVariantConst o : k["clicks"].as<JsonArrayConst>()) {
-        if (c.clickCount >= MAX_CLICKS) break;
-        int n = o["c"] | 0;
-        if (n < MIN_CLICK_N || n > MAX_CLICK_N || clicksFor(c, ki, n)) continue;
-        Clicks& e = c.clicks[c.clickCount];
-        e = Clicks();
-        e.key = (int8_t)ki; e.n = (uint8_t)n;
-        actionFromJson(o["do"], e.act);
-        if (e.act.a == Act::None) continue;
-        c.clickCount++;
-      }
+      if (k["clicks"].is<JsonArrayConst>())
+        for (JsonVariantConst o : k["clicks"].as<JsonArrayConst>()) {
+          if (c.clickCount >= MAX_CLICKS) break;
+          int n = o["c"] | 0;
+          if (n < MIN_CLICK_N || n > MAX_CLICK_N || clicksFor(c, ki, n)) continue;
+          Clicks& e = c.clicks[c.clickCount];
+          e = Clicks();
+          e.key = (int8_t)ki; e.n = (uint8_t)n;
+          actionFromJson(o["do"], e.act);
+          if (e.act.a == Act::None) continue;
+          c.clickCount++;
+        }
+      // "And also": more actions that run after the key's press (or hold), from the same list of MAX_CLICKS.
+      // A key can have several; an empty one is skipped.
+      if (k["also"].is<JsonArrayConst>())
+        for (JsonVariantConst o : k["also"].as<JsonArrayConst>()) {
+          if (c.clickCount >= MAX_CLICKS) break;
+          Clicks& e = c.clicks[c.clickCount];
+          e = Clicks();
+          e.key = (int8_t)ki; e.n = (o["h"] | false) ? 0 : 1;
+          actionFromJson(o["do"], e.act);
+          if (e.act.a == Act::None) continue;
+          c.clickCount++;
+        }
     }
   }
 }
@@ -775,7 +794,8 @@ inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
   for (int i = 0; i < c.clickCount; i++) {
     const Clicks& e = c.clicks[i];
     if (e.key < 0 || e.key >= c.keyCount) continue;
-    snprintf(what, sizeof(what), "%.24s, %d clicks", c.key[e.key].name[0] ? c.key[e.key].name : "Key", e.n);
+    if (e.n >= MIN_CLICK_N) snprintf(what, sizeof(what), "%.24s, %d clicks", c.key[e.key].name[0] ? c.key[e.key].name : "Key", e.n);
+    else snprintf(what, sizeof(what), "%.24s, and also", c.key[e.key].name[0] ? c.key[e.key].name : "Key");
     if (!kbOk(e.act, what) || !urlOk(e.act, what)) return false;
   }
   if (c.batPin >= 0) {                       // the battery pin: one that can measure while Wi-Fi is on, and free
