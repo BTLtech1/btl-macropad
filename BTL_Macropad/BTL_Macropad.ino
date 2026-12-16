@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.47.3"
+#define FW_VERSION "1.47.4"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1829,6 +1829,14 @@ void setupWeb() {
     if (!authed()) return;
     char out[160];
     if (!conf.lightCount) { server.send(200, "application/json", "{\"ok\":false,\"stopped\":\"No lights added yet\"}"); return; }
+    // A pattern stored on the pad is playing (a key or Play on this page started it): a page that's still
+    // sending frames from earlier (an old "Play on my lights" tab) mixed into it, or took over and then went
+    // quiet, which stopped everything after 3 s (seen: Candle from a key stopping). Refuse those frames, so that
+    // page stops; pressing Play on a page (start) still takes over.
+    if (storedOn && !server.hasArg("start")) {
+      server.send(200, "application/json", "{\"ok\":false,\"stopped\":\"Stopped on the pad: a pattern stored on the pad took over\"}");
+      return;
+    }
     if (server.hasArg("start")) startStream();
     if (streamOn) streamDials = (uint8_t)(server.arg("dials").toInt() & 3);
     if (!streamOn) {
