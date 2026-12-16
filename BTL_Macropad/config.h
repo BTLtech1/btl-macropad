@@ -71,7 +71,7 @@ static const ActInfo ACTS[] = {
   {Act::Mirror,      "mirror",   "Other lights copy the main light (on/off)"},
   {Act::Aim,         "aim",      "Which light: step to the next (hold + key 1-9 = jump to it)"},
   {Act::AimLight,    "aimlight", "Which light: pick one"},
-  {Act::Url,         "url",      "Call a web address (Shelly, etc.)"},
+  {Act::Url,         "url",      "Call web addresses (Shelly, etc.)"},
   {Act::Json,        "json",     "Custom WLED command"},
   {Act::Keys,        "keys",     "Keyboard: press a shortcut"},
   {Act::Type,        "type",     "Keyboard: type text"},
@@ -358,6 +358,11 @@ struct Config {
   uint8_t wifiPower = 0;        // Wi-Fi transmit power: 0 = full, 1 = automatic (as low as the signal allows), 2 = medium, 3 = low, 4 = lowest
   int8_t batPin = -1;           // battery pads: the pin that measures power through two equal resistors (-1 = none)
   uint8_t batMode = 0;          // what that pin measures: 0 = the board's 5V pin (USB or battery), 1 = the battery itself
+  // Other lights (Shelly plugs and the like), switched by web address. With otherWithAll on, the "All WLED
+  // lights" on / off / on-off actions call these too. Off by default. One address per line in each.
+  bool otherWithAll = false;
+  char otherOff[300] = "";
+  char otherOn[300] = "";
   uint8_t sleepMin = 0;         // battery pads: sleep after this many minutes without a press (0 = never); a press wakes it
   uint8_t padCols = 3;          // settings page diagram: keys per row, as seen from the front
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
@@ -478,6 +483,9 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyResetClicks"] = c.toyResetClicks;
   doc["toyLightClicks"] = c.toyLightClicks;
   doc["batPin"] = c.batPin; doc["batMode"] = c.batMode;
+  doc["otherAll"] = c.otherWithAll;
+  if (c.otherOff[0]) doc["otherOff"] = c.otherOff;
+  if (c.otherOn[0]) doc["otherOn"] = c.otherOn;
   doc["sleepMin"] = c.sleepMin;
   doc["padCols"] = c.padCols;
   doc["wifiPower"] = c.wifiPower;
@@ -530,6 +538,9 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   if (c.toyLightClicks != 0 && c.toyLightClicks != 2 && c.toyLightClicks != 3) c.toyLightClicks = 2;
   if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
   { int b = doc["batPin"] | (int)c.batPin; c.batPin = (int8_t)(b < -1 || b > 48 ? -1 : b); c.batMode = (doc["batMode"] | (int)c.batMode) == 1 ? 1 : 0; }
+  c.otherWithAll = doc["otherAll"] | c.otherWithAll;
+  if (doc["otherOff"].is<const char*>()) copyStr(c.otherOff, sizeof(c.otherOff), doc["otherOff"]);
+  if (doc["otherOn"].is<const char*>()) copyStr(c.otherOn, sizeof(c.otherOn), doc["otherOn"]);
   { int m = doc["sleepMin"] | (int)c.sleepMin; c.sleepMin = (uint8_t)(m < 0 ? 0 : m > 240 ? 240 : m); }
   c.padCols = doc["padCols"] | c.padCols;
   c.wifiPower = doc["wifiPower"] | c.wifiPower;
@@ -593,6 +604,36 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
       actionFromJson(k["hold"], x.hold);
     }
   }
+}
+
+// ---------------- Web addresses ----------------
+// A list of web addresses, one per line (spaces and line breaks both separate them). Calls fn(start, length)
+// for each one that starts with http:// or https:// and returns how many there were. Anything else in the
+// text (a leftover POST body, stray words) is skipped. The "Call web addresses" action keeps its list in the
+// address field and, for GET, carries on into the body field.
+template <typename F> inline int eachUrl(const char* s, F fn) {
+  int n = 0;
+  while (s && *s) {
+    while (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t') s++;
+    const char* b = s;
+    while (*s && *s != ' ' && *s != '\n' && *s != '\r' && *s != '\t') s++;
+    size_t len = (size_t)(s - b);
+    if (len >= 8 && (!strncmp(b, "http://", 7) || !strncmp(b, "https://", 8))) { fn(b, len); n++; }
+  }
+  return n;
+}
+// Every word in a list must be a web address: says which one isn't, for the Save message.
+inline bool urlsOk(const char* s, char* bad, size_t cap) {
+  while (s && *s) {
+    while (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t') s++;
+    const char* b = s;
+    while (*s && *s != ' ' && *s != '\n' && *s != '\r' && *s != '\t') s++;
+    size_t len = (size_t)(s - b);
+    if (len && !(len >= 8 && (!strncmp(b, "http://", 7) || !strncmp(b, "https://", 8)))) {
+      size_t k = len < cap - 1 ? len : cap - 1; memcpy(bad, b, k); bad[k] = 0; return false;
+    }
+  }
+  return true;
 }
 
 // ---------------- Battery ----------------
@@ -660,6 +701,22 @@ inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
     snprintf(what, sizeof(what), "%s", c.key[i].name[0] ? c.key[i].name : "Key");
     if (!kbOk(c.key[i].press, what) || !kbOk(c.key[i].hold, what)) return false;
   }
+  char bad[40];
+  auto urlOk = [&](const Action& a, const char* who) -> bool {
+    if (a.a != Act::Url) return true;
+    if (!urlsOk(a.text, bad, sizeof bad) || (strcmp(a.text2, "POST") != 0 && !urlsOk(a.body, bad, sizeof bad))) { snprintf(err, cap, "%s: \"%s\" isn't a web address (start it with http://)", who, bad); return false; }
+    if (!eachUrl(a.text, [](const char*, size_t) {})) { snprintf(err, cap, "%s: add a web address, starting with http://", who); return false; }
+    return true;
+  };
+  for (int i = 0; i < 2; i++) {
+    snprintf(what, sizeof(what), "Dial %d", i + 1);
+    if (!urlOk(c.dial[i].push, what) || !urlOk(c.dial[i].hold, what)) return false;
+  }
+  for (int i = 0; i < c.keyCount; i++) {
+    snprintf(what, sizeof(what), "%s", c.key[i].name[0] ? c.key[i].name : "Key");
+    if (!urlOk(c.key[i].press, what) || !urlOk(c.key[i].hold, what)) return false;
+  }
+  if (!urlsOk(c.otherOff, bad, sizeof bad) || !urlsOk(c.otherOn, bad, sizeof bad)) { snprintf(err, cap, "Other lights: \"%s\" isn't a web address (start it with http://)", bad); return false; }
   if (c.batPin >= 0) {                       // the battery pin: one that can measure while Wi-Fi is on, and free
     if (!batPinOk(b, c.batPin)) { snprintf(err, cap, "Battery level: GPIO %d can't measure a voltage on the %s", c.batPin, b.name); return false; }
     if (c.batPin == c.led) { snprintf(err, cap, "Battery level: GPIO %d is the LED", c.batPin); return false; }

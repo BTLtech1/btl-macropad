@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.44.1"
+#define FW_VERSION "1.45.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -71,6 +71,45 @@ static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must 
 #else
   #define HAS_KB 0
 #endif
+// ---------- Web addresses, called in the background ----------
+// Shelly plugs and the like. A key can call several, and "All WLED lights" can include them. Calling them
+// one after another in loop() would hold up the dials for seconds when one is unplugged, so a small task
+// calls them from a queue. A failure is counted, and loop() blinks the LED three times for it.
+struct UrlJob { char url[160]; };
+QueueHandle_t urlQ = nullptr;
+volatile uint16_t urlFails = 0;
+void urlTaskFn(void*) {
+  WiFiClient c;
+  UrlJob j;
+  for (;;) {
+    if (xQueueReceive(urlQ, &j, portMAX_DELAY) != pdTRUE) continue;
+    int code = -1;
+    if (WiFi.status() == WL_CONNECTED) {
+      HTTPClient http;
+      http.setConnectTimeout(800); http.setTimeout(2000);
+      if (http.begin(c, j.url)) { code = http.GET(); http.end(); }
+    }
+    Serial.printf("-> %s %d\n", j.url, code);
+    if (code < 200 || code >= 300) urlFails++;
+  }
+}
+// Puts every web address in a list on the queue. False if none could be (not on Wi-Fi, none there, queue full).
+bool queueUrls(const char* list) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!urlQ) {
+    urlQ = xQueueCreate(16, sizeof(UrlJob));
+    if (!urlQ) return false;
+    if (xTaskCreate(urlTaskFn, "urls", 6144, nullptr, 1, nullptr) != pdPASS) { vQueueDelete(urlQ); urlQ = nullptr; return false; }
+  }
+  int sent = 0;
+  cfg::eachUrl(list, [&](const char* b, size_t len) {
+    UrlJob j; size_t k = len < sizeof(j.url) - 1 ? len : sizeof(j.url) - 1;
+    memcpy(j.url, b, k); j.url[k] = 0;
+    if (xQueueSend(urlQ, &j, 0) == pdTRUE) sent++; else urlFails++;
+  });
+  return sent > 0;
+}
+
 // ---------- Sleep (battery pads) ----------
 // Every board can doze with Wi-Fi off and wake on any key or dial.
 #define HAS_SLEEP 1
@@ -1188,6 +1227,11 @@ bool runKeyboard(const cfg::Action& a) {
 #endif
 }
 
+// "All WLED lights" on or off: the other lights too, when that's switched on in Settings.
+void otherLights(bool on) {
+  if (conf.otherWithAll) queueUrls(on ? conf.otherOn : conf.otherOff);
+}
+
 // ---------- Actions ----------
 // cycle: this control's memory for Cycle actions. Returns true if the command went out.
 bool runAction(const cfg::Action& a, int* cycle) {
@@ -1243,6 +1287,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       snprintf(buf, sizeof(buf), "{\"on\":%s}", on ? "true" : "false");
       bool ok = postEverywhere(buf);
       if (ok) st.on = on;
+      otherLights(on);
       return ok;
     }
     case Act::LightToggle: {
@@ -1259,6 +1304,11 @@ bool runAction(const cfg::Action& a, int* cycle) {
       return postMine(buf);
     }
     case Act::Url: {
+      if (strcmp(a.text2, "POST") != 0) {        // GET: every address in the list, in the background
+        bool ok = queueUrls(a.text) | queueUrls(a.body);
+        if (!ok) flash(3);
+        return ok;
+      }
       if (WiFi.status() != WL_CONNECTED || strncmp(a.text, "http", 4) != 0) { flash(3); return false; }
       HTTPClient http;
       http.setConnectTimeout(600); http.setTimeout(1500);
@@ -1270,6 +1320,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       return true;
     }
     default:
+      if (a.a == Act::AllOn || a.a == Act::AllOff) otherLights(a.a == Act::AllOn);
       if (!cfg::wledBody(a, buf, sizeof(buf), to)) { flash(3); return false; }
       if (a.a != Act::Brightness && a.a != Act::SavePreset) stopToy(false, "a key or push: light action");
       if (a.a == Act::Brightness) st.bri = a.n;
@@ -2219,6 +2270,7 @@ void loop() {
     if (now - wifiLostSince > 120000) ESP.restart();
   } else wifiLostSince = 0;
   batLoop(now);
+  { static uint16_t seenFails = 0; if (urlFails != seenFails) { seenFails = urlFails; flash(3); } }   // a web address didn't answer
   idleSleep(now);
   delay(1);
 }

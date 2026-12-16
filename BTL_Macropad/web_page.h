@@ -182,6 +182,14 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <label>What it measures</label><select id="batMode"><option value="0">The board's 5V pin (S3 or C3 SuperMini with a battery added)</option><option value="1">The battery itself (boards with a battery reading built in)</option></select>
 <div class="sub" id="batNow"></div>
 <div class="sub">Optional. Lets the pad show its battery level and, when it measures the 5V pin, stay awake while it's on USB power. Wiring for the 5V pin: two 100 kΩ resistors in a row from the board's <b>5V</b> pin to <b>GND</b>, and a wire from the point between them to the pin picked here. Never wire 5V or a battery straight to a pin. Changing the pin restarts the pad.</div></div>
+<details id="otherBox"><summary>Other lights (Shelly plugs and similar)</summary>
+<label><input type="checkbox" id="otherAll"> Include these when a key switches all WLED lights on or off</label>
+<div class="sub">Off unless you tick it. Works with the "All WLED lights on", "off" and "on/off" actions.</div>
+<label>Web addresses that turn them off (one per line)</label><textarea id="otherOff" rows="4" placeholder="http://192.168.1.106/rpc/Switch.Set?id=0&on=false"></textarea>
+<label>Web addresses that turn them on (one per line)</label><textarea id="otherOn" rows="4" placeholder="http://192.168.1.106/rpc/Switch.Set?id=0&on=true"></textarea>
+<div class="sub" id="otherNow"></div>
+<div class="sub">Each address is what you'd open in a browser to switch that light. For a newer Shelly (Plus, Pro, Gen3): <code>/rpc/Switch.Set?id=0&amp;on=false</code> after its address; for an older Shelly: <code>/relay/0?turn=off</code>. Open one in your phone's browser first: if the light switches, it will work here. A light that doesn't answer makes the pad's LED blink three times.</div>
+</details>
 <label>Settings page password (optional; user name "btl")</label><input type="password" id="pagePass" placeholder="No password">
 <details><summary>Change Wi-Fi network</summary>
 <label>Wi-Fi name</label><input type="text" id="wssid"><label>Wi-Fi password</label><input type="password" id="wpass">
@@ -326,9 +334,15 @@ function actEditor(a,title,testable){
     if(t=="music"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});if(!a.n)a.n=132;MUSICFX.forEach(([i,n])=>s.append(opt(i,n,a.n)));
       params.append(el("label",{},"Music effect"),s,el("div",{class:"sub"},"Press once and every light switches to this effect and listens for sound; press again and they go back to what they were showing. The first press also switches on \"receive sound\" in each light's own WLED settings, so nobody has to open them. The sound has to come from somewhere: an app on a computer that streams what it's playing to the lights, or a WLED light with a microphone set to send. The pad's LED blinks twice for on, once for off, three times if no light could do it (needs WLED 0.15 or newer on an ESP32)."))}
     if(t=="toy"){const s=el("select",{on:{change:e=>{a.n=+e.target.value;touch()}}});toyOpts(s,a.n||0);params.append(el("label",{},"Mode"),s)}
-    if(t=="url"){const m=el("select",{on:{change:e=>{a.s2=e.target.value;draw();touch()}}});m.append(opt("GET","GET",a.s2),opt("POST","POST",a.s2));
-      params.append(el("label",{},"Web address"),el("input",{type:"text",value:a.s||"",placeholder:"http://192.168.1.50/relay/0?turn=toggle",on:{input:e=>{a.s=e.target.value;touch()}}}),el("label",{},"Method"),m);
-      if(a.s2=="POST")params.append(el("label",{},"Body (optional)"),el("textarea",{value:a.b||"",on:{input:e=>{a.b=e.target.value;touch()}}}))}
+    if(t=="url"){const m=el("select",{on:{change:e=>{a.s2=e.target.value;if(a.s2=="POST"){a.s=(urlLines(a.s)[0]||"");a.b=""}draw();touch()}}});m.append(opt("GET","GET",a.s2),opt("POST","POST",a.s2));
+      if(a.s2=="POST"){params.append(el("label",{},"Web address"),el("input",{type:"text",value:a.s||"",maxlength:95,placeholder:"http://192.168.1.50/relay/0?turn=toggle",on:{input:e=>{a.s=e.target.value;touch()}}}),el("label",{},"Method"),m,
+        el("label",{},"Body (optional)"),el("textarea",{value:a.b||"",on:{input:e=>{a.b=e.target.value;touch()}}}))}
+      else{const note=el("div",{class:"sub"});
+        // the list is kept in two fields (95 + 191 characters): whole lines go in the first until it's full, the rest in the second
+        const pack=v=>{const ls=urlLines(v);let s="",b="",over=0;for(const l of ls){if(!b&&(s?s.length+1:0)+l.length<=95)s+=(s?"\n":"")+l;else if((b?b.length+1:0)+l.length<=191)b+=(b?"\n":"")+l;else over++}a.s=s;a.b=b;
+          note.textContent=(ls.length?ls.length+(ls.length==1?" address":" addresses")+". ":"")+(over?over+(over==1?" doesn't":" don't")+" fit: there's room for about 6. ":"")+"One press calls them all. Open one in your phone's browser first: if the light switches, it will work here."};
+        const ta=el("textarea",{rows:4,value:[a.s||"",a.b||""].filter(Boolean).join("\n"),placeholder:"http://192.168.1.106/rpc/Switch.Toggle?id=0\nhttp://192.168.1.107/rpc/Switch.Toggle?id=0",on:{input:e=>{pack(e.target.value);touch()}}});
+        pack(ta.value);params.append(el("label",{},"Web addresses (one per line)"),ta,note,el("label",{},"Method"),m)}}
     if(t=="keys"){params.append(el("label",{},"Shortcut"),el("input",{type:"text",value:a.s||"",maxlength:90,placeholder:"ctrl+shift+m",on:{input:e=>{a.s=e.target.value;touch()}}}),el("div",{class:"sub"},"Join keys with +. Holders: ctrl, shift, alt, win (cmd on a Mac). Keys: letters, numbers, f1 to f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, printscreen. "+KBNOTE))}
     if(t=="type"){params.append(el("label",{},"Text to type"),el("textarea",{value:a.b||"",maxlength:190,on:{input:e=>{a.b=e.target.value;touch()}}}),el("div",{class:"sub"},"Up to 190 characters, typed as on a US keyboard (letters with accents and emoji are left out). Anyone who presses the key types it, so don't keep a password here. "+KBNOTE))}
     if(t=="media"){const m=el("select",{on:{change:e=>{a.s=e.target.value;touch()}}});for(const[i,n]of MEDIA)m.append(opt(i,n,a.s||"volup"));if(!a.s)a.s="volup";params.append(el("label",{},"Key"),m,el("div",{class:"sub"},KBNOTE))}
@@ -395,6 +409,9 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   {const bp=$("#batPin");bp.innerHTML="";const adc=M.board=="s3"?[1,2,3,4,5,6,7,8,9,10]:M.board=="c3"?[0,1,2,3,4]:[32,33,34,35,36,39],used=new Set([C.led]);C.dials.forEach(d=>[d.a,d.b,d.sw].forEach(q=>used.add(q)));C.keys.forEach(k=>used.add(k.pin));
     bp.append(opt(-1,"None",C.batPin));for(const g of adc)if(!used.has(g)||g==C.batPin)bp.append(opt(g,pinName(g),C.batPin));bp.onchange=e=>{C.batPin=+e.target.value;touch()};
     $("#batMode").value=String(C.batMode||0);$("#batMode").onchange=e=>{C.batMode=+e.target.value;touch()}}
+  {const oa=$("#otherAll"),of=$("#otherOff"),on=$("#otherOn"),show=()=>{const f=urlLines(C.otherOff||"").length,o=urlLines(C.otherOn||"").length;$("#otherNow").textContent=(f||o)?f+" to turn off, "+o+" to turn on"+(C.otherAll?". Included with the all-lights keys.":". Not included yet: tick the box above."):""};
+    oa.checked=!!C.otherAll;of.value=C.otherOff||"";on.value=C.otherOn||"";if(C.otherAll||C.otherOff||C.otherOn)$("#otherBox").open=true;
+    oa.onchange=e=>{C.otherAll=e.target.checked;show();touch()};of.oninput=e=>{C.otherOff=e.target.value.slice(0,299);show();touch()};on.oninput=e=>{C.otherOn=e.target.value.slice(0,299);show();touch()};show()}
   $("#sleepBox").hidden=!(M&&M.sleep);{const sm=$("#sleepMin");sm.value=String(C.sleepMin||0);sm.oninput=e=>{C.sleepMin=Math.max(0,Math.min(240,Math.round(+e.target.value||0)));touch()};sm.onchange=e=>{e.target.value=String(C.sleepMin||0)}}
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down
@@ -417,7 +434,7 @@ function actText(a){if(!a||!a.t||a.t=="none")return"—";const n=a.n;
   switch(a.t){case"preset":return PRE[n]||("Preset "+n);case"save":return"Save to preset "+n;case"bri":return"Brightness "+Math.round((n||0)/2.55)+"%";
     case"color":return"Color #"+(a.s||"");case"fx":return FX[n]||("Effect "+n);case"pal":return PAL[n]||("Palette "+n);case"toy":return"Toy: "+(TOYS[n]||"Ball");
     case"sleep":return"Lights off in "+(n||45)+" min";case"light":return(a.s?lname(a.s):"Light")+" on/off";case"cycle":return"Cycle presets "+(a.s||"");case"pause":return"Pause / resume";case"note":return"Note this look";case"mirror":return"Others copy main light";case"aim":return"Which light: next";case"aimlight":return"Aim at "+(n>0?(NAMES[C.lights[n-1]]||("light "+n)):"all my lights");case"music":return"Music mode"+((MUSICFX.find(x=>x[0]==n)||[])[1]?": "+MUSICFX.find(x=>x[0]==n)[1]:"");
-    case"keys":return"Keys: "+(a.s||"");case"type":return"Type: "+((a.b||"").length>14?(a.b||"").slice(0,14)+"…":(a.b||""));case"media":return(MEDIA.find(x=>x[0]==a.s)||[0,"Media key"])[1];case"toylight":return"Toy: next light";case"url":return"Web address";case"json":return"Custom command";case"all":return"All lights on/off"}
+    case"keys":return"Keys: "+(a.s||"");case"type":return"Type: "+((a.b||"").length>14?(a.b||"").slice(0,14)+"…":(a.b||""));case"media":return(MEDIA.find(x=>x[0]==a.s)||[0,"Media key"])[1];case"toylight":return"Toy: next light";case"url":{const n=urlLines(a.s).length+(a.s2=="POST"?0:urlLines(a.b).length);return n>1?n+" web addresses":"Web address"}case"json":return"Custom command";case"all":return"All lights on/off"}
   const f=ACTS.find(x=>x[0]==a.t);return f?f[1]:a.t}
 let padEls={},padPrev={},padTimer=null,padSeen=false;
 function renderPad(){const box=$("#pad");if(!box||!C)return;box.innerHTML="";padEls={};
@@ -623,6 +640,8 @@ async function loadLooks(){const box=$("#looks");try{const L=await api("/api/loo
 async function lookAdd(){try{const r=await post("/api/looks",{add:true});if(r.ok){msg("Noted","ok");loadLooks()}else msg(r.err,"err")}catch(e){msg(e.message,"err")}}
 setInterval(()=>{if(!document.hidden)loadLooks()},15000);
 let savedWifi=0;
+// the web addresses in a list: anything starting with http, split on spaces and line breaks
+const urlLines=v=>String(v||"").split(/\s+/).filter(x=>/^https?:\/\//.test(x));
 function batLine(){const s=lastSt,b=$("#batNow");if(!b||!s)return;b.textContent=s.usbPower?"Now: on USB power.":s.batMv!==undefined?"Now: battery at "+(s.batMv/1000).toFixed(2)+" V, about "+s.batPct+"%"+(s.batPct<=10?" (low: charge it soon)":"")+".":(C&&C.batPin>=0?"Now: no reading yet.":"")}
 function wifiLine(){const s=lastSt;if(!s||s.txPower===undefined||!C)return;const pending=(C.wifiPower||0)!=savedWifi;
   const w=$("#wifiNow");w.className=pending?"sub err":"sub";

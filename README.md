@@ -14,7 +14,7 @@ Plug in the board, click Install, and it asks for your Wi-Fi when it's done.
 ## Features
 
 - **Settings page on the pad** (`http://btl-macropad-xxxx.local`): each key gets a press action and a hold action, and each dial gets turn, push and hold actions.
-  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off, one light on/off, sleep timer, pause, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, call any web address (Shelly switches, etc.), custom WLED JSON.
+  - Actions: WLED preset, save the current look to a preset, cycle through presets, all WLED lights on/off (optionally your Shelly plugs too, under Settings → Other lights), one light on/off, sleep timer, pause, set color, effect or palette, brightness, start/stop/next toy mode, toy next light, call any web address (Shelly switches, etc.), custom WLED JSON., call web addresses (several per key, such as Shelly plugs)
   - Dials can turn: brightness, the light toy, effect speed, step through effects or palettes, or one of the effect's other settings (intensity, custom 1-3). For WLED's PS Hourglass, "custom 1" with 32 per click steps through its colour modes.
   - A **Test** button next to every action. Preset, effect and palette names are read from your light.
 - **Finds WLED lights** on your network automatically. "All lights on/off" reaches every one.

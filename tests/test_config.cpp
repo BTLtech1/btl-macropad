@@ -2,6 +2,7 @@
 #include "../BTL_Macropad/toy_logic.h"
 #include <cstdio>
 #include <string>
+#include <vector>
 using namespace cfg;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -256,6 +257,32 @@ int main() {
     c.batPin = c.key[0].pin >= 1 && c.key[0].pin <= 10 ? c.key[0].pin : 3;
     if (c.batPin == c.key[0].pin) CHECK(!validate(c, board("s3"), err, sizeof err) && strstr(err, "already used"));
     c.batPin = 3; c.batMode = 1; JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(r.batPin == 3 && r.batMode == 1); }
+
+  // web addresses: a list of them for one key, and the "other lights" that go with the all-lights keys
+  { std::vector<std::string> got;
+    auto keep = [&](const char* b, size_t n) { got.push_back(std::string(b, n)); };
+    CHECK(eachUrl("http://192.168.1.106/relay/0?turn=off\nhttp://192.168.1.107/rpc/Switch.Set?id=0&on=false\r\n  https://x.test/a ", keep) == 3);
+    CHECK(got.size() == 3 && got[0] == "http://192.168.1.106/relay/0?turn=off" && got[1] == "http://192.168.1.107/rpc/Switch.Set?id=0&on=false" && got[2] == "https://x.test/a");
+    got.clear(); CHECK(eachUrl("", keep) == 0 && eachUrl(nullptr, keep) == 0 && eachUrl("{\"on\":true}", keep) == 0 && got.empty());
+    char bad[40];
+    CHECK(urlsOk("http://a.test/x\nhttp://b.test/y", bad, sizeof bad) && urlsOk("", bad, sizeof bad));
+    CHECK(!urlsOk("http://a.test/x\n192.168.1.5/relay", bad, sizeof bad) && strcmp(bad, "192.168.1.5/relay") == 0);
+    Config c; defaults(c, "esp32"); CHECK(!c.otherWithAll && !c.otherOff[0]);              // off unless switched on
+    c.key[0].press = makeAction(Act::Url, 1, "http://192.168.1.106/rpc/Switch.Toggle?id=0\nhttp://192.168.1.107/rpc/Switch.Toggle?id=0", "GET", "http://192.168.1.108/rpc/Switch.Toggle?id=0");
+    CHECK(validate(c, board("esp32"), err, sizeof err));
+    c.key[0].press = makeAction(Act::Url, 1, "http://192.168.1.106/x\nlamp", "GET");
+    CHECK(!validate(c, board("esp32"), err, sizeof err) && strstr(err, "lamp"));
+    c.key[0].press = makeAction(Act::Url, 1, "http://192.168.1.106/x", "POST", "{\"on\":true}");   // a POST body isn't a list
+    CHECK(validate(c, board("esp32"), err, sizeof err));
+    c.key[0].press = makeAction(Act::Url, 1, "", "GET");
+    CHECK(!validate(c, board("esp32"), err, sizeof err));
+    c.key[0].press = makeAction(Act::None);
+    c.otherWithAll = true; copyStr(c.otherOff, sizeof c.otherOff, "http://192.168.1.106/relay/0?turn=off"); copyStr(c.otherOn, sizeof c.otherOn, "http://192.168.1.106/relay/0?turn=on");
+    CHECK(validate(c, board("esp32"), err, sizeof err));
+    JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r);
+    CHECK(r.otherWithAll && strcmp(r.otherOff, c.otherOff) == 0 && strcmp(r.otherOn, c.otherOn) == 0);
+    copyStr(c.otherOn, sizeof c.otherOn, "turn it on");
+    CHECK(!validate(c, board("esp32"), err, sizeof err) && strstr(err, "Other lights")); }
 
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
