@@ -1226,8 +1226,10 @@ bool queueUrls(const char* list) {
   }
   int sent = 0;
   cfg::eachUrl(list, [&](const char* b, size_t len) {
-    UrlJob j; size_t k = len < sizeof(j.url) - 1 ? len : sizeof(j.url) - 1;
-    memcpy(j.url, b, k); j.url[k] = 0;
+    UrlJob j; size_t at = 0;
+    if (!cfg::hasScheme(b, len)) { memcpy(j.url, "http://", 7); at = 7; }     // the short form: put http:// back
+    size_t k = len < sizeof(j.url) - 1 - at ? len : sizeof(j.url) - 1 - at;
+    memcpy(j.url + at, b, k); j.url[at + k] = 0;
     if (xQueueSend(urlQ, &j, 0) == pdTRUE) sent++; else urlFails++;
   });
   return sent > 0;

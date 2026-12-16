@@ -355,11 +355,12 @@ function actEditor(a,title,testable){
         el("label",{},"Body (optional)"),el("textarea",{value:a.b||"",on:{input:e=>{a.b=e.target.value;touch()}}}))}
       else{const note=el("div",{class:"sub"});
         // the list is kept in two fields (95 + 191 characters): whole lines go in the first until it's full, the rest in the second
-        const pack=v=>{const ls=urlLines(v);let s="",b="",over=0;for(const l of ls){if(!b&&(s?s.length+1:0)+l.length<=95)s+=(s?"\n":"")+l;else if((b?b.length+1:0)+l.length<=191)b+=(b?"\n":"")+l;else over++}a.s=s;a.b=b;
-          note.textContent=(ls.length?ls.length+(ls.length==1?" address":" addresses")+". ":"")+(over?over+(over==1?" doesn't":" don't")+" fit: there's room for about 6. ":"")+"One press calls them all. Open one in your phone's browser first: if the light switches, it will work here."};
+        const pack=v=>{const ls=urlLines(v).map(shortUrl);let s="",b="",over=0;for(const l of ls){if(!b&&(s?s.length+1:0)+l.length<=95)s+=(s?"\n":"")+l;else if((b?b.length+1:0)+l.length<=191)b+=(b?"\n":"")+l;else over++}a.s=s;a.b=b;
+          note.textContent=(ls.length?ls.length+(ls.length==1?" address":" addresses")+". ":"")+(over?over+(over==1?" doesn't":" don't")+" fit: there's room for about 9 (short addresses). ":"")+"One press calls them all. Open one in your phone's browser first: if the light switches, it will work here."};
         const ta=el("textarea",{rows:4,value:[a.s||"",a.b||""].filter(Boolean).join("\n"),placeholder:"http://192.168.1.106/rpc/Switch.Toggle?id=0\nhttp://192.168.1.107/rpc/Switch.Toggle?id=0",on:{input:e=>{pack(e.target.value);touch()}}});
         pack(ta.value);params.append(el("label",{},"Web addresses (one per line)"),ta,note,
-          shellyPicker(lines=>{ta.value=[...urlLines(ta.value),...lines].join("\n");pack(ta.value);touch()}),el("label",{},"Method"),m)}
+          shellyPicker(lines=>{const have=urlLines(ta.value),keys=new Set(have.map(urlKey)),add=lines.map(shortUrl).filter(l=>!keys.has(urlKey(l)));
+            ta.value=[...have,...add].join("\n");pack(ta.value);touch();return lines.length-add.length}),el("label",{},"Method"),m)}
       // a shoutout: Home Assistant's webhooks turn one key into anything Home Assistant can do
       params.append(el("div",{class:"sub",style:"margin-top:4px"},"Have Home Assistant? Make an automation with a Webhook trigger, then POST here to http://homeassistant.local:8123/api/webhook/your-id: this key can then do anything Home Assistant can (TV, Hue, thermostat, a message to your phone)."))}
     if(t=="keys"){params.append(el("label",{},"Shortcut"),el("input",{type:"text",value:a.s||"",maxlength:90,placeholder:"ctrl+shift+m",on:{input:e=>{a.s=e.target.value;touch()}}}),el("div",{class:"sub"},"Join keys with +. Holders: ctrl, shift, alt, win (cmd on a Mac). Keys: letters, numbers, f1 to f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, printscreen. "+KBNOTE))}
@@ -447,8 +448,8 @@ function shellyPicker(onAdd,both){const box=el("div",{class:"shbox"}),st=el("div
     list.append(el("label",{style:"display:flex;gap:8px;align-items:center;margin:4px 0"},cb,el("span",{},label)))}
     add.hidden=!ticked.size}
   add.onclick=()=>{const pick=[];for(const d of found)for(const o of d.outs)if(ticked.has(d.ip+"/"+o.k+o.id))pick.push([d,o]);
-    if(both)onAdd(pick.map(([d,o])=>shellyUrl(d,o,"off")),pick.map(([d,o])=>shellyUrl(d,o,"on")));else onAdd(pick.map(([d,o])=>shellyUrl(d,o,act.value)));
-    ticked.clear();draw();st.textContent="Added. Press Save to keep it."};
+    const dup=both?onAdd(pick.map(([d,o])=>shellyUrl(d,o,"off")),pick.map(([d,o])=>shellyUrl(d,o,"on"))):onAdd(pick.map(([d,o])=>shellyUrl(d,o,act.value)));
+    ticked.clear();draw();st.textContent=(dup>0?"Added; "+dup+" already there, so not added twice. ":"Added. ")+"Press Save to keep it."};
   // the last search's results, straight away: from this browser (they survive the pad restarting), then from
   // the pad if it searched since (another box, another browser)
   const shown=()=>{if(!found.length)return;draw();go.textContent="Search again (keeps these)";
@@ -506,7 +507,8 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
     oa.checked=!!C.otherAll;of.value=C.otherOff||"";on.value=C.otherOn||"";if(C.otherAll||C.otherOff||C.otherOn)$("#otherBox").open=true;
     oa.onchange=e=>{C.otherAll=e.target.checked;show();touch()};of.oninput=e=>{C.otherOff=e.target.value.slice(0,299);show();touch()};on.oninput=e=>{C.otherOn=e.target.value.slice(0,299);show();touch()};show()}
   {const box=$("#othershelly");box.innerHTML="";box.append(shellyPicker((offs,ons)=>{const of=$("#otherOff"),on=$("#otherOn");
-    of.value=[...urlLines(of.value),...offs].join("\n").slice(0,299);on.value=[...urlLines(on.value),...ons].join("\n").slice(0,299);
+    const merge=(t,ls)=>{const have=urlLines(t.value).map(shortUrl),keys=new Set(have.map(urlKey));return [...have,...ls.map(shortUrl).filter(l=>!keys.has(urlKey(l)))].join("\n").slice(0,299)};
+    of.value=merge(of,offs);on.value=merge(on,ons);
     of.dispatchEvent(new Event("input"));on.dispatchEvent(new Event("input"))},true))}
   {const dp=$("#deep");dp.checked=C.deep!==false;dp.onchange=e=>{C.deep=e.target.checked;touch()}}
   $("#sleepBox").hidden=!(M&&M.sleep);{const sm=$("#sleepMin");sm.value=String(C.sleepMin||0);sm.oninput=e=>{C.sleepMin=Math.max(0,Math.min(240,Math.round(+e.target.value||0)));touch()};sm.onchange=e=>{e.target.value=String(C.sleepMin||0)}}
@@ -738,7 +740,13 @@ async function lookAdd(){try{const r=await post("/api/looks",{add:true});if(r.ok
 setInterval(()=>{if(!document.hidden)loadLooks()},15000);
 let savedWifi=0;
 // the web addresses in a list: anything starting with http, split on spaces and line breaks
-const urlLines=v=>String(v||"").split(/\s+/).filter(x=>/^https?:\/\//.test(x));
+// web addresses in a list: with http:// or https://, or the short form without http:// (like the pad accepts:
+// an address with a dot or :port before the first "/"). shortUrl drops http:// so more fit in one action.
+const urlLines=v=>String(v||"").split(/\s+/).filter(x=>/^https?:\/\//.test(x)||(/^[A-Za-z0-9][A-Za-z0-9.:-]*\/./.test(x)&&/[.:]/.test(x.split("/")[0])));
+const shortUrl=u=>u.replace(/^http:\/\//,"");
+// the same switch and action, however it's written: .../relay/0?turn=off and .../rpc/Switch.Set?id=0&on=false
+function urlKey(u){u=shortUrl(u);const m=/^([^\/]+)\/(?:relay\/(\d+)\?turn=(on|off|toggle)|rpc\/Switch\.(Set|Toggle)\?id=(\d+)(?:&on=(true|false))?)$/.exec(u);
+  if(!m)return u;return m[1]+"|"+(m[2]!==undefined?m[2]+"|"+m[3]:m[5]+"|"+(m[4]=="Toggle"?"toggle":m[6]=="true"?"on":"off"))}
 function batLine(){const s=lastSt,b=$("#batNow");if(!b||!s)return;b.textContent=s.usbPower?"Now: on USB power.":s.batMv!==undefined?"Now: battery at "+(s.batMv/1000).toFixed(2)+" V, about "+s.batPct+"%"+(s.batPct<=10?" (low: charge it soon)":"")+".":(C&&C.batPin>=0?"Now: no reading yet.":"")}
 function wifiLine(){const s=lastSt;if(!s||s.txPower===undefined||!C)return;const pending=(C.wifiPower||0)!=savedWifi;
   const w=$("#wifiNow");w.className=pending?"sub err":"sub";

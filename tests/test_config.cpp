@@ -266,7 +266,7 @@ int main() {
     got.clear(); CHECK(eachUrl("", keep) == 0 && eachUrl(nullptr, keep) == 0 && eachUrl("{\"on\":true}", keep) == 0 && got.empty());
     char bad[40];
     CHECK(urlsOk("http://a.test/x\nhttp://b.test/y", bad, sizeof bad) && urlsOk("", bad, sizeof bad));
-    CHECK(!urlsOk("http://a.test/x\n192.168.1.5/relay", bad, sizeof bad) && strcmp(bad, "192.168.1.5/relay") == 0);
+    CHECK(!urlsOk("http://a.test/x\nlamp", bad, sizeof bad) && strcmp(bad, "lamp") == 0);   // (192.168.1.5/relay is a short address now)
     Config c; defaults(c, "esp32"); CHECK(!c.otherWithAll && !c.otherOff[0]);              // off unless switched on
     c.key[0].press = makeAction(Act::Url, 1, "http://192.168.1.106/rpc/Switch.Toggle?id=0\nhttp://192.168.1.107/rpc/Switch.Toggle?id=0", "GET", "http://192.168.1.108/rpc/Switch.Toggle?id=0");
     CHECK(validate(c, board("esp32"), err, sizeof err));
@@ -325,6 +325,19 @@ int main() {
     Config s; defaults(s, "s3"); s.clickCount = 1; s.clicks[0].key = 0; s.clicks[0].n = 2;
     s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+shift+m"); CHECK(validate(s, board("s3"), err, sizeof err));
     s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+banana");  CHECK(!validate(s, board("s3"), err, sizeof err) && strstr(err, "2 clicks")); }
+
+  // short web addresses (no http://): accepted in lists, so more fit in one action
+  { std::vector<std::string> got; auto keep = [&](const char* b, size_t n) { got.push_back(std::string(b, n)); };
+    CHECK(eachUrl("192.168.1.104/relay/0?turn=off\nhttp://a.test/x\nhomeassistant.local:8123/api/webhook/abc\nlamp\nnoslash.test", keep) == 3);
+    CHECK(got[0] == "192.168.1.104/relay/0?turn=off" && got[2] == "homeassistant.local:8123/api/webhook/abc");
+    CHECK(isUrlWord("192.168.1.104/relay/0?turn=off", 30) && !isUrlWord("lamp/x", 6) && !isUrlWord("/relay/0", 8) && !isUrlWord("192.168.1.104", 13));
+    CHECK(hasScheme("http://x.test/a", 15) && !hasScheme("192.168.1.104/relay/0", 21));
+    char bad[40];
+    CHECK(urlsOk("192.168.1.104/relay/0?turn=off http://192.168.1.106/relay/0?turn=off", bad, sizeof bad));
+    CHECK(!urlsOk("192.168.1.104/relay/0?turn=off lamp", bad, sizeof bad) && strcmp(bad, "lamp") == 0);
+    Config c; defaults(c, "esp32");
+    c.key[0].press = makeAction(Act::Url, 1, "192.168.1.104/relay/0?turn=off\n192.168.1.106/relay/0?turn=off", "GET", "192.168.1.186/relay/0?turn=off");
+    CHECK(validate(c, board("esp32"), err, sizeof err)); }
 
   // "and also": extra actions after a key's press or hold, from the same list as extra clicks
   { Config c; defaults(c, "esp32"); JsonDocument j; toJson(c, j);

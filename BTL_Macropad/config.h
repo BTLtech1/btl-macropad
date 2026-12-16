@@ -682,9 +682,24 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
 
 // ---------------- Web addresses ----------------
 // A list of web addresses, one per line (spaces and line breaks both separate them). Calls fn(start, length)
-// for each one that starts with http:// or https:// and returns how many there were. Anything else in the
+// for each web address (see isUrlWord) and returns how many there were. Anything else in the
 // text (a leftover POST body, stray words) is skipped. The "Call web addresses" action keeps its list in the
 // address field and, for GET, carries on into the body field.
+// A web address in a list: http:// or https:// and the rest, or the short form without the http:// (the page
+// writes Shelly addresses that way so more fit): an address or name with a dot (or a :port) before the first
+// "/", like 192.168.1.104/relay/0?turn=off. The pad puts http:// back in front when it calls it.
+inline bool hasScheme(const char* b, size_t len) { return len >= 8 && (!strncmp(b, "http://", 7) || !strncmp(b, "https://", 8)); }
+inline bool isUrlWord(const char* b, size_t len) {
+  if (hasScheme(b, len)) return true;
+  size_t slash = 0; bool dot = false;
+  while (slash < len && b[slash] != '/') {
+    char c = b[slash];
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':')) return false;
+    if (c == '.' || c == ':') dot = true;
+    slash++;
+  }
+  return slash > 0 && slash < len && dot && ((b[0] >= '0' && b[0] <= '9') || (b[0] >= 'a' && b[0] <= 'z') || (b[0] >= 'A' && b[0] <= 'Z'));
+}
 template <typename F> inline int eachUrl(const char* s, F fn) {
   int n = 0;
   while (s && *s) {
@@ -692,7 +707,7 @@ template <typename F> inline int eachUrl(const char* s, F fn) {
     const char* b = s;
     while (*s && *s != ' ' && *s != '\n' && *s != '\r' && *s != '\t') s++;
     size_t len = (size_t)(s - b);
-    if (len >= 8 && (!strncmp(b, "http://", 7) || !strncmp(b, "https://", 8))) { fn(b, len); n++; }
+    if (isUrlWord(b, len)) { fn(b, len); n++; }
   }
   return n;
 }
@@ -703,7 +718,7 @@ inline bool urlsOk(const char* s, char* bad, size_t cap) {
     const char* b = s;
     while (*s && *s != ' ' && *s != '\n' && *s != '\r' && *s != '\t') s++;
     size_t len = (size_t)(s - b);
-    if (len && !(len >= 8 && (!strncmp(b, "http://", 7) || !strncmp(b, "https://", 8)))) {
+    if (len && !isUrlWord(b, len)) {
       size_t k = len < cap - 1 ? len : cap - 1; memcpy(bad, b, k); bad[k] = 0; return false;
     }
   }
