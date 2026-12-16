@@ -815,7 +815,11 @@ $("#patnext").onclick=()=>patSay({type:"next"});
 const patStopNow=()=>{patSay({type:"stop"});patNext=null;post("/api/frame/stop",{}).catch(()=>{});patShow("Stopped.");loadStored()};
 $("#patstop").onclick=patStopNow;loadStored();
 // Opened from the website: #patterns/p/<id>, /s/<code> or /l/<seconds>/<ids> (+ "&ok": flashing already agreed there), or #toy/<n>
+// A link from the website (#patterns/..., #save/..., #toy/n) acts once: the address forgets it straight away, so
+// this page reloading (by itself after a pad update, or a refresh) doesn't play it again over whatever a key
+// started since (seen: Candle from a key taken over by an old Play on my lights tab after an update).
 async function patHash(){const h=location.hash;let m;
+  if(/^#(patterns|save|toy)\//.test(h))history.replaceState(null,"",location.pathname+location.search);
   if((m=/^#patterns(\/(?:(?:p|s)\/[A-Za-z0-9_-]+|l\/\d+\/[a-z0-9,-]+))(&ok)?$/.exec(h))){patPlay(m[1],!!m[2]);$("#patsec").scrollIntoView()}
   else if((m=/^#save(\/(?:p|s)\/[A-Za-z0-9_-]+)(&ok)?$/.exec(h))){patSave(m[1],!!m[2]);$("#patsec").scrollIntoView()}
   else if((m=/^#toy\/(\d+)$/.exec(h))){const n=+m[1],name=TOYS[n];if(!name){patShow("No toy number "+n);return}
