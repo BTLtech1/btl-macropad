@@ -485,10 +485,17 @@ void addNames(JsonDocument& d) {
   for (int k = 0; k < knownCount; k++) { if (known[k].name.length()) n[known[k].ip] = known[k].name; c[known[k].ip] = known[k].leds; }
 }
 uint32_t lastLedReadMs = 0;
+// A light that didn't answer is left alone for a minute: asking it again would freeze the pad for seconds each
+// time (seen: a light that was switched off held up every pattern start by 4 s, so stored patterns stopped).
+uint32_t lightMissMs[cfg::MAX_LIGHTS] = {0};
+bool lightResting(int i) { return i >= 0 && i < cfg::MAX_LIGHTS && lightMissMs[i] && millis() - lightMissMs[i] < 60000; }
+void lightAnswered(int i, bool ok) { if (i >= 0 && i < cfg::MAX_LIGHTS) lightMissMs[i] = ok ? 0 : (millis() | 1); }
 void readLedCounts() {
   lastLedReadMs = millis();
   for (int i = 0; i < conf.lightCount; i++) {
+    if (lightResting(i)) continue;
     int n = fetchInfo(conf.lights[i]);
+    lightAnswered(i, n > 0);
     if (n > 0) lightLeds[i] = n > MAX_LEDS ? MAX_LEDS : n;
   }
   if (conf.lightCount) ledCount = lightLeds[0];
@@ -604,7 +611,8 @@ void sendFrameAsIs(int len) {
 void prepareLight(int i) {
   panel::LightState ls; bool ok;
   if (i == 0 && live.up) { ls = st; ok = true; }
-  else { String body; ok = getJson(conf.lights[i], "/json/state", body) && panel::parseState(body.c_str(), ls); }
+  else if (lightResting(i)) ok = false;
+  else { String body; bool got = getJson(conf.lights[i], "/json/state", body); lightAnswered(i, got); ok = got && panel::parseState(body.c_str(), ls); }
   savedPl[i] = -1;
   if (!ok) return;
   char buf[64];
@@ -742,7 +750,7 @@ bool streamFrame(const String& b64) {
   return true;
 }
 void streamLoop(uint32_t now) {
-  if (streamOn && now - streamMs > 3000) stopStream(true, "the page stopped sending");
+  if (streamOn && !storedOn && now - streamMs > 3000) stopStream(true, "the page stopped sending");   // (a stored pattern has no page)
 }
 
 // ---------- Patterns stored on the pad ----------
