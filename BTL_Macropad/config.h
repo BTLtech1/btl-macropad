@@ -377,6 +377,7 @@ struct Config {
   // Other lights (Shelly plugs and the like), switched by web address. With otherWithAll on, the "All WLED
   // lights" on / off / on-off actions call these too. Off by default. One address per line in each.
   bool otherWithAll = false;
+  bool deep = true;              // deeper colours on everything the pad streams, like WLED's own effects (panel::deepenPixels)
   char otherOff[300] = "";
   char otherOn[300] = "";
   uint8_t sleepMin = 0;         // battery pads: sleep after this many minutes without a press (0 = never); a press wakes it
@@ -512,6 +513,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   doc["toyLightClicks"] = c.toyLightClicks;
   doc["batPin"] = c.batPin; doc["batMode"] = c.batMode;
   doc["otherAll"] = c.otherWithAll;
+  doc["deep"] = c.deep;
   if (c.otherOff[0]) doc["otherOff"] = c.otherOff;
   if (c.otherOn[0]) doc["otherOn"] = c.otherOn;
   doc["sleepMin"] = c.sleepMin;
@@ -575,6 +577,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   if (c.toyLightClicks == c.toyResetClicks) c.toyLightClicks = 0;   // one job per click count
   { int b = doc["batPin"] | (int)c.batPin; c.batPin = (int8_t)(b < -1 || b > 48 ? -1 : b); c.batMode = (doc["batMode"] | (int)c.batMode) == 1 ? 1 : 0; }
   c.otherWithAll = doc["otherAll"] | c.otherWithAll;
+  c.deep = doc["deep"] | c.deep;
   if (doc["otherOff"].is<const char*>()) copyStr(c.otherOff, sizeof(c.otherOff), doc["otherOff"]);
   if (doc["otherOn"].is<const char*>()) copyStr(c.otherOn, sizeof(c.otherOn), doc["otherOn"]);
   { int m = doc["sleepMin"] | (int)c.sleepMin; c.sleepMin = (uint8_t)(m < 0 ? 0 : m > 240 ? 240 : m); }

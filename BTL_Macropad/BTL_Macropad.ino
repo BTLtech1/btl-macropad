@@ -44,7 +44,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.46.0"
+#define FW_VERSION "1.46.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -530,6 +530,7 @@ void sendSpan(int i, int at, const uint8_t* px, int n, bool black) {     // n pi
     int cnt = min(n - s, toy::DNRGB_MAX);
     packet[0] = 4; packet[1] = RT_TIMEOUT_S; packet[2] = (uint8_t)((at + s) >> 8); packet[3] = (uint8_t)((at + s) & 0xFF);
     memcpy(packet + 4, black ? blackRun : px + s * 3, (size_t)cnt * 3);
+    if (!black && conf.deep) panel::deepenPixels(packet + 4, cnt);   // WLED-like colours (see panel_logic.h)
     udp.beginPacket(conf.lights[i], WLED_UDP_PORT);
     udp.write(packet, 4 + cnt * 3);
     udp.endPacket();
@@ -1979,15 +1980,18 @@ void setupWeb() {
     JsonDocument d; JsonArray a = d["patterns"].to<JsonArray>();
     static String ids[STORED_MAX];
     int n = storedList(ids, STORED_MAX);
-    static uint8_t head[512];
+    // the name and the flashing mark are in the file's meta part, which a pattern with many settings makes long
+    // (BTL Hourglass's is over 600 bytes): read all of it, up to 2 KB
+    static uint8_t head[2048];
     for (int i = 0; i < n; i++) {
       JsonObject o = a.add<JsonObject>(); o["id"] = ids[i];
       File f = LittleFS.open(storedPath(ids[i]), "r");
-      size_t len = f ? f.size() : 0, got = f ? f.read(head, sizeof head) : 0; if (f) f.close();
+      size_t len = f ? f.size() : 0, got = f ? f.read(head, 7) : 0, ml = 0;
+      if (got == 7 && memcmp(head, "BTLP", 4) == 0) { ml = head[5] | (head[6] << 8); if (ml <= sizeof head - 7) got += f.read(head + 7, ml); }
+      if (f) f.close();
       o["bytes"] = len;
       JsonDocument meta;
-      size_t ml = got >= 7 ? (size_t)(head[5] | (head[6] << 8)) : 0;
-      if (got >= 7 && memcmp(head, "BTLP", 4) == 0 && 7 + ml <= got && !deserializeJson(meta, (const char*)head + 7, ml)) { o["name"] = meta["name"] | ids[i].c_str(); o["flashing"] = meta["flashing"] | false; }
+      if (ml && 7 + ml <= got && !deserializeJson(meta, (const char*)head + 7, ml)) { o["name"] = meta["name"] | ids[i].c_str(); o["flashing"] = meta["flashing"] | false; }
       else o["name"] = ids[i];
     }
     d["max"] = STORED_MAX; d["freeBytes"] = (uint32_t)(LittleFS.totalBytes() - LittleFS.usedBytes());

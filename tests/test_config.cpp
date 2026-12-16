@@ -326,6 +326,11 @@ int main() {
     s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+shift+m"); CHECK(validate(s, board("s3"), err, sizeof err));
     s.clicks[0].act = makeAction(Act::Keys, 1, "ctrl+banana");  CHECK(!validate(s, board("s3"), err, sizeof err) && strstr(err, "2 clicks")); }
 
+  // deeper colours: on unless switched off, and older settings files (no "deep") keep it on
+  { Config c; defaults(c, "esp32"); CHECK(c.deep);
+    c.deep = false; JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(!r.deep);
+    JsonDocument old; old["led"] = 2; Config o; defaults(o, "esp32"); fromJson(old.as<JsonVariantConst>(), o); CHECK(o.deep); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

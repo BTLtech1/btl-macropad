@@ -84,6 +84,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div id="lights"></div>
 <div class="row" style="margin-top:8px"><button class="sm" onclick="addLight()">Add light</button><button class="sm" onclick="findLights()">Find lights on my network</button></div>
 <div id="found" class="sub"></div>
+<label style="display:block;margin-top:10px"><input type="checkbox" id="deep"> Deeper colours, like WLED's own effects</label><div class="sub">For patterns, toys and BTL Music played from the pad. WLED deepens the colours of its own effects before they reach the LEDs; this does the same without making anything darker. Untick it for the softer, paler colours of earlier versions.</div>
 <div class="row" id="aimrow" style="margin-top:10px;display:none"><span>Keys and dials act on</span><select id="aimsel" onchange="setAim(+this.value)"></select></div>
 <div class="sub" id="aimhelp" style="display:none">Normally everything goes to all your lights at once. Pick one here, or give a key the <b>Which light</b> action, to change effects, presets and brightness on just that light. The light you pick winks so you can see which it is. The toy has its own choice of light, further down.</div>
 </section>
@@ -145,9 +146,9 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div id="patplayer" class="patplayer" hidden><div id="patnow"></div><div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" id="patgo" hidden>Play it</button><button type="button" id="patnext" hidden>Next</button><button type="button" id="patstop">Stop</button></div>
 <div class="sub" id="patnote" style="margin-top:6px">It plays where your light toy plays (same light, same part of the strip). The pattern runs in this page, so keep it open (on a phone, keep the screen on). The brightness dial still works; a key for another look stops it.</div></div>
 <div class="patplayer" id="patsaved"><b>On this pad</b>
-<div class="sub" style="margin-top:4px">Patterns saved here play from the pad itself: no page open, no internet. Save one with <b>Save to my pad</b> on the BTL Patterns website, or load a board file (.btlp) you downloaded there. To step through them from the pad, give a key the action <b>Next stored pattern</b>.</div>
+<div class="sub" style="margin-top:4px">Patterns saved here play from the pad itself: no page open, no internet. Quickest: press <b>Copy for my pad</b> on the BTL Patterns website, then paste it into the box below. Or use <b>Save to my pad</b> there, or load a board file (.btlp) you downloaded. To step through them from the pad, give a key the action <b>Next stored pattern</b>.</div>
 <div id="patlist" style="margin-top:8px"></div>
-<div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" class="sm" id="patfilebtn">Load a board file</button><input type="file" id="patfile" accept=".btlp" hidden><span class="sub" id="patsavemsg"></span></div></div>
+<div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><input type="text" id="patpaste" placeholder="Paste a pattern here (Ctrl+V)" style="flex:1 1 220px" autocomplete="off"><button type="button" class="sm" id="patfilebtn">Load a board file</button><input type="file" id="patfile" accept=".btlp" hidden><span class="sub" id="patsavemsg"></span></div></div>
 </section>
 
 <section><h2>Notepad</h2>
@@ -278,13 +279,20 @@ async function loadStored(){const box=$("#patlist");if(!box)return;let d;try{d=a
     box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin:4px 0;align-items:center"},el("span",{style:"flex:1 1 auto"},(p.flashing?"⚠ ":"")+p.name+(on?"  (playing"+(d.frameMs?", "+Math.round(d.frameMs)+" ms a frame":"")+")":"")),play,rm))});
   box.append(el("div",{class:"sub"},d.patterns.length+" of "+d.max+" saved."+(d.error?" Last problem: "+d.error:"")))}
 $("#patfilebtn").onclick=()=>$("#patfile").click();
-$("#patfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const msg=$("#patsavemsg");
-  if(f.size>24576){msg.textContent="That file is too big for a board pattern.";return}
-  try{const b=new Uint8Array(await f.arrayBuffer());if(b[0]!=0x42||b[1]!=0x54||b[2]!=0x4c||b[3]!=0x50)throw new Error("That isn't a board pattern file (.btlp).");
+// A board file from a .btlp file or pasted from the website's Copy for my pad ("BTLP:" + the file in base64)
+async function patStoreBytes(b){const msg=$("#patsavemsg");
+  try{if(b.length>24576)throw new Error("That's too big for a board pattern.");
+    if(b[0]!=0x42||b[1]!=0x54||b[2]!=0x4c||b[3]!=0x50)throw new Error("That isn't a board pattern.");
     const n=b[5]|(b[6]<<8),meta=JSON.parse(new TextDecoder().decode(b.subarray(7,7+n)));
-    if(!/^[a-z0-9-]{1,48}$/.test(meta.id||""))throw new Error("The file has no proper pattern name.");
-    msg.textContent="Saving…";const r=await post("/api/patterns/save",{id:meta.id,file:patB64(b)});msg.textContent=r.ok?"Saved: "+(meta.name||meta.id):"Couldn't save it: "+(r.err||"the pad said no")}
-  catch(x){msg.textContent=x.message}loadStored()};
+    if(!/^[a-z0-9-]{1,48}$/.test(meta.id||""))throw new Error("The pattern has no proper name.");
+    msg.textContent="Saving…";const r=await post("/api/patterns/save",{id:meta.id,file:patB64(b)});msg.textContent=r.ok?"Saved: "+(meta.name||meta.id)+(meta.flashing?" (⚠ it flashes)":""):"Couldn't save it: "+(r.err||"the pad said no")}
+  catch(x){msg.textContent=x.message}loadStored()}
+$("#patfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  if(f.size>24576){$("#patsavemsg").textContent="That file is too big for a board pattern.";return}
+  patStoreBytes(new Uint8Array(await f.arrayBuffer()))};
+$("#patpaste").addEventListener("input",e=>{const t=e.target.value.trim().replace(/^BTLP:/,"").replace(/\s+/g,"");if(t.length<16)return;e.target.value="";
+  let b;try{const s=atob(t);b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i)}catch(x){$("#patsavemsg").textContent="That isn't a pattern copied from the website.";return}
+  patStoreBytes(b)});
 function patSay(m){try{patFrame.contentWindow.postMessage(Object.assign({btlfx:1},m),PAT_ORIGIN)}catch(e){}}
 function patB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 async function patSend(){if(patBusy||!patNext)return;const rgb=patNext;patNext=null;patBusy=true;
@@ -441,6 +449,7 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   {const oa=$("#otherAll"),of=$("#otherOff"),on=$("#otherOn"),show=()=>{const f=urlLines(C.otherOff||"").length,o=urlLines(C.otherOn||"").length;$("#otherNow").textContent=(f||o)?f+" to turn off, "+o+" to turn on"+(C.otherAll?". Included with the all-lights keys.":". Not included yet: tick the box above."):""};
     oa.checked=!!C.otherAll;of.value=C.otherOff||"";on.value=C.otherOn||"";if(C.otherAll||C.otherOff||C.otherOn)$("#otherBox").open=true;
     oa.onchange=e=>{C.otherAll=e.target.checked;show();touch()};of.oninput=e=>{C.otherOff=e.target.value.slice(0,299);show();touch()};on.oninput=e=>{C.otherOn=e.target.value.slice(0,299);show();touch()};show()}
+  {const dp=$("#deep");dp.checked=C.deep!==false;dp.onchange=e=>{C.deep=e.target.checked;touch()}}
   $("#sleepBox").hidden=!(M&&M.sleep);{const sm=$("#sleepMin");sm.value=String(C.sleepMin||0);sm.oninput=e=>{C.sleepMin=Math.max(0,Math.min(240,Math.round(+e.target.value||0)));touch()};sm.onchange=e=>{e.target.value=String(C.sleepMin||0)}}
   $("#pagePass").value=C.pagePass||"";$("#pagePass").oninput=e=>{C.pagePass=e.target.value;touch()}}
 // Toy mode order: tick the modes to use, move them up/down

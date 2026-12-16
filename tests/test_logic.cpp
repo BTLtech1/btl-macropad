@@ -162,6 +162,16 @@ int main() {
   // a light that's been removed from the settings can't stay picked
   CHECK(cleanAim(2, 3) == 2 && cleanAim(2, 2) == -1 && cleanAim(-1, 3) == -1 && cleanAim(0, 1) == -1 && cleanAim(-5, 3) == -1);
 
+  // deeper colours: WLED's colour mix (each channel to the power 2.2), brightest channel kept
+  { uint8_t px[] = {255,128,0,  38,140,117,  128,128,128,  255,0,0,  0,0,0,  80,40,0};
+    deepenPixels(px, 6);
+    CHECK(px[0] == 255 && px[1] == 56 && px[2] == 0);                      // orange: exactly as WLED shows it
+    CHECK(px[3] == 8 && px[4] == 140 && px[5] == 94);                      // teal: WLED's mix, same brightness
+    CHECK(px[6] == 128 && px[7] == 128 && px[8] == 128);                   // grey stays grey, no darker
+    CHECK(px[9] == 255 && px[10] == 0 && px[11] == 0);                     // pure colours unchanged
+    CHECK(px[12] == 0 && px[13] == 0 && px[14] == 0);                      // black stays black
+    CHECK(px[15] == 80 && px[16] == 18 && px[17] == 0); }                  // a dim fade keeps its brightness
+
   printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
   return fails != 0;
 }

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 
 namespace panel {
 
@@ -270,5 +271,22 @@ struct Clicker {
   }
   void cancel() { count = 0; }
 };
+
+// Deeper colours, like WLED's own effects. WLED gamma-corrects its effects (each channel to the power 2.2)
+// before they reach the LEDs, which pushes in-between colours away from white; live frames from the pad skip
+// that, so the same colours looked pale. This gives each pixel WLED's colour (the same ratios between its
+// channels) but keeps its brightest channel as it was, so nothing gets darker and dim fades keep their steps.
+// (255,128,0) becomes (255,56,0); greys, pure colours and black stay as they are.
+inline void deepenPixels(uint8_t* px, int n) {
+  static uint8_t lut[256];
+  static bool ready = false;
+  if (!ready) { for (int k = 0; k < 256; k++) lut[k] = (uint8_t)lround(255.0 * pow(k / 255.0, 2.2)); ready = true; }
+  for (int i = 0; i < n; i++) {
+    uint8_t* c = px + i * 3;
+    int m = c[0] > c[1] ? c[0] : c[1]; if (c[2] > m) m = c[2];
+    if (m == 0) continue;
+    for (int k = 0; k < 3; k++) if (c[k] != m) c[k] = (uint8_t)((lut[(c[k] * 255 + m / 2) / m] * m + 127) / 255);
+  }
+}
 
 }  // namespace panel
