@@ -91,9 +91,9 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div class="sub" id="aimhelp" style="display:none">Normally everything goes to all your lights at once. Pick one here, or give a key the <b>Which light</b> action, to change effects, presets and brightness on just that light. The light you pick winks so you can see which it is. The toy has its own choice of light, further down.</div>
 </section>
 
-<section id="padsec"><h2>Your pad</h2>
+<section id="padsec"><h2>Map your pad</h2>
 <div class="sub">Your pad, seen from the front. <b>Press a key or turn a dial</b> and it lights up here. <b>Click one</b> to change what it does.</div>
-<div class="row" style="margin-top:10px"><button class="sm" id="wizStart" onclick="wizBegin()">Map my pad: press every key and dial in order</button></div>
+<div class="row" style="margin-top:10px"><button class="sm" id="wizStart" onclick="wizBegin()">Map your pad: press every key and dial in order</button></div>
 <div id="wiz" hidden style="margin-top:10px;border:2px solid var(--acc);border-radius:8px;padding:12px">
 <b id="wizTitle"></b><div id="wizText" style="margin:6px 0"></div><div class="sub" id="wizFound"></div>
 <div class="row" style="margin-top:10px"><button class="sm pri" id="wizNext" onclick="wizNext()"></button><button class="sm" id="wizUndo" onclick="wizUndo()">Undo last key</button><button class="sm" onclick="wizEnd(false)">Cancel</button></div></div>
@@ -113,6 +113,11 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div class="sub" style="margin:8px 0">All the board's pins, in pin order (not the pad's layout). Highlighted = changing right now. Outlined = connected to ground (pressed, or a dial resting on a contact).</div>
 <div class="pins" id="pins"></div><div class="sub" id="dialdbg" style="margin-top:8px"></div></details>
 <div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a href="https://btltech1.github.io/btl-macropad/wiring-esp32.png" target="_blank" rel="noopener">Full wiring diagram</a></div>
+</section>
+
+<section id="simsec"><h2>Pad simulator</h2>
+<div class="sub">The pad on your screen, for a phone or tablet as much as a computer. Tap a key; keep your finger on it for its hold action. Drag your finger round a dial to turn it, tap it to push it, keep your finger on it for its hold action. It uses your saved settings. Tip: add this page to your phone's home screen.</div>
+<div class="sim"><div class="simd" id="simd"></div><div class="skeys" id="skeys"></div></div>
 </section>
 
 <section><h2>BTL Music <span style="font-size:13px;font-weight:400;color:var(--mute)">Windows PC only</span></h2>
@@ -136,10 +141,6 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div class="sub" style="margin-top:6px"><b>Two players on one phone:</b> each person drags their own box, at the same time. Facing each other across the phone? Tick <b>Reverse this box</b> on one side so both of you push "away" the same way. <b>On one computer,</b> one person uses the mouse wheel and the other the <kbd>A</kbd> and <kbd>D</kbd> keys (a browser can't tell two mice apart, so a second mouse just moves the same dial). Or open this page on a second computer or phone and tick this there: <label style="white-space:nowrap"><input type="checkbox" id="mp2" onchange="setP2(this.checked)"> this device is player 2</label></div>
 </section>
 
-<section id="simsec"><h2>Pad simulator</h2>
-<div class="sub">The pad on your screen, for a phone or tablet as much as a computer. Tap a key; keep your finger on it for its hold action. Drag your finger round a dial to turn it, tap it to push it, keep your finger on it for its hold action. It uses your saved settings. Tip: add this page to your phone's home screen.</div>
-<div class="sim"><div class="simd" id="simd"></div><div class="skeys" id="skeys"></div></div>
-</section>
 
 <section id="patsec"><h2>Patterns and toys</h2>
 <div class="patstrip" aria-hidden="true"></div>
@@ -154,7 +155,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 </section>
 
 <section><h2>Notepad</h2>
-<div class="sub">Seen a look you like? Give a key the <b>Notepad: remember this look</b> action (its hold is a good place). Pressing it writes down what the main light is showing: effect, palette, colours, speed and brightness, or the toy mode if the toy is playing. The blue LED blinks 3 times. Notes stay through unplugging and updates; the newest is on top.</div>
+<div class="sub">Seen a look you like? Give a key the <b>Notepad: remember this look</b> action (its hold is a good place). Pressing it writes down what the main light is showing: effect, palette, colours, speed and brightness, or the toy mode if the toy is playing. The blue LED blinks 3 times. Notes stay through unplugging and updates; the newest is on top. Handy with a WLED playlist that plays effects at random: when one you like comes up, note it, so you can find it again.</div>
 <div id="looks" style="margin-top:8px"></div>
 <div class="row" style="margin-top:8px"><button class="sm" onclick="lookAdd()">Note what's showing now</button></div>
 </section>
@@ -407,17 +408,14 @@ function clicksEditor(k){
     "Give this key something else to do on 2 to 5 quick presses. A key with these waits a moment (about a third of a second) after a press to see if another is coming; keys without them react at once. Up to "+max+" extra actions across the whole pad, these and \"And also\" together ("+(max-total)+" left)."));
   list.forEach((e,j)=>box.append(actEditor(e.do,e.c+" quick presses",true),
     el("button",{class:"sm bad",style:"margin:2px 0 8px",on:{click:()=>{list.splice(j,1);if(!list.length)delete k.clicks;renderKeys();touch()}}},"Remove "+e.c+" presses")));
-  // Adding one: pick how many presses and what they do first, then Add (so nothing changes shape under the pointer).
-  // The half-made one is kept aside (CLDRAFT), not in the settings, until Add.
+  // Adding one: just how many presses and Add. The new entry then appears above, under its own heading, where
+  // its action is picked (nothing can be set up before it exists). One left on "Nothing" is dropped on Save.
   const free=[2,3,4,5].filter(n=>!list.some(e=>e.c==n));
-  if(free.length&&total<max){const d=CLDRAFT.get(k)||{c:free[0],do:{t:"none",n:1}};if(!free.includes(d.c))d.c=free[0];CLDRAFT.set(k,d);
-    const pick=el("select",{on:{change:e=>{d.c=+e.target.value}}});for(const n of free)pick.append(opt(n,n+" quick presses",d.c));
-    const add=el("button",{class:"sm",on:{click:()=>{if(d.do.t=="none"){msg("Pick what "+d.c+" quick presses should do, then Add","err");return}
-      (k.clicks=k.clicks||[]).push({c:d.c,do:d.do});CLDRAFT.delete(k);renderKeys();touch()}}},"Add");
-    box.append(el("div",{class:"cladd"},el("label",{},"Add another"),pick,actEditor(d.do,"does",false),add))}
+  if(free.length&&total<max){const pick=el("select",{});for(const n of free)pick.append(opt(n,n+" quick presses",free[0]));
+    box.append(el("div",{class:"row",style:"gap:8px;justify-content:flex-start;margin-top:6px"},pick,
+      el("button",{class:"sm",on:{click:()=>{(k.clicks=k.clicks||[]).push({c:+pick.value,do:{t:"none",n:1}});renderKeys();touch()}}},"Add")))}
   else if(free.length)box.append(el("div",{class:"sub"},"All "+max+" extra presses are in use on this pad. Remove one from another key to add one here."));
   return box}
-const CLDRAFT=new WeakMap();
 // Find Shelly devices: the pad searches the network (announcements, then every address), the page lists each
 // Shelly's switches with tick boxes, and writes the web addresses for the ticked ones. onAdd(lines) gets the
 // addresses for the chosen action; with both, onAdd(offLines, onLines) gets both lists (Other lights).

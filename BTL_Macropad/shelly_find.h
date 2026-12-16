@@ -18,7 +18,7 @@ struct Out { char kind; uint8_t id; char name[33]; };        // kind: 's' a swit
 struct Dev { uint32_t ip; uint8_t gen; char model[24]; char app[16]; char name[33]; uint8_t outs; Out out[4]; };
 
 const int MAX_DEV = 24;
-const int BATCH = 6;            // addresses tried at once (the pad has 16 sockets in all; the web page and WLED use some)
+const int BATCH = 8;            // addresses tried at once (the pad has 16 sockets in all; the web page and WLED use some; probes come after)
 volatile int state = 0;         // 0 never run, 1 searching, 2 done
 volatile int scanned = 0;       // addresses swept so far, of 254
 Dev devs[MAX_DEV];
@@ -107,17 +107,29 @@ inline void task(void*) {
       fds[count] = s; ips[count] = (uint32_t)a; count++;
       FD_SET(s, &wset); if (s > maxfd) maxfd = s;
     }
-    timeval tv = {0, 700000};                               // 0.7 s: a Shelly dozing on Wi-Fi can be slow to answer
-                                                            // the first contact (seen: an occasional miss at 0.4 s)
-    if (count && lwip_select(maxfd + 1, nullptr, &wset, nullptr, &tv) > 0) {
+    // Wait up to 0.7 s for EVERY address in the group (a Shelly dozing on Wi-Fi can be slow to answer the first
+    // contact). One select() isn't enough: it returns as soon as any one address answers, even "nothing here",
+    // and the slower ones in the same group were dropped (seen: the 2PM at .179 missing on some searches).
+    (void)wset; (void)maxfd;
+    bool done[BATCH] = {}, open[BATCH] = {}; int pending = count;
+    uint32_t deadline = millis() + 700;
+    while (pending > 0) {
+      int32_t left = (int32_t)(deadline - millis());
+      if (left <= 0) break;
+      fd_set w; FD_ZERO(&w); int mx = -1;
+      for (int i = 0; i < count; i++) if (!done[i]) { FD_SET(fds[i], &w); if (fds[i] > mx) mx = fds[i]; }
+      timeval tv = {left / 1000, (left % 1000) * 1000};
+      if (lwip_select(mx + 1, nullptr, &w, nullptr, &tv) <= 0) break;
       for (int i = 0; i < count; i++) {
-        if (!FD_ISSET(fds[i], &wset)) continue;
+        if (done[i] || !FD_ISSET(fds[i], &w)) continue;
+        done[i] = true; pending--;
         int err = 0; socklen_t len = sizeof err;
         lwip_getsockopt(fds[i], SOL_SOCKET, SO_ERROR, &err, &len);
-        if (!err) { lwip_close(fds[i]); fds[i] = -1; probe(ips[i]); }
+        open[i] = !err;
       }
     }
-    for (int i = 0; i < count; i++) if (fds[i] >= 0) lwip_close(fds[i]);
+    for (int i = 0; i < count; i++) lwip_close(fds[i]);
+    for (int i = 0; i < count; i++) if (open[i]) probe(ips[i]);   // then ask the ones that answered
     scanned = min(254, start + BATCH - 1);
   }
   state = 2;
