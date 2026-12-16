@@ -37,6 +37,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px}
 #bar .in{max-width:820px;margin:0 auto;display:flex;gap:10px;align-items:center}
 #msg{flex:1;font-size:14px}.ok{color:var(--ok)}.err{color:var(--bad)}
+.updok{color:var(--ok);font-weight:700;font-size:18px;opacity:0;transition:opacity 1s;display:none;margin-right:6px}.updok.on{opacity:1}
 .lights li{margin:4px 0}ul{padding-left:18px;margin:6px 0}
 .pad .dials{display:flex;justify-content:space-around;gap:10px;margin-bottom:12px}.pad .dl{flex:1;max-width:220px;overflow-wrap:anywhere;text-align:center;font-size:12px;color:var(--mute)}
 .pad .knob{width:58px;height:58px;border-radius:50%;border:3px solid var(--line);margin:0 auto 6px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;color:var(--ink);background:var(--bg);transition:background .25s}
@@ -200,7 +201,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <details id="updbox"><summary id="updsum">Update firmware</summary>
 <div class="sub" id="fwinfo" style="margin:8px 0"></div>
 <div class="row"><button class="sm" id="updcheck" onclick="updCheck()">Check for updates</button><button class="sm pri" id="updgo" onclick="updRun()" hidden>Update now</button></div>
-<div id="updmsg" class="sub" style="margin-top:6px"></div><div class="pbar" id="updbarw" hidden><i id="updbar"></i></div>
+<div style="margin-top:6px"><span id="updok" class="updok" aria-hidden="true">✓</span><span id="updmsg" class="sub"></span></div><div class="pbar" id="updbarw" hidden><i id="updbar"></i></div>
 <details><summary>Or install from a file</summary>
 <div class="sub" style="margin:8px 0">Choose a BTL Macropad update file (.bin). Your settings are kept.</div>
 <input type="file" id="fw" accept=".bin"><div class="row" style="margin-top:8px"><button class="sm" onclick="upload()">Upload update</button></div><div id="upst" class="sub"></div></details></details>
@@ -712,7 +713,7 @@ async function pollDbg(){try{const g=await api("/api/debug");$("#dialdbg").textC
 async function pollPins(){pollDbg();try{const r=await api("/api/pins");const d=$("#pins");d.innerHTML="";for(const p of r.pins){const hit=pinPrev[p.g]!==undefined&&p.c!=pinPrev[p.g];pinPrev[p.g]=p.c;
   d.append(el("div",{class:"pin"+(p.v==0?" low":"")+(hit?" hit":"")},el("b",{},pinName(p.g)),el("div",{class:"sub"},usedBy(p.g))))}}catch(e){}}
 $("#pinbox").addEventListener("toggle",e=>{if(e.target.open){pollPins();pinTimer=setInterval(pollPins,300)}else{clearInterval(pinTimer)}});
-let stTimer=null,updating=false,updAsked=false,lastSt=null;
+let stTimer=null,updating=false,updAsked=false,lastSt=null;let updOkWas="",updOkT=0;
 async function status(){let fast=false;try{const s=await api("/api/status");if(!lastSt)goByNumber(s.ip);lastSt=s;showAim(s);showFinder(s);if(s.toy&&s.toyMode==22)fast=true;{const mi2=$("#musicin2");if(mi2)mi2.textContent=s.musicApp?"This pad can hear the app right now"+(s.musicBpm?" ("+s.musicBpm+" BPM).":"."):"This pad can't hear the app right now (it's closed, or on another network).";const mi=$("#musicin");if(mi)mi.innerHTML=s.musicApp?"<b>BTL Music app: heard right now"+(s.musicBpm?", following the beat at "+s.musicBpm+" BPM":", no steady beat")+".</b>":"<b>BTL Music app: not heard.</b>"}$("#who").textContent=s.name+" · "+s.ip+" · "+s.host+".local · v"+s.version+" · "+s.boardName+(s.toy?" · toy playing":"")+(s.sleepLeft>0?" · lights off in "+Math.ceil(s.sleepLeft/60)+" min":"")+(s.paused?" · paused":"")+(s.toy&&s.dual?" · both dials play":"");FOUND=s.found||FOUND;gotNames(s);
   wifiLine();batLine();
   if(s.toyMode!==undefined){curMode=s.toyMode;toyOn=!!s.toy;markMode()}
@@ -733,6 +734,10 @@ function renderUpd(s){const st=s.updState||"",busy=s.updBusy;
     available:"A newer version is ready: "+s.updLatest+". Takes about a minute and keeps your Wi-Fi, lights, dials and keys.",
     downloading:"Downloading and installing… "+Math.max(0,s.updPct)+"%. Leave the pad plugged in.",done:"Installed. Restarting…",
     failed:"That didn't work: "+(s.updErr||"unknown error")+". Nothing was changed; try again."}[st]||"");
+  // a green check when it says up to date, fading away after 10 seconds (shown again on the next check)
+  {const ok=$("#updok");if(st=="uptodate"&&!checking&&updOkWas!="uptodate"){ok.style.display="inline-block";ok.classList.remove("on");void ok.offsetWidth;ok.classList.add("on");
+     clearTimeout(updOkT);updOkT=setTimeout(()=>{ok.classList.remove("on");setTimeout(()=>{if(!ok.classList.contains("on"))ok.style.display="none"},1100)},10000)}
+   if(st!="uptodate"||checking){ok.classList.remove("on");ok.style.display="none"}updOkWas=checking?"checking":st}
   $("#updsum").textContent="Update firmware"+(st=="available"?" · update ready":"");
   if(st=="downloading"||st=="done")updating=true;
   let later="";try{later=localStorage.getItem("updLater")||""}catch(e){}

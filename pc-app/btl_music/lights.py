@@ -334,28 +334,28 @@ class Show(threading.Thread):
         """The lights being played on right now (their IPv4 addresses), for telling a pad to keep off them."""
         return [L.ip() for L in self.lights if L.use and L.state == "on" and not self.held(L)] if self.playing else []
 
-    # Sharing a light with a BTL Macropad. Whoever was used last gets the light: if the pad's toy is sending to a
-    # light (WLED reports where its realtime data comes from) and nobody has touched the app's controls in the
-    # last few seconds, the app stops sending there until the pad lets go. Touching the app's controls takes it
-    # back, and the pad, seeing the app playing there while its own dials are idle, steps aside.
+    # Sharing a light with a BTL Macropad (or anything else that sends live frames). The pad wins: while
+    # another sender is driving a light (WLED reports where its live data comes from), the app stops sending
+    # there, and using the app's own controls doesn't take it back (that made the two fight frame by frame: a
+    # pattern the pad streams doesn't step aside). When the other sender stops, the app picks the light up again
+    # within a few seconds. Checked three times a second, so a pad taking over flickers for a moment at most.
     def touch(self):
-        self.override_until = time.monotonic() + 4.0
-        for L in self.lights: L.held_until = 0.0
+        self.override_until = time.monotonic() + 4.0   # kept for the page ("you just used it"); holds stay
 
     def held(self, L, now=None):
         now = now or time.monotonic()
-        return L.held_until > now and now > self.override_until
+        return L.held_until > now
 
     def _watch(self):
         while not self.stop:
-            time.sleep(0.8)
+            time.sleep(0.3)
             if not self.on: continue
             with self.lock: ls = [L for L in self.lights if L.use and L.state == "on"]
             for L in ls:
                 try: info = http_json(L.addr, "/json/info", timeout=0.8)
                 except Exception: continue
                 lip = str(info.get("lip") or "")
-                if info.get("live") and lip and lip != "0.0.0.0" and lip not in self.own and time.monotonic() > self.override_until:
+                if info.get("live") and lip and lip != "0.0.0.0" and lip not in self.own:
                     L.held_until = time.monotonic() + 2.5; L.held_by = lip
 
     def click2(self):
