@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 31);   // 31 since Jump was added
+  CHECK((int)Mode::Count == 32);   // 32 since Tug of war was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -404,6 +404,32 @@ int main() {
     CHECK(w.jmpLives == Toy::JMP_LIVES && w.jmpEnd <= 0);
     // a flick of a dial jumps, however many clicks
     Toy d; d.begin(len); d.setMode(Mode::Jump); d.input(3); CHECK(d.jmpAir()); d.step(0.01f); float j = d.jmpUp; d.input2(2); d.input(1); CHECK(d.jmpUp == j);
+  }
+  // Tug of war: spinning pulls the knot your way; the computer pulls red until the second dial joins; first to 3
+  for (int len : {20, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Tug);
+    CHECK(!t.wantsKeys() && !t.two && t.tugReady > 0 && fabsf(t.tugM - t.center()) < 0.01f);
+    std::vector<uint8_t> px(len * 3);
+    // nobody playing: the computer wins three rounds, then a new match
+    int f = 0; while (!(t.tugEnd > 0) && f < 20000) { t.step(0.01f); render(t, px.data(), 0.01f); CHECK(t.tugM >= 0 && t.tugM <= len - 1); f++; }
+    CHECK(t.tugEnd > 0 && t.tugScore[1] == Toy::TUG_WIN && t.tugScore[0] == 0 && t.tugWho == 1);
+    for (f = 0; f < 500; f++) t.step(0.01f);
+    CHECK(t.tugEnd <= 0 && t.tugScore[0] == 0 && t.tugScore[1] == 0);
+    // spinning hard beats the computer, round after round (it gets stronger, so spin harder each round)
+    Toy u; u.begin(len); u.setSeed(6); u.setMode(Mode::Tug);
+    f = 0; while (!(u.tugEnd > 0) && f < 20000) { if (f % 5 == 0) u.input(f % 10 ? -12 : 12); u.step(0.01f); f++; }   // 240 steps a second, either way
+    CHECK(u.tugEnd > 0 && u.tugScore[0] == Toy::TUG_WIN && u.tugScore[1] == 0 && u.tugWho == 0);
+    render(u, px.data(), 0.01f);
+    // spins during the breath before a round don't count
+    Toy r; r.begin(len); r.setMode(Mode::Tug); r.input(50); CHECK(r.tugPull[0] == 0);
+    // two players: even pulls hold the knot; the stronger one wins the round
+    Toy w; w.begin(len); w.setSeed(7); w.setMode(Mode::Tug); w.input2(0); CHECK(w.two);
+    for (f = 0; f < 160; f++) w.step(0.01f);
+    float m0 = w.tugM;
+    for (f = 0; f < 200; f++) { if (f % 5 == 0) { w.input(6); w.input2(6); } w.step(0.01f); }
+    CHECK(fabsf(w.tugM - m0) < len * 0.03f + 0.5f && w.tugRoundEnd <= 0);
+    f = 0; while (w.tugRoundEnd <= 0 && f < 5000) { if (f % 5 == 0) { w.input(4); w.input2(-9); } w.step(0.01f); f++; }
+    CHECK(w.tugRoundEnd > 0 && w.tugWho == 1 && w.tugScore[1] == 1 && w.tugScore[0] == 0);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
