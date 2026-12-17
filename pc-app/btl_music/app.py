@@ -16,6 +16,7 @@ from .link import Packer, PORT, EVENTS
 from .page import PAGE
 from . import lights as lightlib
 from . import update as updater
+from . import tray as traylib
 from . import pad as padlib
 
 UI_PORT = 8777
@@ -226,6 +227,7 @@ class Core:
         self.levels = {"volume": 0.0, "bass": 0.0, "mid": 0.0, "high": 0.0, "swell": 0.0, "hue": 0}
         self.silent = True
         self.quit = False
+        self.tray = None                           # the tray icon (Windows), if there is one
         self.recent = deque()                      # the last CLIP_SECONDS of sound, for "save a clip for tuning"
         self.recent_n = 0
         self.latest = ""                           # the newest published version, once known
@@ -286,9 +288,14 @@ class Core:
             self.updating = ""
             self.update_error = ("Couldn't update by itself: " + (str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}") + ". Use the download button instead.")
             return False
-        self.quit = True
-        threading.Timer(0.4, lambda: os._exit(0)).start()
+        self.exit_soon(0.4)
         return True
+
+    def exit_soon(self, after):
+        """Quits the whole app in a moment (time for the last reply to go out), taking the tray icon away first."""
+        self.quit = True
+        if self.tray: self.tray.stop()
+        threading.Timer(after, lambda: os._exit(0)).start()
 
     def find_lights(self):
         """Looks for WLED lights on this computer's network and adds the new ones (ticked)."""
@@ -473,8 +480,7 @@ def make_handler(core):
                 except Exception as e: return self._send(200, json.dumps({"error": f"{type(e).__name__}: {e}"}))
                 return self._send(200, json.dumps({"path": path} if path else {"error": "Nothing heard yet."}))
             if self.path == "/quit":
-                self._send(200, "{}"); core.quit = True
-                threading.Timer(0.3, lambda: os._exit(0)).start(); return
+                self._send(200, "{}"); core.exit_soon(0.3); return
             self._send(404, "{}")
     return H
 
@@ -507,6 +513,8 @@ def main(argv=None):
     srv = ThreadingHTTPServer(("127.0.0.1", UI_PORT), make_handler(core))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=update_loop, args=(core,), daemon=True).start()
+    # In the tray, by the clock: click to open the page, right-click to quit (it runs with no window of its own)
+    core.tray = traylib.start(lambda: webbrowser.open(url), lambda: core.exit_soon(0.2))
     if not background: webbrowser.open(url)
     if "--demo" in argv: demo_loop(core)
     else: capture_loop(core)
