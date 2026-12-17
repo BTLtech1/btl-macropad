@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 32);   // 32 since Tug of war was added
+  CHECK((int)Mode::Count == 33);   // 33 since Lander was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -430,6 +430,46 @@ int main() {
     CHECK(fabsf(w.tugM - m0) < len * 0.03f + 0.5f && w.tugRoundEnd <= 0);
     f = 0; while (w.tugRoundEnd <= 0 && f < 5000) { if (f % 5 == 0) { w.input(4); w.input2(-9); } w.step(0.01f); f++; }
     CHECK(w.tugRoundEnd > 0 && w.tugWho == 1 && w.tugScore[1] == 1 && w.tugScore[0] == 0);
+  }
+  // Lander: hovers until the first thrust, then falls; a thrust rises 8% of the strip; the ground crashes; gates
+  for (int len : {20, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Lander);
+    CHECK(t.wantsKeys() && t.lanWait && t.lanLives == Toy::LAN_LIVES);
+    for (int f = 0; f < 300; f++) t.step(0.01f);
+    CHECK(t.lanWait && fabsf(t.lanY - t.center()) < 0.5f && t.lanScore == 0);     // nothing happens until you start
+    float y0 = t.lanY; t.key(2); CHECK(!t.lanWait);
+    float top = y0; for (int f = 0; f < 60; f++) { t.step(0.01f); if (t.lanY > top) top = t.lanY; }
+    CHECK(fabsf(top - y0 - len * 0.08f) < len * 0.01f + 0.3f);
+    int f = 0; while (t.lanLives == Toy::LAN_LIVES && f < 1000) { t.step(0.01f); f++; }   // left alone: it falls to the ground
+    CHECK(t.lanLives == Toy::LAN_LIVES - 1 && t.lanWait && t.lanHurt > 0);
+    // a player who keeps in the bottom half of each gap: all 30 gates, no crash
+    Toy u; u.begin(len); u.setSeed(9); u.setMode(Mode::Lander);
+    std::vector<uint8_t> px(len * 3);
+    float since = 9; f = 0; int crashes = 0;
+    while (!(u.lanEnd > 0) && f < 100000) {
+      float aim = u.lanGc - u.lanGw * 0.6f;
+      if ((u.lanWait && f % 100 == 50) || (!u.lanWait && u.lanY < aim && u.lanV < u.lanKick() * 0.3f && since > 0.12f)) { u.key(0); since = 0; }
+      since += 0.01f; int l0 = u.lanLives; u.step(0.01f); f++; if (u.lanLives < l0) crashes++;
+      render(u, px.data(), 0.01f);
+      CHECK(u.lanY >= 0 && u.lanY <= len - 1 && u.lanGw >= 1.5f && u.lanGc - u.lanGw >= 0 && u.lanGc + u.lanGw <= len - 1);
+    }
+    CHECK(u.lanEnd > 0 && u.lanWon && crashes == 0 && u.lanScore == Toy::LAN_WIN);
+    for (f = 0; f < 500; f++) u.step(0.01f);
+    CHECK(u.lanEnd <= 0 && u.lanScore == 0 && u.lanLives == Toy::LAN_LIVES && u.lanWait);
+    // outside the gap as a gate passes: a crash
+    Toy g; g.begin(len); g.setSeed(3); g.setMode(Mode::Lander); g.key(0);
+    g.lanGc = len * 0.2f; g.lanGw = 1.5f; g.lanGate = 0.05f; g.lanY = len * 0.8f; g.lanV = 0;
+    for (f = 0; f < 10; f++) g.step(0.01f);
+    CHECK(g.lanLives == Toy::LAN_LIVES - 1);
+    // three crashes: over, then a new game
+    Toy w; w.begin(len); w.setSeed(8); w.setMode(Mode::Lander);
+    for (int k = 0; k < 5 && !(w.lanEnd > 0); k++) { w.key(0); f = 0; while (!w.lanWait && !(w.lanEnd > 0) && f < 3000) { w.step(0.01f); f++; } }
+    CHECK(w.lanEnd > 0 && !w.lanWon && w.lanLives == 0);
+    for (f = 0; f < 300; f++) w.step(0.01f);
+    CHECK(w.lanLives == Toy::LAN_LIVES && w.lanEnd <= 0);
+    // a flick of a dial thrusts once
+    Toy d; d.begin(len); d.setMode(Mode::Lander); d.input(5); CHECK(!d.lanWait && d.lanFlame > 0);
+    d.step(0.05f); float v = d.lanV; d.input2(1); CHECK(d.lanV == v); d.step(0.1f); d.step(0.05f); d.input2(1); CHECK(d.lanV == d.lanKick());
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 

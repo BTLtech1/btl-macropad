@@ -325,7 +325,7 @@ inline Role roleFromId(const char* id) {
 
 const int MAX_KEYS = 15;      // an ESP32 DevKit with no dials has 15 safe pins
 const int MAX_LIGHTS = 4;
-const int TOY_MODES = 32;     // toy::Mode::Count
+const int TOY_MODES = 33;     // toy::Mode::Count
 const int TOY_WANDER = 3;     // toy::Mode::Wander: retired (moved on its own), never in the order
 const int TOY_SWING = 5;      // toy::Mode::Swing: an extra (too much like Spring), never in the order
 
