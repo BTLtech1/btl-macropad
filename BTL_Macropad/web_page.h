@@ -365,7 +365,7 @@ function actEditor(a,title,testable){
       else{const note=el("div",{class:"sub"});
         // the list is kept in two fields (95 + 191 characters): whole lines go in the first until it's full, the rest in the second
         const pack=v=>{const ls=urlLines(v).map(shortUrl);let s="",b="",over=0;for(const l of ls){if(!b&&(s?s.length+1:0)+l.length<=95)s+=(s?"\n":"")+l;else if((b?b.length+1:0)+l.length<=191)b+=(b?"\n":"")+l;else over++}a.s=s;a.b=b;
-          note.textContent=(ls.length?ls.length+(ls.length==1?" address":" addresses")+". ":"")+(over?over+(over==1?" doesn't":" don't")+" fit: there's room for about 9 (short addresses). ":"")+"One press calls them all. Open one in your phone's browser first: if the light switches, it will work here."};
+          note.textContent=(ls.length?ls.length+(ls.length==1?" address":" addresses")+". ":"")+(over?over+(over==1?" doesn't":" don't")+" fit: there's room for about 9 (short addresses). ":"")+"One press calls them all. Open one in your phone's browser first: if the light switches, it will work here."+(ls.some(l=>/^https:/i.test(l))?" The pad can't call https:// addresses: use http:// instead (home devices like Shelly answer it).":"");note.className=ls.some(l=>/^https:/i.test(l))?"sub err":"sub"};
         const ta=el("textarea",{rows:4,value:[a.s||"",a.b||""].filter(Boolean).join("\n"),placeholder:"http://192.168.1.106/rpc/Switch.Toggle?id=0\nhttp://192.168.1.107/rpc/Switch.Toggle?id=0",on:{input:e=>{pack(e.target.value);touch()}}});
         pack(ta.value);params.append(el("label",{},"Web addresses (one per line)"),ta,note,
           shellyPicker(lines=>{const have=urlLines(ta.value),keys=new Set(have.map(urlKey)),add=lines.map(shortUrl).filter(l=>!keys.has(urlKey(l)));

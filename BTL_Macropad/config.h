@@ -824,7 +824,34 @@ inline bool validate(const Config& c, const Board& b, char* err, size_t cap) {
   return true;
 }
 
-// True if anything that needs a restart (pins, LED) changed.
+// Checked when settings are saved, not when they're loaded (so settings saved before this still load): the pad
+// only calls plain http:// addresses (no room to check a secure site's certificate), and it used to take an
+// https:// one and then fail without a word. Says where one is.
+inline bool hasHttps(const char* s) {
+  for (const char* p0 = s; s && *s; s++) {
+    if (s != p0 && s[-1] != ' ' && s[-1] != '\n' && s[-1] != '\r' && s[-1] != '\t') continue;   // an address's start only
+    int k = 0;
+    while (k < 8 && s[k] && ((s[k] | (k < 5 ? 0x20 : 0)) == "https://"[k])) k++;
+    if (k == 8) return true;
+  }
+  return false;
+}
+inline bool noHttps(const Config& c, char* err, size_t cap) {
+  const char* where = nullptr;
+  auto check = [&](const Action& a, const char* who) { if (!where && a.a == Act::Url && (hasHttps(a.text) || hasHttps(a.body))) where = who; };
+  for (int i = 0; i < 2; i++) { check(c.dial[i].push, i ? "Dial 2" : "Dial 1"); check(c.dial[i].hold, i ? "Dial 2" : "Dial 1"); }
+  for (int i = 0; i < c.keyCount && !where; i++) {
+    check(c.key[i].press, c.key[i].name[0] ? c.key[i].name : "A key"); check(c.key[i].hold, c.key[i].name[0] ? c.key[i].name : "A key");
+  }
+  for (int i = 0; i < c.clickCount && !where; i++)
+    if (c.clicks[i].key >= 0 && c.clicks[i].key < c.keyCount) check(c.clicks[i].act, c.key[c.clicks[i].key].name[0] ? c.key[c.clicks[i].key].name : "A key");
+  if (!where && (hasHttps(c.otherOff) || hasHttps(c.otherOn))) where = "Other lights";
+  if (!where) return true;
+  snprintf(err, cap, "%.24s: the pad can't call https:// addresses. Use http:// instead", where);
+  return false;
+}
+
+// True if anything that needs a restart (pins, LED) changed.// True if anything that needs a restart (pins, LED) changed.
 inline bool pinsChanged(const Config& x, const Config& y) {
   if (x.led != y.led || x.ledInv != y.ledInv || x.keyCount != y.keyCount || x.batPin != y.batPin) return true;
   for (int i = 0; i < 2; i++)

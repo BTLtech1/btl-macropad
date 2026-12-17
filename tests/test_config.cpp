@@ -369,6 +369,20 @@ int main() {
     c.deep = false; JsonDocument j; toJson(c, j); Config r; fromJson(j.as<JsonVariantConst>(), r); CHECK(!r.deep);
     JsonDocument old; old["led"] = 2; Config o; defaults(o, "esp32"); fromJson(old.as<JsonVariantConst>(), o); CHECK(o.deep); }
 
+  // https:// addresses: refused when saving (the pad can't call them), but settings that already have one still load
+  { Config c; defaults(c, "esp32");
+    CHECK(noHttps(c, err, sizeof err));
+    c.key[2].press = makeAction(Act::Url, 1, "192.168.1.104/relay/0?turn=off\nHTTPS://example.test/hook", "GET", "");
+    strcpy(c.key[2].name, "Porch");
+    CHECK(!noHttps(c, err, sizeof err) && strstr(err, "Porch") && strstr(err, "https://") && strlen(err) < 96);
+    CHECK(validate(c, board("esp32"), err, sizeof err));                       // still loads
+    c.key[2].press = makeAction(Act::Url, 1, "http://example.test/?next=https://x", "GET", "");   // only where an address starts
+    CHECK(noHttps(c, err, sizeof err));
+    c.key[2].press = makeAction(Act::Url, 1, "http://example.test/a", "GET", "");
+    CHECK(noHttps(c, err, sizeof err));
+    strcpy(c.otherOn, "https://x.test/on");
+    CHECK(!noHttps(c, err, sizeof err) && strstr(err, "Other lights")); }
+
   printf(fails ? "%d FAILED\n" : "all config tests passed\n", fails);
   return fails != 0;
 }

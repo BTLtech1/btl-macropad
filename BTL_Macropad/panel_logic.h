@@ -123,6 +123,56 @@ inline bool parseState(const char* json, LightState& st) {
   return ok;
 }
 
+// ---------- Next / previous effect, without the flashing ones ----------
+// WLED's own "next effect" walks its effects in number order, so the second one is Blink, a strobe. The pad
+// reads the light's effect names (/json/eff, a JSON list of names, index = effect number) once and steps over
+// the ones that flash hard (Blink, Strobe, Flash, Lightning) and the unused numbers WLED marks "RSVD" or "-".
+// A light's own "Set effect" still sets any effect: picking one by number is a choice.
+inline bool fxSkipName(const char* n, size_t len) {
+  if (len == 0 || (len == 4 && !strncmp(n, "RSVD", 4)) || n[0] == '-') return true;
+  static const char* const WORDS[] = {"blink", "strobe", "flash", "lightning"};
+  for (const char* w : WORDS) {
+    size_t wl = strlen(w);
+    for (size_t i = 0; i + wl <= len; i++) {
+      size_t k = 0;
+      while (k < wl && (n[i + k] | 0x20) == w[k]) k++;
+      if (k == wl) return true;
+    }
+  }
+  return false;
+}
+// Reads the names list: sets bit i of skip (FX_MAX bits) for each effect to step over. Returns how many
+// effects there are (0 if it isn't a list). Names are plain WLED effect names; an escaped character just
+// counts as part of the name.
+const int FX_MAX = 256;
+inline int fxReadNames(const char* json, uint8_t* skip) {
+  memset(skip, 0, FX_MAX / 8);
+  const char* p = json ? strchr(json, '[') : nullptr;
+  if (!p) return 0;
+  int n = 0;
+  for (p++; *p && *p != ']'; ) {
+    if (*p != '"') { p++; continue; }
+    const char* b = ++p;
+    while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; }
+    if (!*p) break;
+    if (n < FX_MAX && fxSkipName(b, (size_t)(p - b))) skip[n / 8] |= (uint8_t)(1 << (n % 8));
+    n++;
+    p++;
+  }
+  return n > FX_MAX ? FX_MAX : n;
+}
+// The next effect from `cur` in direction dir (+1 / -1), going round, that isn't skipped. If every other one
+// is skipped (or there's no list), returns cur.
+inline int fxStep(int cur, int dir, const uint8_t* skip, int count) {
+  if (count <= 1) return cur;
+  int f = cur < 0 || cur >= count ? 0 : cur;
+  for (int k = 0; k < count; k++) {
+    f = (f + (dir < 0 ? count - 1 : 1)) % count;
+    if (!(skip[f / 8] & (1 << (f % 8)))) return f;
+  }
+  return cur;
+}
+
 // ---------- Move dial modes ----------
 // Push the dial to step through these; each changes what turning it does.
 enum class MoveMode : uint8_t { Direction, Slide, Fill, Shift, Count };

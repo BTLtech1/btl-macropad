@@ -172,6 +172,19 @@ int main() {
     CHECK(px[12] == 0 && px[13] == 0 && px[14] == 0);                      // black stays black
     CHECK(px[15] == 80 && px[16] == 18 && px[17] == 0); }                  // a dim fade keeps its brightness
 
+  // Next / Previous effect step over the flashing ones (and WLED's unused numbers)
+  { uint8_t skip[FX_MAX / 8];
+    const char* eff = "[\"Solid\",\"Blink\",\"Breathe\",\"Wipe\",\"Strobe\",\"Strobe Rainbow\",\"Strobe Mega\",\"Blink Rainbow\",\"Android\",\"Chase Flash\",\"RSVD\",\"Lightning\",\"Say \\\"hi\\\"\",\"-\",\"Candle\"]";
+    int n = fxReadNames(eff, skip);
+    CHECK(n == 15);
+    auto sk = [&](int i) { return (skip[i / 8] >> (i % 8)) & 1; };
+    CHECK(!sk(0) && sk(1) && !sk(2) && !sk(3) && sk(4) && sk(5) && sk(6) && sk(7) && !sk(8) && sk(9) && sk(10) && sk(11) && !sk(12) && sk(13) && !sk(14));
+    CHECK(fxStep(0, 1, skip, n) == 2 && fxStep(3, 1, skip, n) == 8 && fxStep(8, 1, skip, n) == 12 && fxStep(12, 1, skip, n) == 14);
+    CHECK(fxStep(14, 1, skip, n) == 0 && fxStep(0, -1, skip, n) == 14 && fxStep(8, -1, skip, n) == 3);   // round the ends
+    CHECK(fxStep(1, 1, skip, n) == 2 && fxStep(99, 1, skip, n) == 2);                                     // from a flashing one, or a number past the list
+    uint8_t all[FX_MAX / 8]; CHECK(fxReadNames("[\"Solid\",\"Strobe\"]", all) == 2 && fxStep(0, 1, all, 2) == 0);   // nothing else: stays
+    CHECK(fxReadNames("{\"error\":1}", skip) == 0 && fxReadNames(nullptr, skip) == 0); }
+
   printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
   return fails != 0;
 }

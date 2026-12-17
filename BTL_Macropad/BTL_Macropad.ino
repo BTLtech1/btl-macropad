@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.49.0"
+#define FW_VERSION "1.49.1"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -463,6 +463,26 @@ bool refreshState() {
   if (a == 0 && live.up) return true;
   String body;
   return getJson(conf.lights[a], "/json/state", body) && panel::parseState(body.c_str(), st);
+}
+// Next / Previous effect skip the flashing ones (panel::fxStep): the names of the aimed light's effects, read
+// once (again after 10 minutes, or 30 s after a failed read), and when the pad last set an effect itself (its own
+// `st.fx` is right then, while WLED's echo of it is ignored).
+uint8_t fxSkip[panel::FX_MAX / 8];
+int fxCount = 0, fxFrom = -1;
+uint32_t fxReadMs = 0, fxSetMs = 0;
+// The effect after (dir +1) or before (dir -1) the one showing, flashing ones skipped; -1 if the light's list
+// can't be read (then WLED's own step is used, as before).
+int fxNextSafe(int dir) {
+  if (!conf.lightCount) return -1;
+  int a = aim > 0 && aim < conf.lightCount ? aim : 0;
+  if (fxFrom != a || millis() - fxReadMs > (fxCount ? 600000u : 30000u)) {
+    String body;
+    fxCount = getJson(conf.lights[a], "/json/eff", body, 1500) ? panel::fxReadNames(body.c_str(), fxSkip) : 0;
+    fxFrom = a; fxReadMs = millis();
+  }
+  if (!fxCount) return -1;
+  if (millis() - fxSetMs > 3000) refreshState();
+  return panel::fxStep(st.fx, dir, fxSkip, fxCount);
 }
 // Ask a light for its name and LED count (WLED /json/info) and remember them
 int fetchInfo(const char* ip) {
@@ -1364,6 +1384,15 @@ bool runAction(const cfg::Action& a, int* cycle) {
       return true;
     }
     default:
+      if (a.a == Act::EffectNext || a.a == Act::EffectPrev) {   // the next one that doesn't flash
+        int f = fxNextSafe(a.a == Act::EffectNext ? 1 : -1);
+        if (f >= 0) {
+          snprintf(buf, sizeof(buf), "{\"seg\":{\"fx\":%d}}", f);
+          st.fx = f; fxSetMs = millis();
+          stopToy(false, "a key or push: light action");
+          return postMine(buf);
+        }
+      }
       if (a.a == Act::AllOn || a.a == Act::AllOff) otherLights(a.a == Act::AllOn);
       if (!cfg::wledBody(a, buf, sizeof(buf), to)) { flash(3); return false; }
       if (a.a != Act::Brightness && a.a != Act::SavePreset) stopToy(false, "a key or push: light action");
@@ -1626,7 +1655,9 @@ void sendPending(uint32_t now) {
     if (!pendingSteps[i]) continue;
     bool fwd = pendingSteps[i] > 0;
     const char* key = conf.dial[i].role == cfg::Role::Palette ? "pal" : "fx";
-    snprintf(buf, sizeof(buf), "{\"seg\":{\"%s\":\"%s\"}}", key, fwd ? "~" : "~-");
+    int f = conf.dial[i].role == cfg::Role::Effect ? fxNextSafe(fwd ? 1 : -1) : -1;   // effects: step over the flashing ones
+    if (f >= 0) { snprintf(buf, sizeof(buf), "{\"seg\":{\"fx\":%d}}", f); st.fx = f; fxSetMs = millis(); }
+    else snprintf(buf, sizeof(buf), "{\"seg\":{\"%s\":\"%s\"}}", key, fwd ? "~" : "~-");
     stopToy(false, "the effect/palette dial was turned");
     postMine(buf);
     pendingSteps[i] += fwd ? -1 : 1;           // one step per send, so fast turns don't flood WLED
@@ -1830,7 +1861,7 @@ void setupWeb() {
     next = conf;
     cfg::fromJson(d, next);
     char err[96];
-    if (!cfg::validate(next, BOARD, err, sizeof(err))) { sendOk(false, err); return; }
+    if (!cfg::validate(next, BOARD, err, sizeof(err)) || !cfg::noHttps(next, err, sizeof(err))) { sendOk(false, err); return; }
     bool restart = cfg::pinsChanged(conf, next);
     bool mainChanged = strcmp(conf.lights[0], next.lights[0]) != 0 || conf.lightCount != next.lightCount;
     conf = next;
