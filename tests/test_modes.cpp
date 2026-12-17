@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 33);   // 33 since Lander was added
+  CHECK((int)Mode::Count == 34);   // 34 since Kaboom was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -470,6 +470,45 @@ int main() {
     // a flick of a dial thrusts once
     Toy d; d.begin(len); d.setMode(Mode::Lander); d.input(5); CHECK(!d.lanWait && d.lanFlame > 0);
     d.step(0.05f); float v = d.lanV; d.input2(1); CHECK(d.lanV == v); d.step(0.1f); d.step(0.05f); d.input2(1); CHECK(d.lanV == d.lanKick());
+  }
+  // Kaboom: things land where they're drawn, brighter as they fall; the bucket under one catches it
+  for (int len : {20, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Kaboom);
+    CHECK(!t.wantsKeys() && t.kbLives == Toy::KB_LIVES && t.kbCaught == 0);
+    std::vector<uint8_t> px(len * 3);
+    // a thing glows brighter as it falls, at the spot it will land
+    Toy g; g.begin(len); g.setMode(Mode::Kaboom); g.kbNext = 99; g.kbD[0] = Toy::Drop{(float)(int)(g.kbHi() * 0.9f), 0, 1.5f, 0, true};
+    g.target = g.pos = 0;
+    int at = (int)g.kbD[0].x, was = 0; bool brighter = true;
+    for (int f = 0; f < 140; f += 10) { render(g, px.data(), 0.01f); int v = px[at*3] + px[at*3+1] + px[at*3+2]; if (v < was) brighter = false; was = v; for (int k = 0; k < 10; k++) g.step(0.01f); }
+    CHECK(brighter && was > 150);
+    for (int f = 0; f < 20; f++) g.step(0.01f);
+    CHECK(!g.kbD[0].live && g.kbLives == Toy::KB_LIVES - 1 && g.kbBoom > 0);       // not under it: it hit the ground
+    // the bucket under it: caught
+    Toy c; c.begin(len); c.setMode(Mode::Kaboom); c.kbNext = 99; c.kbD[0] = Toy::Drop{c.pos, 1.4f, 1.5f, 0, true};
+    for (int f = 0; f < 20; f++) c.step(0.01f);
+    CHECK(!c.kbD[0].live && c.kbCaught == 1 && c.kbLives == Toy::KB_LIVES && c.kbCatch > 0);
+    // a player who slides to the next thing to land, at a steady 40 clicks a second: all 50
+    Toy u; u.begin(len); u.setSeed(9); u.setMode(Mode::Kaboom);
+    int f = 0;
+    while (!(u.kbEnd > 0) && f < 100000) {
+      Toy::Drop* nx = nullptr; for (auto& d : u.kbD) if (d.live && (!nx || d.fall - d.age < nx->fall - nx->age)) nx = &d;
+      if (nx && f % 10 == 0) { int k = (int)roundf((nx->x - u.target) / u.stride()); if (k > 4) k = 4; if (k < -4) k = -4; if (k) u.input(k); }
+      u.step(0.01f); f++;
+      render(u, px.data(), 0.01f);
+      CHECK(u.kbBx >= 0 && u.kbBx <= u.kbHi() && u.pos >= -0.5f && u.pos <= u.kbHi() + 0.5f);
+      for (auto& d : u.kbD) if (d.live) CHECK(d.x >= 0 && d.x <= u.kbHi());
+    }
+    CHECK(u.kbEnd > 0 && u.kbWon && u.kbCaught == Toy::KB_PER_LEVEL * Toy::KB_LEVELS && u.kbLives == Toy::KB_LIVES);
+    for (f = 0; f < 500; f++) u.step(0.01f);
+    CHECK(u.kbEnd <= 0 && u.kbCaught == 0 && u.kbLives == Toy::KB_LIVES);
+    // nobody playing: three hit the ground, over, then a new game
+    f = 0; while (!(t.kbEnd > 0) && f < 30000) { t.step(0.01f); f++; }
+    CHECK(t.kbEnd > 0 && !t.kbWon && t.kbLives == 0);
+    for (f = 0; f < 300; f++) t.step(0.01f);
+    CHECK(t.kbLives == Toy::KB_LIVES && t.kbEnd <= 0);
+    // the second dial moves the bucket one LED a click
+    Toy d; d.begin(len); d.setMode(Mode::Kaboom); float t0 = d.target; d.input2(1); CHECK(fabsf(d.target - t0 - 1) < 0.01f || d.target == d.kbHi() - d.kbW() * 0.5f + 0.5f);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
