@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 29);   // 29 since Invaders was added
+  CHECK((int)Mode::Count == 30);   // 30 since Missile command was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -314,6 +314,59 @@ int main() {
     Toy p; p.begin(len); p.setMode(Mode::Invaders); p.invF[0] = Toy::Foe{p.invTop() - 1, 0, 2, 2, true}; p.invLeft = 0;
     p.key(0); for (f = 0; f < 200 && p.invShotOn[0]; f++) p.step(0.01f); CHECK(p.invF[0].live && p.invF[0].hp == 1);
     for (f = 0; f < 40; f++) p.step(0.01f); p.key(0); for (f = 0; f < 200 && p.invF[0].live; f++) p.step(0.01f); CHECK(!p.invF[0].live);
+  }
+  // Missile command: a dial that comes to rest fires at its aim; bursts take out missiles; three hits ends it
+  for (int len : {30, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Missile);
+    CHECK(t.wantsKeys() && !t.two && t.mcLives == Toy::MC_LIVES);
+    float c = t.mcMid();
+    // one dial: its aim reaches the whole strip; turning and stopping fires one shot, which bursts at the aim
+    t.input(200); for (int f = 0; f < 20; f++) t.step(0.01f);
+    CHECK(t.mcAimTo[0] == len - 1 && t.mcAim[0] > len * 0.9f);
+    int shots = 0; for (auto& q : t.mcS) shots += q.st != 0; CHECK(shots == 0);   // still within 0.3 s of the turn
+    for (int f = 0; f < 15; f++) t.step(0.01f);
+    shots = 0; for (auto& q : t.mcS) shots += q.st != 0; CHECK(shots == 1);
+    for (int f = 0; f < 150; f++) t.step(0.01f);
+    shots = 0; for (auto& q : t.mcS) shots += q.st != 0; CHECK(shots == 0);       // flew out, burst, gone; and only once
+    // a missile inside a burst is gone
+    Toy b; b.begin(len); b.setSeed(1); b.setMode(Mode::Missile); b.mcSpawn = 99;
+    b.mcM[0] = Toy::Shell{c * 0.5f, 0, true}; b.mcAimTo[0] = b.mcAim[0] = c * 0.5f; b.key(0);
+    for (int f = 0; f < 200 && b.mcM[0].live; f++) b.step(0.01f);
+    CHECK(!b.mcM[0].live && b.mcLives == Toy::MC_LIVES);
+    // the second dial: the right side gets its own aim, the left stays on the left, Key 2 fires on the right
+    t.input2(1); CHECK(t.two);
+    for (int f = 0; f < 50; f++) t.step(0.01f);
+    CHECK(t.mcAim[0] < c && t.mcAim[1] > c);
+    for (auto& q : t.mcS) q.st = 0; t.mcCool[1] = 0; t.key(1);
+    bool right = false; for (auto& q : t.mcS) if (q.st == 1 && q.to > c) right = true; CHECK(right);
+    // a player who aims ahead of each side's nearest missile, waits for the aim to settle and fires: wins
+    Toy u; u.begin(len); u.setSeed(3); u.setMode(Mode::Missile); u.input2(0);
+    float wait[2] = {0, 0}; int f = 0, lost = 0;
+    std::vector<float> burstAt[2];
+    while (!(u.mcEnd > 0) && f < 60000) {
+      for (int s2 = 0; s2 < 2; s2++) {
+        Toy::Shell* best = nullptr; for (auto& m : u.mcM) if (m.live && ((m.x < c) == (s2 == 0)) && (!best || fabsf(m.x - c) < fabsf(best->x - c))) best = &m;
+        if (!best || u.mcCool[s2] > 0) continue;
+        if (wait[s2] > 0) { if ((wait[s2] -= 0.01f) <= 0) { u.key(s2); burstAt[s2].push_back(f * 0.01f); } continue; }
+        float edge = s2 ? c + u.mcBase() : c - u.mcBase(), at = best->x;
+        for (int it = 0; it < 4; it++) at = best->x + best->v * (fabsf(at - edge) / (len / 1.2f) + 0.2f);
+        int clicks = (int)roundf((at - u.mcAimTo[s2]) / u.stride()); if (s2) clicks = -clicks;
+        if (clicks) { if (s2) u.input2(clicks); else u.input(clicks); }
+        wait[s2] = 0.12f;
+      }
+      int l0 = u.mcLives; u.step(0.01f); f++; if (u.mcLives < l0) lost++;
+      for (auto& m : u.mcM) if (m.live) CHECK(m.x >= -0.5f && m.x <= len - 0.5f);
+    }
+    CHECK(u.mcEnd > 0 && u.mcWon && lost == 0 && u.mcWave == Toy::MC_WAVES);
+    for (int s2 = 0; s2 < 2; s2++) for (size_t i = 1; i < burstAt[s2].size(); i++) CHECK(burstAt[s2][i] - burstAt[s2][i - 1] >= 0.59f);   // each side: one shot every 0.6 s at most
+    for (f = 0; f < 500; f++) u.step(0.01f);
+    CHECK(u.mcEnd <= 0 && u.mcWave == 0 && u.mcLives == Toy::MC_LIVES && u.two);   // a new game, both players still in
+    // nobody playing: three hits, over, then a new game
+    Toy w; w.begin(len); w.setSeed(8); w.setMode(Mode::Missile);
+    f = 0; while (!(w.mcEnd > 0) && f < 30000) { w.step(0.01f); f++; }
+    CHECK(w.mcEnd > 0 && !w.mcWon && w.mcLives == 0);
+    for (f = 0; f < 300; f++) w.step(0.01f);
+    CHECK(w.mcLives == Toy::MC_LIVES && w.mcEnd <= 0);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
