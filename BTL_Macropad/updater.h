@@ -24,6 +24,9 @@ class Updater {
   char latest[64] = "";     // the published build, e.g. "1.3.0 · 2026-12-07 · 36c1cce"
   char latestId[12] = "";
   char err[72] = "";
+  // A stored pattern playing takes the memory a secure connection needs (seen: "GitHub answered -1" every time
+  // while Candle played, fine once it stopped). Set by the caller; an install stops the pattern first.
+  volatile bool patternPlaying = false;
 
   // ownVersion: FW_VERSION. Never offers an older version than the one running.
   bool check(const char* ownVersion) {
@@ -33,6 +36,8 @@ class Updater {
     if (!http.begin(c, UPDATE_SITE "version.json")) return fail("couldn't reach GitHub");
     http.setTimeout(10000);
     int code = http.GET();
+    if (code <= 0 && patternPlaying) { http.end(); return fail("can't reach GitHub while a pattern plays; stop it, then check again"); }
+    if (code <= 0) { http.end(); snprintf(err, sizeof err, "couldn't reach GitHub (%d)", code); set("failed"); return false; }
     if (code != 200) { http.end(); snprintf(err, sizeof err, "GitHub answered %d", code); set("failed"); return false; }
     String body = http.getString();
     http.end();

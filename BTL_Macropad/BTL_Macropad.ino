@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.48.3"
+#define FW_VERSION "1.48.4"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1765,11 +1765,23 @@ void updTaskFn(void*) {
   updTask = nullptr;
   vTaskDelete(NULL);
 }
+bool updNoMemory = false;                        // the last startUpd couldn't start its task
+const char* updWhyNot() {
+  if (updTask) return "Already busy, try again in a moment";
+  if (WiFi.status() != WL_CONNECTED) return "The pad isn't online";
+  if (updNoMemory && storedOn) return "The pad can't check while a pattern plays: stop it, then check again";
+  return "The pad is short of memory right now: try again in a moment";
+}
 bool startUpd(uint8_t job) {
+  updNoMemory = false;
   if (updTask || WiFi.status() != WL_CONNECTED) return false;
-  if (job == 2) stopToy(false, "firmware update");
+  if (job == 2) {
+    stopToy(false, "firmware update");
+    if (streamOn || storedOn) stopStream(false, "firmware update");   // a stored pattern's memory is needed for the download
+  }
+  upd.patternPlaying = storedOn;
   updJob = job;
-  if (xTaskCreate(updTaskFn, "update", 16384, nullptr, 1, &updTask) != pdPASS) { updTask = nullptr; updJob = 0; return false; }
+  if (xTaskCreate(updTaskFn, "update", 16384, nullptr, 1, &updTask) != pdPASS) { updTask = nullptr; updJob = 0; updNoMemory = true; return false; }
   return true;
 }
 
@@ -2196,15 +2208,13 @@ void setupWeb() {
   // Firmware update over Wi-Fi
   server.on("/api/update/check", HTTP_POST, []() {
     if (!authed()) return;
-    bool busy = updTask != nullptr;
     bool ok = startUpd(1);
-    sendOk(ok, ok ? nullptr : busy ? "Already busy, try again in a moment" : "The pad isn't online");
+    sendOk(ok, ok ? nullptr : updWhyNot());
   });
   server.on("/api/update/run", HTTP_POST, []() {
     if (!authed()) return;
-    bool busy = updTask != nullptr;
     bool ok = startUpd(2);
-    sendOk(ok, ok ? nullptr : busy ? "Already busy, try again in a moment" : "The pad isn't online");
+    sendOk(ok, ok ? nullptr : updWhyNot());
   });
 
   server.on("/update", HTTP_POST,
