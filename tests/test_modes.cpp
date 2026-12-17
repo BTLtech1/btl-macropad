@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 28);   // 28 since Breakout was added
+  CHECK((int)Mode::Count == 29);   // 29 since Invaders was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -276,6 +276,44 @@ int main() {
     CHECK(w.brkBalls == Toy::BRK_BALLS && w.brkEnd <= 0);
     // the second dial moves the paddle too
     Toy v; v.begin(len); v.setMode(Mode::Breakout); v.input2(2); for (f = 0; f < 50; f++) v.step(0.01f); CHECK(v.pos > 0 && !v.brkServe);
+  }
+  // Invaders: keys (or a flick of a dial) fire; a shot stops at the first enemy; ones that reach the cannon cost a life
+  for (int len : {8, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Invaders);
+    CHECK(t.wantsKeys() && t.invLives == Toy::INV_LIVES && t.invWave == 0);
+    std::vector<uint8_t> px(len * 3);
+    // a player who fires whenever the shots in flight can't cover the enemies: wins all five waves
+    int f = 0, kills = 0;
+    while (!(t.invEnd > 0) && f < 100000) {
+      int hp = 0, flying = 0; for (auto& q : t.invF) if (q.live) hp += q.hp; for (int i = 0; i < Toy::INV_SHOTS; i++) flying += t.invShotOn[i];
+      if (hp > flying) t.key(f % 9);
+      int was = 0; for (auto& q : t.invF) was += q.live;
+      t.step(0.01f); f++;
+      render(t, px.data(), 0.01f);
+      for (auto& q : t.invF) if (q.live) CHECK(q.x > t.invGun() && q.x <= t.invTop() + 0.01f && q.hp >= 1 && q.hp <= 2);
+      int now = 0; for (auto& q : t.invF) now += q.live; if (now < was) kills += was - now;
+    }
+    CHECK(t.invEnd > 0 && t.invWon && t.invLives == Toy::INV_LIVES && t.invWave == Toy::INV_WAVES);
+    CHECK(kills == 6 + 9 + 12 + 15 + 18);
+    for (f = 0; f < 500; f++) t.step(0.01f);
+    CHECK(t.invEnd <= 0 && t.invWave == 0 && t.invLives == Toy::INV_LIVES);   // a new game
+    // shots: at most one every 0.3 s, however fast the keys
+    Toy s; s.begin(len); s.setSeed(2); s.setMode(Mode::Invaders);
+    for (int k = 0; k < 10; k++) s.key(0);
+    int on = 0; for (int i = 0; i < Toy::INV_SHOTS; i++) on += s.invShotOn[i]; CHECK(on == 1);
+    // nobody playing: three get through, it's over, then a new game
+    Toy u; u.begin(len); u.setSeed(8); u.setMode(Mode::Invaders);
+    f = 0; while (!(u.invEnd > 0) && f < 20000) { u.step(0.01f); f++; }
+    CHECK(u.invEnd > 0 && !u.invWon && u.invLives == 0);
+    for (f = 0; f < 300; f++) u.step(0.01f);
+    CHECK(u.invLives == Toy::INV_LIVES && u.invEnd <= 0);
+    // a flick of a dial fires once, however many clicks
+    Toy d; d.begin(len); d.setMode(Mode::Invaders); d.input(4); d.input(3); d.input2(2);
+    on = 0; for (int i = 0; i < Toy::INV_SHOTS; i++) on += d.invShotOn[i]; CHECK(on == 1);
+    // a pink one takes two shots
+    Toy p; p.begin(len); p.setMode(Mode::Invaders); p.invF[0] = Toy::Foe{p.invTop() - 1, 0, 2, 2, true}; p.invLeft = 0;
+    p.key(0); for (f = 0; f < 200 && p.invShotOn[0]; f++) p.step(0.01f); CHECK(p.invF[0].live && p.invF[0].hp == 1);
+    for (f = 0; f < 40; f++) p.step(0.01f); p.key(0); for (f = 0; f < 200 && p.invF[0].live; f++) p.step(0.01f); CHECK(!p.invF[0].live);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
