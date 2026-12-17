@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.48.1"
+#define FW_VERSION "1.48.2"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -1226,10 +1226,15 @@ void urlTaskFn(void*) {
   for (;;) {
     if (xQueueReceive(urlQ, &j, portMAX_DELAY) != pdTRUE) continue;
     int code = -1;
-    if (WiFi.status() == WL_CONNECTED) {
+    // A Shelly dozing on Wi-Fi can take over a second to pick up the first call after a quiet spell (seen: the
+    // pad's 0.8 s wait missed most presses, and only mashing the key got through). So wait up to 2.5 s, and if
+    // it never connected, try once more: nothing was sent, so a toggle can't happen twice.
+    for (int attempt = 0; attempt < 2 && WiFi.status() == WL_CONNECTED; attempt++) {
       HTTPClient http;
-      http.setConnectTimeout(800); http.setTimeout(2000);
+      http.setConnectTimeout(2500); http.setTimeout(2500);
       if (http.begin(c, j.url)) { code = http.GET(); http.end(); }
+      if (code != HTTPC_ERROR_CONNECTION_REFUSED) break;       // (the client's word for "couldn't connect")
+      vTaskDelay(pdMS_TO_TICKS(300));
     }
     Serial.printf("-> %s %d\n", j.url, code);
     if (code < 200 || code >= 300) urlFails++;

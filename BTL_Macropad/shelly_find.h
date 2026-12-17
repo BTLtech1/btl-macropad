@@ -22,6 +22,7 @@ const int BATCH = 8;            // addresses tried at once (the pad has 16 socke
 volatile int state = 0;         // 0 never run, 1 searching, 2 done
 volatile int scanned = 0;       // addresses swept so far, of 254
 Dev devs[MAX_DEV];
+volatile int skipped = 0, answered = 0;   // the sweep: addresses it couldn't try (no free connection), and ones that answered on port 80
 volatile int devCount = 0;      // entries are filled in completely before this goes up, so the page can read them as they come
 uint32_t hints[MAX_DEV];        // addresses found by earlier searches (the page remembers them): asked first, directly
 int hintCount = 0;
@@ -29,7 +30,7 @@ int hintCount = 0;
 
 inline bool getJson(IPAddress ip, const char* path, JsonDocument& doc, JsonDocument* filter = nullptr) {
   WiFiClient c; HTTPClient http;
-  http.setConnectTimeout(500); http.setTimeout(1200);
+  http.setConnectTimeout(2000); http.setTimeout(2000);        // (a dozing Shelly can be slow to pick up)
   if (!http.begin(c, String("http://") + ip.toString() + path)) return false;
   int code = http.GET();
   bool ok = false;
@@ -46,7 +47,8 @@ inline void probe(uint32_t ip32) {
   if (at < 0 && devCount >= MAX_DEV) return;
   IPAddress ip(ip32);
   JsonDocument d;
-  if (!getJson(ip, "/shelly", d) || d["mac"].isNull()) return;      // not a Shelly
+  if (!getJson(ip, "/shelly", d) && !getJson(ip, "/shelly", d)) return;   // (twice: the first call can wake it)
+  if (d["mac"].isNull()) return;                                     // not a Shelly
   Dev v = Dev(); v.ip = ip32; v.gen = d["gen"] | 1;
   strlcpy(v.model, d["model"] | (d["type"] | ""), sizeof v.model);
   strlcpy(v.app, d["app"] | "", sizeof v.app);                      // "PlugUSG4", "S2PMG4": the page makes a friendly name of it
@@ -100,19 +102,19 @@ inline void task(void*) {
       IPAddress a(me[0], me[1], me[2], h);
       if (a == me) continue;
       int s = lwip_socket(AF_INET, SOCK_STREAM, 0);
-      if (s < 0) continue;                                  // out of sockets this round: that address is skipped
+      if (s < 0) { skipped++; continue; }                   // out of sockets this round: that address is skipped
       lwip_fcntl(s, F_SETFL, lwip_fcntl(s, F_GETFL, 0) | O_NONBLOCK);
       sockaddr_in sa = {}; sa.sin_family = AF_INET; sa.sin_port = htons(80); sa.sin_addr.s_addr = (uint32_t)a;
       lwip_connect(s, (sockaddr*)&sa, sizeof sa);
       fds[count] = s; ips[count] = (uint32_t)a; count++;
       FD_SET(s, &wset); if (s > maxfd) maxfd = s;
     }
-    // Wait up to 0.7 s for EVERY address in the group (a Shelly dozing on Wi-Fi can be slow to answer the first
+    // Wait up to 1.2 s for EVERY address in the group (a Shelly dozing on Wi-Fi can be slow to answer the first
     // contact). One select() isn't enough: it returns as soon as any one address answers, even "nothing here",
     // and the slower ones in the same group were dropped (seen: the 2PM at .179 missing on some searches).
     (void)wset; (void)maxfd;
     bool done[BATCH] = {}, open[BATCH] = {}; int pending = count;
-    uint32_t deadline = millis() + 700;
+    uint32_t deadline = millis() + 1200;
     while (pending > 0) {
       int32_t left = (int32_t)(deadline - millis());
       if (left <= 0) break;
@@ -129,7 +131,7 @@ inline void task(void*) {
       }
     }
     for (int i = 0; i < count; i++) lwip_close(fds[i]);
-    for (int i = 0; i < count; i++) if (open[i]) probe(ips[i]);   // then ask the ones that answered
+    for (int i = 0; i < count; i++) if (open[i]) { answered++; probe(ips[i]); }   // then ask the ones that answered
     scanned = min(254, start + BATCH - 1);
   }
   state = 2;
@@ -142,14 +144,14 @@ inline bool start(bool keep, const uint32_t* hint, int nHint) {
   if (state == 1 || WiFi.status() != WL_CONNECTED) return false;
   if (!keep) devCount = 0;
   hintCount = 0; for (int i = 0; i < nHint && hintCount < MAX_DEV; i++) if (hint[i]) hints[hintCount++] = hint[i];
-  scanned = 0; state = 1;
+  scanned = 0; skipped = 0; answered = 0; state = 1;
   if (xTaskCreate(task, "shellyfind", 8192, nullptr, 1, nullptr) != pdPASS) { state = 2; return false; }
   return true;
 }
 
 inline void toJson(JsonDocument& d) {
   d["state"] = state == 1 ? "searching" : state == 2 ? "done" : "idle";
-  d["scanned"] = (int)scanned; d["total"] = 254;
+  d["scanned"] = (int)scanned; d["total"] = 254; d["skipped"] = (int)skipped; d["answered"] = (int)answered;
   JsonArray a = d["devs"].to<JsonArray>();
   int n = devCount;
   for (int i = 0; i < n; i++) {
