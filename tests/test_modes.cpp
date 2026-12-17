@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 27);   // 27 since Rhythm was added
+  CHECK((int)Mode::Count == 28);   // 28 since Breakout was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -234,6 +234,48 @@ int main() {
       }
     }
     CHECK(checked >= 5 && onBeat == checked);
+  }
+  // Breakout: a swing up returns the ball, a still paddle lets it through; bricks fall one per hit; walls, balls
+  for (int len : {20, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Breakout);
+    CHECK(!t.wantsKeys() && t.brkServe && t.brkBalls == Toy::BRK_BALLS && t.brkMask == (1u << t.brkN) - 1);
+    std::vector<uint8_t> px(len * 3);
+    // nobody playing: nothing happens, the ball waits on the paddle
+    for (int f = 0; f < 300; f++) t.step(0.01f);
+    CHECK(t.brkServe && t.brkBalls == Toy::BRK_BALLS);
+    // a flick up serves; a still paddle lets it through, and it's lost
+    t.input(1); CHECK(!t.brkServe && t.brkV > 0);
+    int bricks0 = __builtin_popcount(t.brkMask), f = 0;
+    while (t.brkBalls == Toy::BRK_BALLS && f < 2000) { t.step(0.01f); f++; }
+    CHECK(t.brkBalls == Toy::BRK_BALLS - 1 && t.brkServe && __builtin_popcount(t.brkMask) == bricks0 - 1);   // one brick on the way up
+    // a player who swings as it comes down: clears all five walls without losing a ball, pops under 3 a second
+    Toy u; u.begin(len); u.setSeed(7); u.setMode(Mode::Breakout);
+    std::vector<float> popAt; float clk = 0; f = 0;
+    while (!(u.brkEnd > 0) && f < 200000) {
+      float gap = u.brkX - (u.pos + u.brkPad());
+      if (u.brkServe && f % 50 == 0) u.input(1);
+      if (!u.brkServe && u.brkV < 0 && gap > 0 && gap < u.brkSpeed() * 0.12f) u.input(3);
+      if (u.brkV > 0 && u.target > 2) u.input(-1);
+      int was = __builtin_popcount(u.brkMask) + u.brkWall * 100;
+      u.step(0.01f); clk += 0.01f; f++;
+      if (__builtin_popcount(u.brkMask) + u.brkWall * 100 != was) popAt.push_back(clk);
+      render(u, px.data(), 0.01f);
+      CHECK(u.brkX >= -1 && u.brkX <= len + 1 && u.pos >= 0 && u.pos <= u.brkZone());
+    }
+    CHECK(u.brkEnd > 0 && u.brkWon && u.brkBalls == Toy::BRK_BALLS && u.brkWall == Toy::BRK_WALLS);
+    int maxRate = 0;
+    for (size_t i = 0; i < popAt.size(); i++) { int n = 0; for (size_t j = i; j < popAt.size() && popAt[j] < popAt[i] + 1.0f; j++) n++; if (n > maxRate) maxRate = n; }
+    CHECK(maxRate <= 3);
+    for (f = 0; f < 500; f++) u.step(0.01f);
+    CHECK(u.brkWall == 0 && u.brkServe && u.brkBalls == Toy::BRK_BALLS);           // a new game
+    // three lost balls: over, then a new game
+    Toy w; w.begin(len); w.setSeed(9); w.setMode(Mode::Breakout);
+    for (int b = 0; b < 12 && !(w.brkEnd > 0); b++) { w.input(1); f = 0; while (!w.brkServe && !(w.brkEnd > 0) && f < 3000) { w.step(0.01f); f++; } }
+    CHECK(w.brkEnd > 0 && !w.brkWon && w.brkBalls == 0);
+    for (f = 0; f < 300; f++) w.step(0.01f);
+    CHECK(w.brkBalls == Toy::BRK_BALLS && w.brkEnd <= 0);
+    // the second dial moves the paddle too
+    Toy v; v.begin(len); v.setMode(Mode::Breakout); v.input2(2); for (f = 0; f < 50; f++) v.step(0.01f); CHECK(v.pos > 0 && !v.brkServe);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
