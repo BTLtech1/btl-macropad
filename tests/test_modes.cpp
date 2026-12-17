@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 30);   // 30 since Missile command was added
+  CHECK((int)Mode::Count == 31);   // 31 since Jump was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -367,6 +367,43 @@ int main() {
     CHECK(w.mcEnd > 0 && !w.mcWon && w.mcLives == 0);
     for (f = 0; f < 300; f++) w.step(0.01f);
     CHECK(w.mcLives == Toy::MC_LIVES && w.mcEnd <= 0);
+  }
+  // Jump: a key jumps; up in the air you glow brighter and barrels pass under; on the ground they bump you
+  for (int len : {30, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Jump);
+    CHECK(t.wantsKeys() && !t.jmpAir() && t.jmpLives == Toy::JMP_LIVES);
+    std::vector<uint8_t> px(len * 3);
+    int me = (int)t.jmpAt();
+    render(t, px.data(), 0.01f); int ground = px[me*3] + px[me*3+1] + px[me*3+2];
+    t.key(3); CHECK(t.jmpAir());
+    for (int f = 0; f < 30; f++) t.step(0.01f);
+    render(t, px.data(), 0.01f); int up = px[me*3] + px[me*3+1] + px[me*3+2];
+    CHECK(t.jmpAir() && up > ground * 1.8);                                           // brighter up in the air
+    t.key(0); float u0 = t.jmpUp; CHECK(u0 > 0.25f);                                   // no jumping again in mid-air
+    for (int f = 0; f < 40; f++) t.step(0.01f); CHECK(!t.jmpAir());
+    // a player who jumps just before each barrel reaches them: clears all 40 without a bump
+    Toy u; u.begin(len); u.setSeed(9); u.setMode(Mode::Jump);
+    int f = 0, jumps = 0; float minGap = 99, last = -99;
+    while (!(u.jmpEnd > 0) && f < 100000) {
+      float at = u.jmpAt();
+      for (auto& b : u.jmpB) if (b.live && !b.cleared && b.x > at + 1 && (b.x - at - 1) / b.v < 0.12f && !u.jmpAir()) { u.key(0); jumps++;
+        if (last > 0 && f * 0.01f - last < minGap) minGap = f * 0.01f - last; last = f * 0.01f; break; }
+      u.step(0.01f); f++;
+      render(u, px.data(), 0.01f);
+      for (auto& b : u.jmpB) if (b.live) CHECK(b.x <= u.jmpTop() + 0.01f && b.w >= 0.5f && (b.w + 1) / b.v <= 0.45f);
+    }
+    CHECK(u.jmpEnd > 0 && u.jmpWon && u.jmpLives == Toy::JMP_LIVES && u.jmpCleared == Toy::JMP_WIN);
+    CHECK(jumps == Toy::JMP_WIN && minGap >= Toy::JMP_AIR + 0.3f);                    // always time to land and jump again
+    for (f = 0; f < 500; f++) u.step(0.01f);
+    CHECK(u.jmpEnd <= 0 && u.jmpCleared == 0 && u.jmpLives == Toy::JMP_LIVES);
+    // nobody playing: bumped three times, over, then a new game
+    Toy w; w.begin(len); w.setSeed(8); w.setMode(Mode::Jump);
+    f = 0; while (!(w.jmpEnd > 0) && f < 30000) { w.step(0.01f); f++; }
+    CHECK(w.jmpEnd > 0 && !w.jmpWon && w.jmpLives == 0 && w.jmpCleared == 0);
+    for (f = 0; f < 300; f++) w.step(0.01f);
+    CHECK(w.jmpLives == Toy::JMP_LIVES && w.jmpEnd <= 0);
+    // a flick of a dial jumps, however many clicks
+    Toy d; d.begin(len); d.setMode(Mode::Jump); d.input(3); CHECK(d.jmpAir()); d.step(0.01f); float j = d.jmpUp; d.input2(2); d.input(1); CHECK(d.jmpUp == j);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
