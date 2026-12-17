@@ -1,13 +1,14 @@
 #include "../BTL_Macropad/toy_logic.h"
 #include <cstdio>
 #include <vector>
+#include <algorithm>
 using namespace toy;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 26);   // 26 since Simon was added
+  CHECK((int)Mode::Count == 27);   // 27 since Rhythm was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -178,6 +179,61 @@ int main() {
     for (int f = 0; f < 20; f++) t.step(0.01f); CHECK(t.simState == 3);
     // keys only count on your turn
     Toy u; u.begin(60); u.setSeed(2); u.setMode(Mode::Simon); u.key(0); u.key(1); CHECK(u.simState == 0 && u.simLen == 1);
+  }
+  // Rhythm: notes land in the zone; the right key gets them, a wrong key or a note let past costs a life
+  for (int len : {8, 60, 100, 300}) {
+    Toy t; t.begin(len); t.setSeed(5); t.setMode(Mode::Rhythm);
+    CHECK(t.wantsKeys() && t.wantsMusic() && t.rhyLives == Toy::RHY_LIVES && t.rhyMade == 0);
+    std::vector<uint8_t> px(len * 3);
+    // a perfect player: presses each note's key as it lands. Track the zone's glows (dark to bright) per second
+    std::vector<float> glowAt; bool was = false; float clk = 0; int frames = 0; float minGap = 99, lastT = -99;
+    while (!(t.rhyEnd > 0) && frames < 100000) {
+      t.step(0.01f); clk += 0.01f; frames++;
+      for (auto& q : t.rhyN) if (q.st == 1 && fabsf(q.t - t.rhyClock) < 0.03f) {
+        if (q.t != lastT) { if (lastT > -1 && q.t - lastT < minGap) minGap = q.t - lastT; lastT = q.t; }
+        t.key(q.col + (frames % 2) * 4); break;   // Key 5 is the same colour as Key 1
+      }
+      render(t, px.data(), 0.01f);
+      int z = 0; for (int i = 0; i < 2 && i < len; i++) z = std::max(z, px[i*3] + px[i*3+1] + px[i*3+2]);
+      bool on = z > 200; if (on && !was) glowAt.push_back(clk); was = on;
+      for (size_t i = 0; i < px.size(); i++) CHECK(px[i] <= 255);
+    }
+    CHECK(t.rhyEnd > 0 && t.rhyWon && t.rhyHits == Toy::RHY_TOTAL && t.rhyLives == Toy::RHY_LIVES);
+    CHECK(minGap >= Toy::RHY_MIN_GAP - 0.001f);
+    int maxRate = 0;
+    for (size_t i = 0; i < glowAt.size(); i++) { int n = 0; for (size_t j = i; j < glowAt.size() && glowAt[j] < glowAt[i] + 1.0f; j++) n++; if (n > maxRate) maxRate = n; }
+    CHECK(maxRate <= 3);                                     // the zone never glows more than 3 times a second
+    CHECK((int)glowAt.size() >= Toy::RHY_TOTAL / 2);
+    for (int f = 0; f < 500; f++) t.step(0.01f);
+    CHECK(t.rhyEnd <= 0 && t.rhyMade < 8 && t.rhyLives == Toy::RHY_LIVES);   // a new game
+    // nobody playing: notes slide past, five of them and it's over
+    Toy u; u.begin(len); u.setSeed(8); u.setMode(Mode::Rhythm);
+    int f = 0; while (!(u.rhyEnd > 0) && f < 20000) { u.step(0.01f); f++; }
+    CHECK(u.rhyEnd > 0 && !u.rhyWon && u.rhyLives == 0 && u.rhyDone == Toy::RHY_LIVES);
+    // a wrong key as a note lands costs a life; a key with nothing near does not
+    Toy w; w.begin(len); w.setSeed(3); w.setMode(Mode::Rhythm);
+    w.key(2); CHECK(w.rhyLives == Toy::RHY_LIVES && w.rhyDone == 0);
+    bool done = false;
+    for (int k = 0; k < 2000 && !done; k++) { w.step(0.01f); for (auto& q : w.rhyN) if (q.st == 1 && fabsf(q.t - w.rhyClock) < 0.03f) { w.key((q.col + 1) % 4); done = true; break; } }
+    CHECK(done && w.rhyLives == Toy::RHY_LIVES - 1 && w.rhyDone == 1 && w.rhyHits == 0);
+    // the dials do nothing here
+    float c0 = w.rhyClock; int l0 = w.rhyLives; w.input(5); w.input2(-5); CHECK(w.rhyClock == c0 && w.rhyLives == l0);
+  }
+  // Rhythm with the BTL Music app: once its beat is steady, notes land on the beat
+  {
+    Toy t; t.begin(100); t.setSeed(4); t.setMode(Mode::Rhythm);
+    float beat = 60.0f / 100, next = 0; int onBeat = 0, checked = 0;
+    for (int f = 0; f < 3000; f++) {
+      float now = f * 0.01f;
+      t.musicLevels(0.5f, 0.5f, 0, 0); t.musicTempo(true, 100);
+      if (now >= next) { t.musicBeat(0); next += beat; }
+      t.step(0.01f);
+      for (auto& q : t.rhyN) if (q.st == 1 && fabsf(q.t - t.rhyClock) < 0.006f && now > 6) {
+        checked++; float ph = fmodf(q.t - t.rhyBeatAt + 100 * beat, beat * 0.5f); if (ph < 0.03f || ph > beat * 0.5f - 0.03f) onBeat++;
+        t.key(q.col);
+      }
+    }
+    CHECK(checked >= 5 && onBeat == checked);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
