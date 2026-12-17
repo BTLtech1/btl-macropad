@@ -7,7 +7,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 25);   // 25 since Stacker was added
+  CHECK((int)Mode::Count == 26);   // 26 since Simon was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -138,6 +138,46 @@ int main() {
     for (int f = 0; f < 100; f++) { d.step(0.005f); d.input(1); }   // still turning: no more stops
     CHECK(d.stkLevel == 1);
     CHECK(d.moving());
+  }
+  // Simon: shows the sequence, you repeat it on the keys; a wrong key or 5 s without one ends it; twenty wins
+  for (int len : {8, 60, 300}) {
+    Toy t; t.begin(len); t.setSeed(21); t.setMode(Mode::Simon);
+    CHECK(t.wantsKeys() && t.simLen == 1 && t.simState == 0);
+    std::vector<uint8_t> px(len * 3);
+    auto lit = [&](int c) { int a = c * len / 4, b = (c + 1) * len / 4; int m = 0; for (int i = a; i < b; i++) { int v = px[i*3] + px[i*3+1] + px[i*3+2]; if (v > m) m = v; } return m; };
+    int maxRate = 0;
+    bool won = false;
+    for (int round = 0; round < 25 && !won; round++) {
+      // watch it show the sequence: count the glows (dark to bright) of each section, and how many in any second
+      int glows = 0; bool was[4] = {}; std::vector<float> at;
+      float clk = 0;
+      while (t.simState == 0) { t.step(0.01f); clk += 0.01f; render(t, px.data(), 0.01f);
+        for (int c = 0; c < 4; c++) { bool on = lit(c) > 200; if (on && !was[c]) { glows++; at.push_back(clk); } was[c] = on; } }
+      CHECK(glows == t.simLen);
+      for (size_t i = 0; i < at.size(); i++) { int n = 0; for (size_t j = i; j < at.size() && at[j] < at[i] + 1.0f; j++) n++; if (n > maxRate) maxRate = n; }
+      CHECK(t.simState == 1);
+      for (int i = 0; i < t.simLen; i++) { t.key(t.simSeq[i] + (i % 2) * 4); t.step(0.05f); }   // Key 5 is the same colour as Key 1
+      if (t.simState == 4) { won = true; break; }
+      CHECK(t.simState == 2);
+      while (t.simState == 2) t.step(0.01f);
+    }
+    CHECK(won && t.simLen == Toy::SIM_WIN);
+    CHECK(maxRate <= 3);                                    // never more than 3 glows a second
+    for (int f = 0; f < 500; f++) t.step(0.01f);
+    CHECK(t.simLen == 1 && t.simState == 0);                // a new game
+    // a wrong key: over, and the right one is remembered
+    while (t.simState == 0) t.step(0.01f);
+    int right = t.simSeq[0]; t.key((right + 1) % 4);
+    CHECK(t.simState == 3 && t.simMiss == right);
+    render(t, px.data(), 0.01f); CHECK(lit(right) > 0 && lit((right + 1) % 4) == 0);
+    for (int f = 0; f < 300; f++) t.step(0.01f);
+    CHECK(t.simLen == 1 && t.simState == 0);
+    // too slow: 5 s on your turn without a key is a miss
+    while (t.simState == 0) t.step(0.01f);
+    for (int f = 0; f < 490; f++) t.step(0.01f); CHECK(t.simState == 1);
+    for (int f = 0; f < 20; f++) t.step(0.01f); CHECK(t.simState == 3);
+    // keys only count on your turn
+    Toy u; u.begin(60); u.setSeed(2); u.setMode(Mode::Simon); u.key(0); u.key(1); CHECK(u.simState == 0 && u.simLen == 1);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
