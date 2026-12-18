@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.49.1"
+#define FW_VERSION "1.49.2"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -204,6 +204,8 @@ int toyTarget = 0;                              // 0-3 = that light, -1 = all (s
 int lightLeds[cfg::MAX_LIGHTS] = {300, 300, 300, 300};
 int savedPl[cfg::MAX_LIGHTS] = {-1, -1, -1, -1}; // playlists paused while the toy plays, per light
 bool inToy[cfg::MAX_LIGHTS] = {false, false, false, false};
+int prevFx[cfg::MAX_LIGHTS] = {-1, -1, -1, -1};   // each light's effect before the toy or a pattern took it
+bool storedLocal[cfg::MAX_LIGHTS] = {false, false, false, false};   // playing its own copy of the stored pattern
 uint8_t scaled[MAX_LEDS * 3];
 uint32_t sleepUntilMs = 0;                       // sleep timer running (0 = off)
 uint32_t lastFrameUs = 0, lastToyInput = 0;
@@ -617,6 +619,7 @@ void sendFrameAsIs(int len) {
   int off = 0;
   for (int i = 0; i < conf.lightCount; i++) {
     if (t == cfg::TARGET_ALL_SAME) {
+      if (storedLocal[i]) continue;               // it plays its own copy of the stored pattern
       if (toyLeds(i) == len) sendStrip(i, frame, len);
       else { toy::scaleStrip(frame, len, scaled, toyLeds(i)); sendStrip(i, scaled, toyLeds(i)); }
     } else {                                    // one long strip: each light shows its own slice
@@ -633,8 +636,9 @@ void prepareLight(int i) {
   if (i == 0 && live.up) { ls = st; ok = true; }
   else if (lightResting(i)) ok = false;
   else { String body; bool got = getJson(conf.lights[i], "/json/state", body); lightAnswered(i, got); ok = got && panel::parseState(body.c_str(), ls); }
-  savedPl[i] = -1;
+  savedPl[i] = -1; prevFx[i] = -1;
   if (!ok) return;
+  prevFx[i] = ls.fx;
   char buf[64];
   if (ls.playlist >= 0) { savedPl[i] = ls.playlist; panel::payloadFx(buf, sizeof(buf), false, ls.fx); sendTo(i, buf); }
   if (ls.liveOverride != 0) sendTo(i, "{\"lor\":0}");
@@ -753,7 +757,11 @@ void stopStream(bool resumePlaylist, const char* why) {
   streamOn = false; streamStopWhy = why; streamDials = 0;
   for (int i = 0; i < conf.lightCount; i++) {
     if (inToy[i] && savedPl[i] >= 0 && resumePlaylist) { char buf[32]; panel::payloadPreset(buf, sizeof(buf), savedPl[i]); sendTo(i, buf); }
-    savedPl[i] = -1; inToy[i] = false;
+    else if (inToy[i] && storedLocal[i] && prevFx[i] >= 0) {   // it was playing its own copy: back to the effect it had
+      char buf[40]; snprintf(buf, sizeof(buf), "{\"seg\":{\"fx\":%d}}", prevFx[i]); sendTo(i, buf);
+      if (i == 0) st.fx = prevFx[i];
+    }
+    savedPl[i] = -1; inToy[i] = false; storedLocal[i] = false;
   }
 }
 // One frame: base64 RGB. A different length than the toy's (the page hasn't caught up with a change) is stretched.
@@ -835,6 +843,23 @@ bool storedRead(const String& id, uint8_t*& buf, size_t& len, String& err) {
   f.read(buf, len); f.close();
   return true;
 }
+// A light with BTL's WLED add-on can hold the same pattern (the library's "Send to my WLED light") and play it
+// itself: then the pad tells it once instead of sending it frames, so it keeps playing if the pad's battery runs
+// out or the pad sleeps, with no Wi-Fi traffic and no dropouts. Only where the light shows the whole picture the
+// same way: its whole strip, not one long strip across lights, not flipped. Its effect number, or -1.
+int storedOnLight(int i, const String& id) {
+  int t = curTarget();
+  if (t == cfg::TARGET_ALL_CHAIN || conf.toyFlip || toyFrom(i) != 0 || toyLeds(i) != lightLeds[i] || lightResting(i)) return -1;
+  String body;
+  if (!getJson(conf.lights[i], "/btl/list", body, 700)) return -1;   // (a light without the add-on answers 404)
+  JsonDocument want; want["items"][0]["fx"] = true; want["items"][0]["file"] = true;
+  JsonDocument d;
+  if (deserializeJson(d, body, DeserializationOption::Filter(want))) return -1;
+  String file = id.substring(0, 29) + ".btlp";   // the add-on's file name for it (at most 29 characters)
+  for (JsonObject it : d["items"].as<JsonArray>()) if (file == (it["file"] | "")) return it["fx"] | -1;
+  return -1;
+}
+int storedOwnCount() { int n = 0; for (int i = 0; i < conf.lightCount; i++) n += storedLocal[i]; return n; }
 bool storedPlay(const String& id) {
   storedErr = "";
   if (!storedIdOk(id)) { storedErr = "Bad pattern name"; return false; }
@@ -843,8 +868,24 @@ bool storedPlay(const String& id) {
   uint8_t* buf = nullptr; size_t len = 0;
   if (!storedRead(id, buf, len, storedErr)) return false;
   startStream();                                 // takes the light(s) like a streamed pattern (and stops the toy)
+  int need = 0, own = 0;
+  for (int i = 0; i < conf.lightCount; i++) {
+    storedLocal[i] = false;
+    if (!inToy[i]) continue;
+    need++;
+    int fx = storedOnLight(i, id);
+    if (fx < 0) continue;
+    char b[48]; snprintf(b, sizeof(b), "{\"on\":true,\"seg\":{\"fx\":%d}}", fx);
+    if (sendTo(i, b)) { storedLocal[i] = true; own++; if (i == 0) st.fx = fx; }
+  }
   String name;
-  bool ok = storedLoad(buf, len, streamLen, storedErr, &name);   // the player keeps its own copy of the code
+  bool ok;
+  if (need && own == need) {                     // every light plays its own copy: nothing for the pad to run
+    JsonDocument meta;
+    ok = storedMeta(buf, len, meta) > 0;
+    name = meta["name"] | "";
+    if (!ok) storedErr = "Not a board pattern file";
+  } else ok = storedLoad(buf, len, streamLen, storedErr, &name);   // the player keeps its own copy of the code
   free(buf);
   if (!ok) { stopStream(true, "the stored pattern didn't start"); return false; }
   storedOn = true; storedId = id; storedName = name; storedT = 0; storedLastMs = 0; storedGapMs = 33; storedFrameUs = 0;
@@ -2109,7 +2150,7 @@ void setupWeb() {
       else o["name"] = ids[i];
     }
     d["max"] = STORED_MAX; d["freeBytes"] = (uint32_t)(LittleFS.totalBytes() - LittleFS.usedBytes());
-    d["playing"] = storedOn ? storedId : String(""); d["frameMs"] = storedOn ? storedFrameUs / 1000.0f : 0; d["error"] = storedErr;
+    d["playing"] = storedOn ? storedId : String(""); d["own"] = storedOn ? storedOwnCount() : 0; d["frameMs"] = storedOn ? storedFrameUs / 1000.0f : 0; d["error"] = storedErr;
     sendJson(d);
   });
   server.on("/api/patterns/save", HTTP_POST, []() {
@@ -2314,7 +2355,8 @@ void batLoop(uint32_t now) {
 // that woke it does nothing else. Never while something is playing, in set-up mode, or as a computer's keyboard.
 void idleSleep(uint32_t now) {
 #if HAS_SLEEP
-  if (!conf.sleepMin || inPortal || toyActive || streamOn || storedOn) return;
+  bool lightsOwn = storedOn && !padVm;          // a stored pattern every light plays by itself: fine to sleep
+  if (!conf.sleepMin || inPortal || toyActive || ((streamOn || storedOn) && !lightsOwn)) return;
   uint32_t idle = (uint32_t)conf.sleepMin * 60000UL;
   if (now - lastInputMs < idle || now - lastWebMs < idle) return;
 #if HAS_KB

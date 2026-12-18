@@ -281,7 +281,7 @@ async function loadStored(){const box=$("#patlist");if(!box)return;let d;try{d=a
     play.onclick=async()=>{play.disabled=true;try{if(on)await post("/api/frame/stop",{});else{const r=await post("/api/patterns/play",{id:p.id});if(!r.ok)$("#patsavemsg").textContent=r.err||"It didn't start"}}catch(e){}loadStored()};
     const rm=el("button",{type:"button",class:"sm"},"Remove");
     rm.onclick=async()=>{if(rm.dataset.sure!="1"){rm.dataset.sure="1";rm.textContent="Remove: sure?";setTimeout(()=>{rm.dataset.sure="";rm.textContent="Remove"},3000);return}await post("/api/patterns/delete",{id:p.id}).catch(()=>{});loadStored()};
-    box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin:4px 0;align-items:center"},el("span",{style:"flex:1 1 auto"},(p.flashing?"⚠ ":"")+p.name+(on?"  (playing"+(d.frameMs?", "+Math.round(d.frameMs)+" ms a frame":"")+")":"")),play,rm))});
+    box.append(el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin:4px 0;align-items:center"},el("span",{style:"flex:1 1 auto"},(p.flashing?"⚠ ":"")+p.name+(on?"  (playing"+(d.own?(d.frameMs?", "+d.own+(d.own==1?" light plays":" lights play")+" its own copy":" on the lights themselves: they carry on if the pad is off"):"")+(d.frameMs?", "+Math.round(d.frameMs)+" ms a frame":"")+")":"")),play,rm))});
   box.append(el("div",{class:"sub"},d.patterns.length+" of "+d.max+" saved."+(d.error?" Last problem: "+d.error:"")))}
 $("#patfilebtn").onclick=()=>$("#patfile").click();
 // A board file from a .btlp file or pasted from the website's Copy for my pad ("BTLP:" + the file in base64)
