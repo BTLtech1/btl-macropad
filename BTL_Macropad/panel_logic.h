@@ -87,6 +87,36 @@ inline bool readBool(const char* json, const char* key, bool& out, const char* f
   return false;
 }
 
+// Everything that makes an effect look the way it does: the effect, its palette, its five sliders and three
+// switches. WLED's own sync passes on only the first four, so a copied PS Hourglass had its Start switch off and
+// never dropped a grain. (Colours travel by WLED's sync; they aren't in here.)
+struct FxLook {
+  int fx = -1, sx = 128, ix = 128, pal = 0, c1 = 128, c2 = 128, c3 = 16;
+  bool o1 = false, o2 = false, o3 = false;
+  bool ok() const { return fx >= 0; }
+  bool same(const FxLook& b) const {
+    return fx == b.fx && sx == b.sx && ix == b.ix && pal == b.pal && c1 == b.c1 && c2 == b.c2 && c3 == b.c3 &&
+           o1 == b.o1 && o2 == b.o2 && o3 == b.o3;
+  }
+};
+// From /json/state (or the live link's push): the first segment's. False, and not ok(), if it isn't all there.
+inline bool parseLook(const char* json, FxLook& out) {
+  out = FxLook();
+  const char* seg = json ? strstr(json, "\"seg\":") : nullptr;
+  if (!seg) return false;
+  FxLook l;
+  if (!readInt(json, "fx", l.fx, seg) || !readInt(json, "sx", l.sx, seg) || !readInt(json, "ix", l.ix, seg) ||
+      !readInt(json, "pal", l.pal, seg) || !readInt(json, "c1", l.c1, seg) || !readInt(json, "c2", l.c2, seg) ||
+      !readInt(json, "c3", l.c3, seg) || !readBool(json, "o1", l.o1, seg) || !readBool(json, "o2", l.o2, seg) ||
+      !readBool(json, "o3", l.o3, seg)) return false;
+  out = l;
+  return true;
+}
+inline void payloadLook(char* out, size_t n, const FxLook& l) {
+  snprintf(out, n, "{\"seg\":{\"fx\":%d,\"sx\":%d,\"ix\":%d,\"pal\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"o1\":%s,\"o2\":%s,\"o3\":%s}}",
+           l.fx, l.sx, l.ix, l.pal, l.c1, l.c2, l.c3, l.o1 ? "true" : "false", l.o2 ? "true" : "false", l.o3 ? "true" : "false");
+}
+
 struct LightState {
   bool on = true;
   int bri = 128;

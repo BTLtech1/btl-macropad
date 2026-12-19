@@ -58,6 +58,22 @@ int main() {
   CHECK(st.mirror == false);
   CHECK(!parseState("garbage", st));
 
+  // A light's whole look, for the lights that copy the main one: sliders and switches too (a real state from WLED 16.0.1)
+  { const char* main = "{\"on\":true,\"bri\":117,\"ps\":2,\"udpn\":{\"send\":true,\"recv\":true},\"lor\":0,\"mainseg\":0,\"seg\":[{\"id\":0,\"start\":0,\"stop\":300,\"on\":true,"
+      "\"col\":[[255,160,0],[0,0,0],[0,0,0]],\"fx\":207,\"sx\":9,\"ix\":200,\"pal\":34,\"c1\":140,\"c2\":80,\"c3\":4,\"sel\":true,\"rev\":false,\"mi\":false,\"o1\":true,\"o2\":true,\"o3\":true,\"si\":0},"
+      "{\"id\":1,\"fx\":3,\"sx\":1,\"o2\":false}]}";
+    FxLook l, m; char j[160];
+    CHECK(!l.ok() && parseLook(main, l) && l.ok());
+    CHECK(l.fx == 207 && l.sx == 9 && l.ix == 200 && l.pal == 34 && l.c1 == 140 && l.c2 == 80 && l.c3 == 4 && l.o1 && l.o2 && l.o3);
+    payloadLook(j, sizeof j, l);
+    CHECK(strcmp(j, "{\"seg\":{\"fx\":207,\"sx\":9,\"ix\":200,\"pal\":34,\"c1\":140,\"c2\":80,\"c3\":4,\"o1\":true,\"o2\":true,\"o3\":true}}") == 0);
+    CHECK(parseLook(j, m) && m.same(l));                                        // what's sent reads back the same
+    m.o2 = false; CHECK(!m.same(l)); m = l; m.c3 = 5; CHECK(!m.same(l));
+    FxLook big; big.fx = 255; big.sx = big.ix = big.pal = big.c1 = big.c2 = 255; big.c3 = 31;
+    payloadLook(j, sizeof j, big); CHECK(j[strlen(j) - 1] == '}' && strlen(j) < sizeof j - 1);   // the longest one fits
+    CHECK(!parseLook("{\"on\":true}", m) && !m.ok());
+    CHECK(!parseLook("{\"seg\":[{\"fx\":1,\"sx\":2}]}", m) && !m.ok() && !parseLook(nullptr, m)); }
+
   // Payloads
   char b[96];
   payloadBrightness(b, sizeof b, 300); CHECK(strcmp(b, "{\"on\":true,\"bri\":255}") == 0);

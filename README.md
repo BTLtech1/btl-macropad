@@ -125,7 +125,7 @@ The pad can keep up to 12 light patterns from the [BTL Patterns](https://btlstud
 - **Play one:** press **Play** next to it on the pad's page, or give a key the action **Next stored pattern** to step through them from the pad.
 - It plays where the light toy plays (same light, same part of the strip). A key for another look, the toy, or Stop ends it.
 - The pad and the lights still need to be on the same Wi-Fi network: the pad sends the picture to WLED over it.
-- **Lights that have the pattern themselves play it themselves.** A light running BTL's WLED build can hold patterns too (**Send to my WLED light** on the pattern's page). If it has the same one, the pad just tells it to play it: no picture over Wi-Fi, no dropouts, and it keeps playing if the pad is switched off, sleeps or runs out of battery. Other lights get the picture from the pad as before. (Only when the pattern plays on the whole light, not "one long strip" across lights, and not flipped.)
+- **Lights that have the pattern themselves play it themselves.** A light running BTL's WLED build can hold patterns too (**Send to my WLED light** on the pattern's page). The pad can hand it over as well: play a stored pattern, and a light with that build and a free place for it (it holds 8) gets the file from the pad and keeps it. From then on the pad just tells it to play it: no picture over Wi-Fi, no dropouts, and it keeps playing if the pad is switched off, sleeps or runs out of battery. Other lights get the picture from the pad as before. (Only when the pattern plays on the whole light, not "one long strip" across lights, and not flipped.)
 
 ## Beyond WLED: smart plugs, Home Assistant and more
 
