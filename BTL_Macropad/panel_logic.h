@@ -116,6 +116,14 @@ inline void payloadLook(char* out, size_t n, const FxLook& l) {
   snprintf(out, n, "{\"seg\":{\"fx\":%d,\"sx\":%d,\"ix\":%d,\"pal\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"o1\":%s,\"o2\":%s,\"o3\":%s}}",
            l.fx, l.sx, l.ix, l.pal, l.c1, l.c2, l.c3, l.o1 ? "true" : "false", l.o2 ? "true" : "false", l.o3 ? "true" : "false");
 }
+// The same, but the effect starts afresh: away from it and back in one message, so nothing else shows in between.
+// Not announced to other lights. `ps`: the preset it came from, kept (-1 = none).
+inline void payloadRestart(char* out, size_t n, const FxLook& l, int ps) {
+  char pd[16] = ""; if (ps > 0) snprintf(pd, sizeof(pd), "\"pd\":%d,", ps);
+  snprintf(out, n, "{\"tt\":0,%s\"udpn\":{\"nn\":true},\"seg\":[{\"id\":0,\"fx\":%d},{\"id\":0,\"fx\":%d,\"sx\":%d,\"ix\":%d,\"pal\":%d,"
+           "\"c1\":%d,\"c2\":%d,\"c3\":%d,\"o1\":%s,\"o2\":%s,\"o3\":%s}]}", pd, l.fx ? 0 : 1,
+           l.fx, l.sx, l.ix, l.pal, l.c1, l.c2, l.c3, l.o1 ? "true" : "false", l.o2 ? "true" : "false", l.o3 ? "true" : "false");
+}
 
 struct LightState {
   bool on = true;

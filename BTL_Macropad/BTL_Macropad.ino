@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.49.3"
+#define FW_VERSION "1.49.4"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -273,12 +273,32 @@ void ledLoop(uint32_t now) {
 panel::FxLook mainLook, mirrorSent;            // what it shows now; what the others were last told
 uint32_t mainLookMs = 0, mirrorSetMs = 0;
 bool mirrorOn = false, mirrorRestart = false;
+// A pattern added to a light gets the next free effect number there, so the same pattern can have another number on
+// each light. WLED's sync passes on the main light's number, which then starts another pattern. mirFx: the number of
+// the main light's effect `mirFxFor` on each light (-1 = not known yet); mirFile: the pattern's file, "" = WLED's own effect.
+int mirFx[cfg::MAX_LIGHTS] = {-1, -1, -1, -1}, mirFxFor = -1;
+String mirFile;
+bool mirrorFix = false;                        // the main light announced something: put those lights right again
+int mainWasOn = -1;
+bool mirrorOdd() {                             // is one of them known to use another number for what the main light shows?
+  if (!mirrorOn || mirFxFor < 0 || mirFxFor != mainLook.fx || !mirFile.length()) return false;
+  for (int i = 1; i < conf.lightCount; i++) if (mirFx[i] != mirFxFor) return true;
+  return false;
+}
 void saveMirror() { Preferences p; p.begin("btl", false); p.putBool("mir", mirrorOn); p.end(); }
 void noteMain(const char* json) {
   panel::FxLook l;
-  if (panel::parseLook(json, l) && !l.same(mainLook)) {
-    if (!mainLook.ok()) mirrorSent = l;          // the first one after a start: the others have it, or are playing something of their own
-    mainLook = l; mainLookMs = millis();
+  if (panel::parseLook(json, l)) {
+    if (!l.same(mainLook)) {
+      if (!mainLook.ok()) mirrorSent = l;        // the first one after a start: the others have it, or are playing something of their own
+      mainLook = l; mainLookMs = millis();
+    }
+    bool on;
+    if (panel::readBool(json, "on", on)) {
+      if (on && mainWasOn == 0 && mirrorOn) { mirrorRestart = true; mainLookMs = millis(); }   // (turning on sets every copy's effect clock back: see mirrorLoop)
+      mainWasOn = on;
+    }
+    if (mirrorOdd()) { mirrorFix = true; mainLookMs = millis(); }
   }
   bool sends;                                    // copying was ended elsewhere (the WLED app, or the light restarted)
   if (mirrorOn && millis() - mirrorSetMs > 5000 && panel::readBool(json, "send", sends) && !sends) { mirrorOn = false; saveMirror(); }
@@ -445,8 +465,12 @@ bool postMine(const char* body) {
     return ok;
   }
   bool any = false, all = true;
+  // every light is told directly: the main one needn't announce it too, which would pass on its number for a pattern
+  String quiet;
+  if (mirrorOdd() && body[0] == '{' && body[1] == '"' && !strstr(body, "\"udpn\"")) quiet = String("{\"udpn\":{\"nn\":true},") + (body + 1);
   for (int i = 0; i < conf.lightCount; i++) {
-    bool ok = (i == 0 && live.send(body)) || postOne(conf.lights[i], body);
+    const char* b = i == 0 && quiet.length() ? quiet.c_str() : body;
+    bool ok = (i == 0 && live.send(b)) || postOne(conf.lights[i], b);
     any |= ok; all &= ok;
   }
   if (conf.lightCount && !all) flash(3);
@@ -559,6 +583,52 @@ void discoverLights() {
 // ---------- Light toy ----------
 // Which light(s) the toy plays on: one light, all with the same picture, or all as one long strip.
 bool sendTo(int i, const char* body) { return (i == 0 && live.send(body)) || postOne(conf.lights[i], body); }
+
+extern bool streamOn;
+// ---------- Turning lights on with a look, and off ----------
+// When a preset turns a light on, WLED sets its effect clock back to 0 but doesn't start the effect afresh if it's the
+// one that was showing before. An effect that has noted when its next step is due (PS Hourglass) then stands still for
+// as long as the light had been running: hours. So a light that was off gets its effect restarted once it's on.
+uint8_t wakeMask = 0; uint32_t wakeMs = 0;
+// Lights that copy the main one get the look from it: a preset's number is another look on each light.
+bool postLook(const char* body, bool preset) {
+  bool mainOnly = preset && mirrorOn && aim < 0, any = false, all = true;
+  wakeMask = 0;
+  for (int i = 0; i < conf.lightCount; i++) {
+    if (aim >= 0 && aim < conf.lightCount ? i != aim : mainOnly && i > 0) continue;
+    panel::LightState ls; String b;
+    if (i == 0 && aim <= 0 && live.up) ls.on = st.on;      // (known already: no need to ask)
+    else if (!lightResting(i) && getJson(conf.lights[i], "/json/state", b, 700)) panel::parseState(b.c_str(), ls);
+    if (!ls.on) wakeMask |= 1 << i;
+    bool ok = sendTo(i, body);
+    any |= ok; all &= ok;
+  }
+  wakeMs = millis() + 1000;                                // (after WLED's usual fade)
+  if (conf.lightCount && !all) flash(3);
+  return any;
+}
+void wakeLoop(uint32_t now) {
+  if (!wakeMask || (int32_t)(now - wakeMs) < 0) return;
+  uint8_t m = wakeMask; wakeMask = 0;
+  if (toyActive || streamOn) return;
+  for (int i = 0; i < conf.lightCount; i++) {
+    if (!(m & (1 << i))) continue;
+    String body; panel::LightState ls; panel::FxLook l;
+    if (!getJson(conf.lights[i], "/json/state", body, 900) || !panel::parseState(body.c_str(), ls) || !ls.on || ls.playlist >= 0 ||
+        !panel::parseLook(body.c_str(), l)) continue;
+    int ps = -1; panel::readInt(body.c_str(), "ps", ps);
+    char buf[280]; panel::payloadRestart(buf, sizeof(buf), l, ps);
+    sendTo(i, buf);
+  }
+}
+// A light sends its LEDs one last "dark" and then nothing more, so if that one gets garbled on the wire some LEDs stay
+// lit until it's turned on again. Any message makes WLED send it once more: this one changes nothing.
+uint32_t offAgainMs = 0;
+void offLoop(uint32_t now) {
+  if (!offAgainMs || (int32_t)(now - offAgainMs) < 0) return;
+  offAgainMs = 0;
+  for (int i = 0; i < conf.lightCount; i++) if (!lightResting(i)) sendTo(i, "{\"udpn\":{\"nn\":true}}");
+}
 int curTarget() { return cfg::validTarget(toyTarget, conf.lightCount); }
 bool targeted(int i) { int t = curTarget(); return t < 0 || i == t; }
 // The part of light i the toy plays on (set per light on the settings page; the whole strip by default)
@@ -881,6 +951,15 @@ int storedFind(int i, const String& file, int* room) {
   for (JsonObject it : items) if (file == (it["file"] | "")) return it["fx"] | -1;
   return -1;
 }
+// The other way round: the pattern file behind one of a light's effect numbers, or "" (one of WLED's own).
+String storedFileAt(int i, int fx) {
+  String body;
+  JsonDocument want; want["items"][0]["fx"] = true; want["items"][0]["file"] = true;
+  JsonDocument d;
+  if (!getJson(conf.lights[i], "/btl/list", body, 900) || deserializeJson(d, body, DeserializationOption::Filter(want))) return "";
+  for (JsonObject it : d["items"].as<JsonArray>()) if ((it["fx"] | -1) == fx) return it["file"] | "";
+  return "";
+}
 bool storedUpload(int i, const String& file, const uint8_t* data, size_t len) {   // the way WLED's own file page does it
   String head = "--btlpad\r\nContent-Disposition: form-data; name=\"data\"; filename=\"/" + file + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
   const char* tail = "\r\n--btlpad--\r\n";
@@ -1157,21 +1236,35 @@ bool setMirror(bool on) {
   for (int i = 1; i < conf.lightCount; i++) any |= postOne(conf.lights[i], msg.c_str());
   sendTo(0, "{\"udpn\":{\"send\":true},\"nl\":{}}");   // ("nl": announce now, not at the next change)
   mirrorOn = any; mirrorSetMs = millis(); saveMirror();
-  if (any && look.ok()) { mainLook = look; mainLookMs = millis(); mirrorRestart = true; }
+  if (any && look.ok()) { mainLook = look; mainLookMs = millis(); mirrorRestart = true; mirFxFor = -1; }
   return any;
 }
 // WLED's sync also sets the others' effect clock to the main light's. If that moves it back (the main light was
 // started later), an effect that has noted when its next step is due waits for that time: PS Hourglass stopped for
 // days. So once the first announcement has set the clocks, the copied effect is started afresh.
+// The main light's effect on each of the others: the same number, unless it's a BTL pattern (they're found by file).
+void mirrorMap() {
+  mirFxFor = mainLook.fx;
+  mirFile = storedFileAt(0, mirFxFor);
+  for (int& f : mirFx) f = mirFile.length() ? -1 : mirFxFor;
+}
 void mirrorLoop(uint32_t now) {
-  // (a moment after the last change, so a slider being dragged sends once; not while the pad itself plays)
-  if (!mirrorOn || !mainLook.ok() || toyActive || streamOn || storedOn || now - mainLookMs < 300 || (mainLook.same(mirrorSent) && !mirrorRestart)) return;
+  // (a moment after the last change, so a slider being dragged sends once; not while the pad itself plays, unless
+  // the lights play their own copies of a pattern)
+  if (!mirrorOn || !mainLook.ok() || toyActive || (streamOn && !(storedOn && storedLocal[0])) || now - mainLookMs < 300) return;
+  bool news = !mainLook.same(mirrorSent);
+  if (mirFxFor != mainLook.fx) mirrorMap();
+  if (!news && !mirrorRestart && !mirrorFix) return;
   mirrorSent = mainLook;
-  bool restart = mirrorRestart; mirrorRestart = false;
-  char buf[160]; panel::payloadLook(buf, sizeof(buf), mainLook);
+  bool restart = mirrorRestart; mirrorRestart = mirrorFix = false;
   for (int i = 1; i < conf.lightCount; i++) {
-    if (lightResting(i)) continue;
-    if (restart) postOne(conf.lights[i], "{\"tt\":0,\"seg\":{\"fx\":0}}");
+    if (lightResting(i) || (streamOn && !storedLocal[i])) continue;
+    if (mirFx[i] < 0) mirFx[i] = storedFind(i, mirFile, nullptr);
+    panel::FxLook l = mainLook;
+    if (mirFx[i] >= 0) l.fx = mirFx[i];
+    if (!news && !restart && l.fx == mainLook.fx) continue;
+    char buf[280];
+    if (restart) panel::payloadRestart(buf, sizeof(buf), l, -1); else panel::payloadLook(buf, sizeof(buf), l);
     lightAnswered(i, postOne(conf.lights[i], buf));
   }
 }
@@ -1217,7 +1310,7 @@ bool showLook(int i) {
   seg["fx"] = e["fx"] | 0; seg["pal"] = e["pal"] | 0; seg["sx"] = e["sx"] | 128; seg["ix"] = e["ix"] | 128;
   seg["col"] = e["col"];
   String body; serializeJson(out, body);
-  return postMine(body.c_str());
+  return postLook(body.c_str(), false);
 }
 
 // The modes the toy dial's push steps through, in the order chosen on the settings page
@@ -1484,6 +1577,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       snprintf(buf, sizeof(buf), "{\"on\":%s}", on ? "true" : "false");
       bool ok = postEverywhere(buf);
       if (ok) st.on = on;
+      if (!on) offAgainMs = millis() + 2000;
       otherLights(on);
       return ok;
     }
@@ -1498,7 +1592,7 @@ bool runAction(const cfg::Action& a, int* cycle) {
       if (cycle) *cycle = next;
       stopToy(false, "a key or push: cycle action");
       panel::payloadPreset(buf, sizeof(buf), next);
-      return postMine(buf);
+      return postLook(buf, true);
     }
     case Act::Url: {
       if (strcmp(a.text2, "POST") != 0) {        // GET: every address in the list, in the background
@@ -1530,6 +1624,8 @@ bool runAction(const cfg::Action& a, int* cycle) {
       if (!cfg::wledBody(a, buf, sizeof(buf), to)) { flash(3); return false; }
       if (a.a != Act::Brightness && a.a != Act::SavePreset) stopToy(false, "a key or push: light action");
       if (a.a == Act::Brightness) st.bri = a.n;
+      if (a.a == Act::AllOff) offAgainMs = millis() + 2000;
+      if (a.a == Act::Preset && to != cfg::Target::Everywhere) return postLook(buf, true);
       return to == cfg::Target::Everywhere ? postEverywhere(buf) : postMine(buf);
   }
 }
@@ -2560,6 +2656,8 @@ void loop() {
   storedLoop(now);
   live.poll();
   mirrorLoop(now);
+  wakeLoop(now);
+  offLoop(now);
   watchPins();
   checkDialType(now);
   txLoop(now);

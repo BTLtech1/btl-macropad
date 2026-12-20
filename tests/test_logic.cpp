@@ -71,6 +71,9 @@ int main() {
     m.o2 = false; CHECK(!m.same(l)); m = l; m.c3 = 5; CHECK(!m.same(l));
     FxLook big; big.fx = 255; big.sx = big.ix = big.pal = big.c1 = big.c2 = 255; big.c3 = 31;
     payloadLook(j, sizeof j, big); CHECK(j[strlen(j) - 1] == '}' && strlen(j) < sizeof j - 1);   // the longest one fits
+    char rs[280]; payloadRestart(rs, sizeof rs, big, 250); CHECK(rs[strlen(rs) - 1] == '}' && strlen(rs) < sizeof rs - 1 && strstr(rs, "\"pd\":250,"));
+    payloadRestart(rs, sizeof rs, l, -1); CHECK(!strstr(rs, "\"pd\"") && strstr(rs, "[{\"id\":0,\"fx\":0},{\"id\":0,\"fx\":"));
+    FxLook solid; solid.fx = 0; payloadRestart(rs, sizeof rs, solid, -1); CHECK(strstr(rs, "\"fx\":1},{\"id\":0,\"fx\":0,"));   // (Solid: away to something else)
     CHECK(!parseLook("{\"on\":true}", m) && !m.ok());
     CHECK(!parseLook("{\"seg\":[{\"fx\":1,\"sx\":2}]}", m) && !m.ok() && !parseLook(nullptr, m)); }
 
