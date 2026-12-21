@@ -552,6 +552,11 @@ int main() {
     CHECK(n.egEnd > 0 && !n.egWon && n.egLives == 0);
     for (f = 0; f < 300; f++) n.step(0.01f);
     CHECK(n.egLives == Toy::EG_LIVES && n.egEnd <= 0);
+    // eggs come in colours: each a different one from the last, never red or the cup's blue
+    { Toy c; c.begin(len); c.setSeed(4); c.setMode(Mode::Egg); int seen[Toy::EG_NCOLS] = {}; uint8_t last = c.egCol;
+      for (int k = 0; k < 60; k++) { c.eggNext(0); CHECK(c.egCol != last && c.egCol < Toy::EG_NCOLS); last = c.egCol; seen[c.egCol]++;
+        RGB e = Toy::egColour(c.egCol); CHECK(!(e.r > 200 && e.g < 90 && e.b < 90) && !(e.b > e.r + 60 && e.b > e.g + 60)); }
+      int kinds = 0; for (int k : seen) kinds += k > 0; CHECK(kinds >= 5); }
     // the second dial moves the cup one LED a click
     Toy d; d.begin(len); d.setMode(Mode::Egg); float t0 = d.target; d.input2(-1); CHECK(fabsf(d.target - t0 + 1) < 0.01f);
   }
