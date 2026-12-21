@@ -8,7 +8,7 @@ static int fails = 0;
 const char* names[] = {"Ball","Follow","Paint","Wander","Fireworks","Swing","Spring","Bounce","Campfire","Rain","Swarm","RainVsFire","Toggle"};
 int lit(const std::vector<uint8_t>& px) { int n = 0; for (size_t i = 0; i < px.size(); i += 3) if (px[i] | px[i+1] | px[i+2]) n++; return n; }
 int main() {
-  CHECK((int)Mode::Count == 34);   // 34 since Kaboom was added
+  CHECK((int)Mode::Count == 35);   // 35 since Egg catch was added
   // Every mode, every strip size: stays in bounds, no memory errors, survives wild input
   for (int len : {1, 2, 5, 60, 300, 1200}) for (int m = 0; m < (int)Mode::Count; m++) {
     Toy t; t.begin(len); t.setSeed(99 + m); t.setMode((Mode)m);
@@ -509,6 +509,51 @@ int main() {
     CHECK(t.kbLives == Toy::KB_LIVES && t.kbEnd <= 0);
     // the second dial moves the bucket one LED a click
     Toy d; d.begin(len); d.setMode(Mode::Kaboom); float t0 = d.target; d.input2(1); CHECK(fabsf(d.target - t0 - 1) < 0.01f || d.target == d.kbHi() - d.kbW() * 0.5f + 0.5f);
+  }
+  // Egg catch: a still cup under a falling egg smashes it; moving down with it catches it, and it rides home
+  for (int len : {20, 60, 100, 300}) {
+    std::vector<uint8_t> px(len * 3);
+    auto falling = [&](Toy& e) { for (int f = 0; f < 400 && !e.egLive; f++) e.step(0.01f); };
+    Toy s; s.begin(len); s.setSeed(3); s.setMode(Mode::Egg);
+    CHECK(!s.wantsKeys() && s.egLives == Toy::EG_LIVES && !s.egLive && s.pos == s.egTopMax());
+    falling(s); CHECK(s.egLive && s.egY > s.pos);
+    for (int f = 0; f < 300 && s.egLive; f++) s.step(0.01f);
+    CHECK(!s.egLive && s.egLives == Toy::EG_LIVES - 1 && s.egSmash > 0 && s.egScore == 0);       // the cup stood still: smashed
+    // the cup moving up into it: smashed too, even where it's slow
+    Toy u; u.begin(len); u.setMode(Mode::Egg); falling(u);
+    for (int f = 0; f < 300 && u.egLive; f++) { if (f % 2 == 0) { u.target = u.egY; u.input(0); } u.step(0.01f); }
+    CHECK(u.egLives == Toy::EG_LIVES - 1);
+    // a player who, once the egg is close, spins down steadily (the same speed along any strip, faster on later levels) until it's caught, then carries it
+    // down at 10 clicks a second and goes back up for the next one: all 20
+    Toy b; b.begin(len); b.setSeed(11); b.setMode(Mode::Egg);
+    int f = 0; float acc = 0; bool go = false;
+    while (!(b.egEnd > 0) && f < 400000) {
+      if (b.egLive && !b.egRide) {
+        if (!go && b.egY - b.pos <= len * 0.12f) go = true;
+        if (go && (acc += (12 + 3 * b.egLevel()) * (len / 75.0f) / b.stride(1.0f) * 0.001f) >= 1) { acc -= 1; b.input(-1); }
+      } else {
+        go = false; acc = 0;
+        if (b.egLive && f % 100 == 0) b.input(-1);
+        else if (!b.egLive && f % 25 == 0 && b.target < b.egTopMax()) b.input(1);
+      }
+      b.step(0.001f); f++;
+      if (f % 10 == 0) render(b, px.data(), 0.01f);
+      CHECK(b.pos >= b.egTopMin() - 0.01f && b.pos <= b.egTopMax() + 0.01f);
+      if (b.egLive) CHECK(b.egY >= b.pos - 0.01f && b.egY <= len);
+    }
+    printf("egg len %d: home %d, lives %d, %.0f s\n", len, b.egScore, b.egLives, f * 0.001);
+    if (len < 30) CHECK(b.egEnd > 0 && b.egScore >= 2 * Toy::EG_PER_LEVEL);   // a short strip is coarse: the later levels are hard
+    else CHECK(b.egEnd > 0 && b.egWon && b.egScore == Toy::EG_PER_LEVEL * Toy::EG_LEVELS && b.egLives == Toy::EG_LIVES);
+    for (f = 0; f < 5000; f++) b.step(0.001f);
+    CHECK(b.egEnd <= 0 && b.egScore == 0 && b.egLives == Toy::EG_LIVES);
+    // nobody playing: three smashed, over, then a new game
+    Toy n; n.begin(len); n.setMode(Mode::Egg);
+    f = 0; while (!(n.egEnd > 0) && f < 30000) { n.step(0.01f); f++; render(n, px.data(), 0.01f); }
+    CHECK(n.egEnd > 0 && !n.egWon && n.egLives == 0);
+    for (f = 0; f < 300; f++) n.step(0.01f);
+    CHECK(n.egLives == Toy::EG_LIVES && n.egEnd <= 0);
+    // the second dial moves the cup one LED a click
+    Toy d; d.begin(len); d.setMode(Mode::Egg); float t0 = d.target; d.input2(-1); CHECK(fabsf(d.target - t0 + 1) < 0.01f);
   }
   { Toy o; o.begin(60); o.setMode(Mode::Drop); CHECK(!o.wantsKeys()); o.setMode(Mode::Ball); CHECK(!o.wantsKeys()); }
 
