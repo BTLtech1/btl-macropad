@@ -86,6 +86,10 @@ int main() {
     JsonDocument pd2; deserializeJson(pd2, "{\"padCols\":4,\"dial1Right\":true}"); fromJson(pd2, pc);
     JsonDocument b2; toJson(pc, b2); Config pc2; fromJson(b2, pc2); CHECK(pc2.padCols == 4 && pc2.dial1Right);
     JsonDocument bad2; deserializeJson(bad2, "{\"padCols\":0}"); fromJson(bad2, pc2); CHECK(pc2.padCols == 3); }
+  // which S3 board: not said unless picked, kept once it is, and an unknown number means "not said"
+  { Config mc; defaults(mc, "s3"); CHECK(mc.model == 0); mc.model = 2; JsonDocument m1; toJson(mc, m1); Config m2; fromJson(m1.as<JsonVariantConst>(), m2); CHECK(m2.model == 2);
+    JsonDocument m3; deserializeJson(m3, "{\"model\":9}"); fromJson(m3, m2); CHECK(m2.model == 0);
+    JsonDocument m4; deserializeJson(m4, "{}"); Config m5; fromJson(m4, m5); CHECK(m5.model == 0); }
   { Config f; CHECK(f.toyLightClicks == 2 && f.toyResetClicks == 3);           // 2 = next light, 3 = reset
     JsonDocument same; deserializeJson(same, "{\"toyLightClicks\":3,\"toyResetClicks\":3}"); fromJson(same, f);
     CHECK(f.toyResetClicks == 3 && f.toyLightClicks == 0);                       // one job per click count

@@ -113,8 +113,9 @@ and the cell's voltage, and when the pin measures the board's 5V pin it also sta
 GPIO 1-10, C3: GPIO 0-4, classic ESP32: GPIO 32-39). Boards with a battery reading built in pick "the battery
 itself" instead and need no resistors.
 
-**LILYGO T-Energy-S3** (18650 holder and charger on the board; tried, the pad runs from its cell): pick GPIO 3 and the rest is filled in. It has no
-GPIO 15 or 16 to solder to, so give the keys that start out on those two pins another one (1, 2 or 21 are free).
+**LILYGO T-Energy-S3** (18650 holder and charger on the board; tried, the pad runs from its cell): pick it under
+**Which board is this?** on the pad's page, then Save. That turns on the battery level (GPIO 3) and moves Keys 6 and 7
+to GPIO 1 and 2, because the board has no GPIO 15 or 16 to solder to.
 Running from the battery, its **5V** pin gives only the battery's voltage (about 3 to 4.2 V).
 
 One way to wire it on an S3 SuperMini: an 18650 in a holder, a TP4056 USB-C charging module "with protection"
@@ -170,6 +171,8 @@ Avoid D34, D35, VP and VN: those pins have no built-in pull-up.
 
 **ESP32-C3 SuperMini default:** Dial 1 = 0 / 1 / push 3, Dial 2 = 4 / 5 / push 6, Keys 1-4 = 7, 10, 20, 21.
 
+**ESP32-S3 default:** Dial 1 = 4 / 5 / push 6, Dial 2 = 7 / 8 / push 9, Keys 1-9 = 10 to 18. On the S3 SuperMini, 14 to 18 are small pads on the back.
+
 All pins can be changed on the settings page.
 
 ### How many dials and keys fit
@@ -189,6 +192,8 @@ Each dial uses 3 pins (A, B, push) and each key uses 1. The settings page shows 
 | ESP32-C3 SuperMini | 25 keys (5×5) | 12 keys (3×4) | 4 keys (2×2, same as direct) |
 
 Matrix wiring **isn't supported by the firmware yet**. If you'd use it, [open an issue](https://github.com/BTLtech1/btl-macropad/issues) and say how many keys you want.
+
+**Diagrams:** [ESP32 DevKit](images/wiring-esp32.png) (below), [ESP32-C3 SuperMini](web/wiring-c3.svg), [ESP32-S3 SuperMini](web/wiring-s3-supermini.svg), [LILYGO T-Energy-S3](web/wiring-t-energy.svg). The pad's page links to the one for its board.
 
 ![Wiring diagram](images/wiring-esp32.png)
 ![One dial, close up](images/dial-wiring.png)

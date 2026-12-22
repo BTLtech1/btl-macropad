@@ -110,8 +110,15 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 })();
 </script>
 
-<h2>Wiring (ESP32 DevKit default)</h2>
-<p>Every key and dial connects to one pin plus a shared ground wire. No resistors needed. You can change any pin later on the settings page.</p>
+<h2 id="wiring">Wiring</h2>
+<p>Every key and dial connects to its own pin plus a shared ground wire. No resistors needed. Pick your board for its diagram. You can change any pin later on the settings page.</p>
+<ul>
+  <li><a href="wiring-esp32.png" target="_blank">ESP32 DevKit</a></li>
+  <li><a href="wiring-c3.svg" target="_blank">ESP32-C3 SuperMini</a></li>
+  <li><a href="wiring-s3-supermini.svg" target="_blank">ESP32-S3 SuperMini</a></li>
+  <li><a href="wiring-t-energy.svg" target="_blank">LILYGO T-Energy-S3</a> (has an 18650 battery holder on the back). On the pad's page, pick it under <b>Which board is this?</b> to set its pins and turn on the battery level.</li>
+</ul>
+<h3>ESP32 DevKit default</h3>
 <table>
 <tr><th>Control</th><th>Pins</th></tr>
 <tr><td>Dial 1 (brightness)</td><td>A → D32, B → D33, push → D25, middle pin → GND</td></tr>
@@ -120,7 +127,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 </table>
 <p><img src="wiring-esp32.png" alt="Wiring diagram for the ESP32 DevKit"></p>
 <p class="sub">ESP32-C3 SuperMini default: Dial 1 = 0 / 1 / push 3, Dial 2 = 4 / 5 / push 6, Keys 1-4 = 7, 10, 20, 21.</p>
-<p class="sub">ESP32-S3 default (SuperMini, DevKit and others): Dial 1 = 4 / 5 / push 6, Dial 2 = 7 / 8 / push 9, Keys 1-9 = 10 to 18. Safe pins are 1, 2, 4 to 18 and 21. Avoid 0 (the BOOT button) and 3, and leave 19 and 20 alone: they are the USB socket.</p>
+<p class="sub">ESP32-S3 default (SuperMini, DevKit and others): Dial 1 = 4 / 5 / push 6, Dial 2 = 7 / 8 / push 9, Keys 1-9 = 10 to 18. Safe pins are 1, 2, 4 to 18 and 21. On the <b>SuperMini</b>, 14 to 18 and 21 are small pads on the back. The <b>T-Energy</b> doesn't bring out 15 and 16, so Keys 6 and 7 go on 1 and 2 there. Avoid 0 (the BOOT button) and 3, and leave 19 and 20 alone: they are the USB socket.</p>
 <h2>How many dials and keys fit</h2>
 <p>Each dial uses 3 pins and each key uses 1.</p>
 <table>

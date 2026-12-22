@@ -93,6 +93,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 
 <section id="padsec"><h2>Map your pad</h2>
 <div class="sub">Your pad, seen from the front. <b>Press a key or turn a dial</b> and it lights up here. <b>Click one</b> to change what it does.</div>
+<div id="modelRow" hidden><label>Which board is this?</label><select id="model"><option value="0">Another S3 board, or not sure</option><option value="1">ESP32-S3 SuperMini</option><option value="2">LILYGO T-Energy-S3 (battery holder on the back)</option></select><div class="sub" id="modelNote"></div></div>
 <div class="row" style="margin-top:10px"><button class="sm" id="wizStart" onclick="wizBegin()">Map your pad: press every key and dial in order</button></div>
 <div id="wiz" hidden style="margin-top:10px;border:2px solid var(--acc);border-radius:8px;padding:12px">
 <b id="wizTitle"></b><div id="wizText" style="margin:6px 0"></div><div class="sub" id="wizFound"></div>
@@ -112,7 +113,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <details id="pinbox"><summary>Wiring checker: every pin</summary>
 <div class="sub" style="margin:8px 0">All the board's pins, in pin order (not the pad's layout). Highlighted = changing right now. Outlined = connected to ground (pressed, or a dial resting on a contact).</div>
 <div class="pins" id="pins"></div><div class="sub" id="dialdbg" style="margin-top:8px"></div></details>
-<div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a href="https://btltech1.github.io/btl-macropad/wiring-esp32.png" target="_blank" rel="noopener">Full wiring diagram</a></div>
+<div class="sub" style="margin-top:8px">Wiring: each key's other leg and each dial's middle pin go to <b>GND</b>; a dial's push button has its own two pins (one to its push pin, one to GND). <a id="wireA" href="https://btltech1.github.io/btl-macropad/#wiring" target="_blank" rel="noopener">Wiring diagram</a></div>
 </section>
 
 <section id="simsec"><h2>Pad simulator</h2>
@@ -244,7 +245,7 @@ function opt(v,t,sel){const o=el("option",{value:v},t);if(String(v)===String(sel
 function msg(t,c){const m=$("#msg");m.textContent=t;m.className=c||""}
 function touch(){dirty=true;msg("Unsaved changes","");budget();if(C){renderPad();renderModes()}}
 function budget(){if(!C||!M)return;const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(p=>{if(p>=0)used.add(p)}));C.keys.forEach(k=>{if(k.pin>=0)used.add(k.pin)});
-  const safe=M.ok.length,free=M.ok.filter(p=>!used.has(p)).length,b=$("#budget");b.innerHTML="";
+  const safe=okPins().length,free=okPins().filter(p=>!used.has(p)).length,b=$("#budget");b.innerHTML="";
   b.append(el("b",{},"Pins: "+used.size+" in use, "+free+" safe pin"+(free==1?"":"s")+" free on this "+M.boardName+". "),
     // the pad takes at most M.maxKeys keys, whatever the pins would allow (an S3 has 18 safe pins, the limit is 15)
     (()=>{const mk=M.maxKeys||15,f=n=>Math.min(mk,n);return "Each dial uses 3 pins, each key uses 1, so this board fits 2 dials + "+f(safe-6)+" keys, 1 dial + "+f(safe-3)+" keys, or "+f(safe)+" keys"+(safe>mk?" (the pad takes up to "+mk+" keys)":"")+". "})(),
@@ -324,8 +325,17 @@ async function api(p,o,ms){o=Object.assign({},o||{});let t=null;if(window.AbortC
   let r;try{r=await fetch(p,o)}catch(e){if(e&&e.name=="AbortError")throw new Error("The pad didn't answer in time");throw e}finally{if(t)clearTimeout(t)}
   if(!r.ok)throw new Error((await r.text())||r.status);const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
 function post(p,b,ms){return api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)},ms)}
-function pinName(n){n=+n;if(n<0)return"— not used —";if(M.board=="esp32"){if(n==16)return"RX2 (GPIO 16)";if(n==17)return"TX2 (GPIO 17)";return"D"+n}return"GPIO "+n}
-function pinSel(val,set){const s=el("select",{on:{change:e=>{set(+e.target.value);touch()}}});s.append(opt(-1,"— not used —",val));for(const p of M.ok)s.append(opt(p,pinName(p),val));for(const p of M.warn)s.append(opt(p,pinName(p)+" (boot pin, avoid)",val));return s}
+function pinName(n){n=+n;if(n<0)return"— not used —";if(M.board=="esp32"){if(n==16)return"RX2 (GPIO 16)";if(n==17)return"TX2 (GPIO 17)";return"D"+n}return"GPIO "+n+(s3Model()==1&&(n==21||n>13&&n<19)?" (small pad on the back)":"")}
+// Which S3 board it is (picked above "Your pad"): the T-Energy doesn't bring out 15 and 16, and has its battery on 3
+function s3Model(){return M&&C&&M.board=="s3"?C.model||0:0}
+function okPins(){return s3Model()==2?M.ok.filter(p=>p!=15&&p!=16):M.ok}
+function wireLink(){const u="https://btltech1.github.io/btl-macropad/",f=M.board=="esp32"?"wiring-esp32.png":M.board=="c3"?"wiring-c3.svg":["#wiring","wiring-s3-supermini.svg","wiring-t-energy.svg"][s3Model()];
+  $("#wireA").href=u+f;$("#wireA").textContent=f[0]=="#"?"Wiring for each board":"Wiring diagram for this board";$("#modelRow").hidden=M.board!="s3";$("#model").value=String(s3Model());$("#model").onchange=e=>pickBoard(+e.target.value)}
+function pickBoard(v){C.model=v;const did=[];if(v==2){const used=new Set();C.dials.forEach(d=>[d.a,d.b,d.sw].forEach(q=>used.add(q)));C.keys.forEach(k=>used.add(k.pin));used.add(C.batPin);
+    C.keys.forEach((k,i)=>{if(k.pin!=15&&k.pin!=16)return;const q=[1,2,21].find(p=>!used.has(p));if(q===undefined){did.push("Key "+(i+1)+" is on GPIO "+k.pin+", which this board doesn't have: move it");return}used.add(q);k.pin=q;did.push("Key "+(i+1)+" moved to GPIO "+q)});
+    if(C.batPin!=3&&!used.has(3)){C.batPin=3;C.batMode=1;did.push("battery level turned on")}}
+  renderAll();touch();$("#modelNote").textContent=(did.length?did.join(", ")+". ":"")+"Press Save to keep this."}
+function pinSel(val,set){const s=el("select",{on:{change:e=>{set(+e.target.value);touch()}}});s.append(opt(-1,"— not used —",val));for(const p of M.ok)if(p==val||okPins().includes(p))s.append(opt(p,pinName(p),val));for(const p of M.warn)s.append(opt(p,pinName(p)+" (boot pin, avoid)",val));return s}
 function numSel(list,val,set,first){// list: array of names (index=id) or object id->name
   const ent=Array.isArray(list)?list.map((n,i)=>[i,n]).filter(x=>x[1]&&x[1]!="RSVD"&&x[1]!="-"):Object.entries(list).map(([i,o])=>[+i,o]);
   if(!ent.length){return el("input",{type:"number",value:val,min:first,on:{input:e=>{set(+e.target.value);touch()}}})}
@@ -498,7 +508,7 @@ function renderTarget(){const s=$("#toyTarget");if(!s)return;s.innerHTML="";cons
   C.lights.forEach((h,i)=>{if(h)s.append(opt(i,"Light "+(i+1)+": "+(NAMES[h]?NAMES[h]+" ("+h+")":h),C.toyTarget))});
   if(n>=2){s.append(opt(-1,"All lights, same picture",C.toyTarget),opt(-2,"All lights as one long strip",C.toyTarget))}
   if(!n)s.append(opt(0,"Add a light first",0));s.disabled=n<2;s.onchange=e=>{C.toyTarget=+e.target.value;touch()}}
-function renderAll(){renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";toyOpts(t,C.toyMode);t.onchange=e=>{C.toyMode=+e.target.value;touch()};
+function renderAll(){wireLink();renderLights();renderTarget();renderDials();renderKeys();const t=$("#toyMode");t.innerHTML="";toyOpts(t,C.toyMode);t.onchange=e=>{C.toyMode=+e.target.value;touch()};
   const pc=$("#padCols");pc.innerHTML="";for(let n=1;n<=8;n++)pc.append(opt(n,String(n),C.padCols||3));pc.onchange=e=>{C.padCols=+e.target.value;touch()};
   $("#dial1Right").checked=!!C.dial1Right;$("#dial1Right").onchange=e=>{C.dial1Right=e.target.checked;touch()};renderPad();
   const ps=$("#presetSave");ps.value=String(C.presetSave===undefined?1:C.presetSave);ps.onchange=e=>{C.presetSave=+e.target.value;touch()};
@@ -557,7 +567,7 @@ function renderPad(){const box=$("#pad");if(!box||!C)return;box.innerHTML="";pad
     reg(k.pin,b);keys.append(b)});
   box.append(dials,keys);
   const sp=$("#spare");sp.innerHTML="";const used=new Set();C.dials.forEach(x=>[x.a,x.b,x.sw].forEach(q=>used.add(q)));C.keys.forEach(k=>used.add(k.pin));
-  const free=[...(M.ok||[]),...(M.warn||[])].filter(q=>!used.has(q));
+  used.add(C.batPin);const free=[...okPins(),...(M.warn||[])].filter(q=>!used.has(q));
   if(free.length){sp.append("Pins with nothing assigned: ");for(const q of free){const c=el("span",{class:"chip"},pinShort(q));reg(q,c);sp.append(c)}
     sp.append(el("div",{},"If pressing a key lights one of these up, that key is wired there: click the key above, then Detect pin."))}
   applySel();renderSim()}
@@ -761,7 +771,7 @@ function batLine(){const s=lastSt,b=$("#batNow");if(!b||!s)return;batTop(s);b.te
 function wifiLine(){const s=lastSt;if(!s||s.txPower===undefined||!C)return;const pending=(C.wifiPower||0)!=savedWifi;
   const w=$("#wifiNow");w.className=pending?"sub err":"sub";
   w.textContent=(pending?"Not applied yet: press Save to switch. ":"")+"Sending at "+s.txPower+" dBm now"+((C.wifiPower||0)==1&&!pending?" (automatic: it steps down every 10 s while the signal is strong)":"")+". Router signal here: "+s.rssi+" dBm ("+(s.rssi>-55?"strong":s.rssi>-68?"good":s.rssi>-78?"weak":"very weak")+"). "+(s.txBoost?"The pad lost Wi-Fi on the lower setting, so it went back to full power by itself. Pick a higher setting, or move it closer to the router.":"If the signal ever gets too weak on a low setting, the pad goes back to full power by itself.")}
-async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;savedWifi=C.wifiPower||0;setTimeout(status,600);
+async function save(){try{const r=await post("/api/config",C);if(!r.ok){msg(r.err||"Not saved","err");return}dirty=false;$("#modelNote").textContent="";savedWifi=C.wifiPower||0;setTimeout(status,600);
   if(r.restart){msg("Saved. Restarting to apply new wiring…","ok");setTimeout(()=>location.reload(),6000)}else msg("Saved","ok")}catch(e){msg("Not saved: "+e.message,"err")}}
 async function saveWifi(){const s=$("#wssid").value.trim();if(!s){msg("Enter a Wi-Fi name","err");return}
   if(!confirm("The pad will restart and join "+s+". If the password is wrong it opens its setup network again."))return;

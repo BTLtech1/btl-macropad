@@ -383,6 +383,7 @@ struct Config {
   char otherOff[300] = "";
   char otherOn[300] = "";
   uint8_t sleepMin = 0;         // battery pads: sleep after this many minutes without a press (0 = never); a press wakes it
+  uint8_t model = 0;            // which S3 board it is, picked on the settings page: 0 = another or not said, 1 = S3 SuperMini, 2 = LILYGO T-Energy-S3 (wiring diagram, pins offered)
   uint8_t padCols = 3;          // settings page diagram: keys per row, as seen from the front
   bool dial1Right = false;      // settings page diagram: Dial 1 sits on the right
   char pagePass[33] = "";       // optional password for the settings page
@@ -520,6 +521,7 @@ inline void toJson(const Config& c, JsonDocument& doc) {
   if (c.otherOn[0]) doc["otherOn"] = c.otherOn;
   doc["sleepMin"] = c.sleepMin;
   doc["padCols"] = c.padCols;
+  doc["model"] = c.model;
   doc["wifiPower"] = c.wifiPower;
   doc["presetSave"] = c.presetSave;
   doc["dial1Right"] = c.dial1Right;
@@ -591,6 +593,7 @@ inline void fromJson(JsonVariantConst doc, Config& c) {
   if (doc["otherOn"].is<const char*>()) copyStr(c.otherOn, sizeof(c.otherOn), doc["otherOn"]);
   { int m = doc["sleepMin"] | (int)c.sleepMin; c.sleepMin = (uint8_t)(m < 0 ? 0 : m > 240 ? 240 : m); }
   c.padCols = doc["padCols"] | c.padCols;
+  { int m = doc["model"] | (int)c.model; c.model = (uint8_t)(m < 0 || m > 2 ? 0 : m); }
   c.wifiPower = doc["wifiPower"] | c.wifiPower;
   if (c.wifiPower > 4) c.wifiPower = 0;
   c.presetSave = doc["presetSave"] | c.presetSave;

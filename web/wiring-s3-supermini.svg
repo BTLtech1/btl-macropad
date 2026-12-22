@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1844" width="1000" height="1844" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+<title>BTL Macropad: ESP32-S3 SuperMini</title>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="500" y="52" font-size="34" fill="#141414" text-anchor="middle" font-weight="800">BTL Macropad: ESP32-S3 SuperMini</text>
+<text x="500" y="84" font-size="19" fill="#6b6b6b" text-anchor="middle" font-weight="400">Chip side facing you, USB at the top. The numbers are printed on the board.</text>
+<rect x="355" y="150" width="290" height="456" rx="14" fill="#1c1c1c" stroke="none" stroke-width="0"/>
+<rect x="458" y="124" width="84" height="70" rx="10" fill="#c9c9c9" stroke="none" stroke-width="0"/>
+<text x="500" y="166" font-size="17" fill="#141414" text-anchor="middle" font-weight="700">USB-C</text>
+<rect x="434" y="224" width="60" height="28" rx="6" fill="#e9e9e9" stroke="none" stroke-width="0"/>
+<text x="464" y="244" font-size="16" fill="#141414" text-anchor="middle" font-weight="700">BOOT</text>
+<rect x="506" y="224" width="60" height="28" rx="6" fill="#e9e9e9" stroke="none" stroke-width="0"/>
+<text x="536" y="244" font-size="16" fill="#141414" text-anchor="middle" font-weight="700">RESET</text>
+<rect x="442" y="320" width="116" height="74" rx="6" fill="#a9a9a9" stroke="none" stroke-width="0"/>
+<text x="500" y="363" font-size="16" fill="#141414" text-anchor="middle" font-weight="700">ESP32-S3</text>
+<circle cx="369" cy="194" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="200" font-size="17" fill="#fff" text-anchor="start" font-weight="600">TX</text>
+<text x="345" y="200" font-size="16" fill="#6b6b6b" text-anchor="end" font-weight="400">not used</text>
+<circle cx="369" cy="240" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="246" font-size="17" fill="#fff" text-anchor="start" font-weight="600">RX</text>
+<text x="345" y="246" font-size="16" fill="#6b6b6b" text-anchor="end" font-weight="400">not used</text>
+<circle cx="369" cy="286" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="292" font-size="17" fill="#fff" text-anchor="start" font-weight="600">1</text>
+<text x="345" y="292" font-size="16" fill="#6b6b6b" text-anchor="end" font-weight="400">free: good for a key</text>
+<circle cx="369" cy="332" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="338" font-size="17" fill="#fff" text-anchor="start" font-weight="600">2</text>
+<text x="345" y="338" font-size="16" fill="#6b6b6b" text-anchor="end" font-weight="400">free: good for a key</text>
+<circle cx="369" cy="378" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="384" font-size="17" fill="#fff" text-anchor="start" font-weight="600">3</text>
+<text x="345" y="384" font-size="16" fill="#6b6b6b" text-anchor="end" font-weight="400">leave free: start-up pin</text>
+<circle cx="369" cy="424" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="430" font-size="17" fill="#fff" text-anchor="start" font-weight="600">4</text>
+<polyline points="360,424 303,424" fill="none" stroke="#e66f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="189.4" y="409" width="113.6" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="246.2" y="431" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 1 A</text>
+<circle cx="369" cy="470" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="476" font-size="17" fill="#fff" text-anchor="start" font-weight="600">5</text>
+<polyline points="360,470 303,470" fill="none" stroke="#e66f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="189.4" y="455" width="113.6" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="246.2" y="477" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 1 B</text>
+<circle cx="369" cy="516" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="522" font-size="17" fill="#fff" text-anchor="start" font-weight="600">6</text>
+<polyline points="360,516 303,516" fill="none" stroke="#e66f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="155.8" y="501" width="147.2" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="229.4" y="523" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 1 push</text>
+<circle cx="369" cy="562" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="385" y="568" font-size="17" fill="#fff" text-anchor="start" font-weight="600">7</text>
+<polyline points="360,562 303,562" fill="none" stroke="#8e3bc9" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="189.4" y="547" width="113.6" height="30" rx="6" fill="#8e3bc9" stroke="none" stroke-width="0"/>
+<text x="246.2" y="569" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 2 A</text>
+<circle cx="631" cy="194" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="200" font-size="17" fill="#fff" text-anchor="end" font-weight="600">5V</text>
+<text x="655" y="200" font-size="16" fill="#6b6b6b" text-anchor="start" font-weight="400">not used</text>
+<circle cx="631" cy="240" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="246" font-size="17" fill="#fff" text-anchor="end" font-weight="600">GND</text>
+<polyline points="640,240 697,240" fill="none" stroke="#141414" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="225" width="91.2" height="30" rx="6" fill="#141414" stroke="none" stroke-width="0"/>
+<text x="742.6" y="247" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Ground</text>
+<circle cx="631" cy="286" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="292" font-size="17" fill="#fff" text-anchor="end" font-weight="600">3V3</text>
+<text x="655" y="292" font-size="16" fill="#6b6b6b" text-anchor="start" font-weight="400">not used</text>
+<circle cx="631" cy="332" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="338" font-size="17" fill="#fff" text-anchor="end" font-weight="600">13</text>
+<polyline points="640,332 697,332" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="317" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="737" y="339" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 4</text>
+<circle cx="631" cy="378" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="384" font-size="17" fill="#fff" text-anchor="end" font-weight="600">12</text>
+<polyline points="640,378 697,378" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="363" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="737" y="385" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 3</text>
+<circle cx="631" cy="424" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="430" font-size="17" fill="#fff" text-anchor="end" font-weight="600">11</text>
+<polyline points="640,424 697,424" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="409" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="737" y="431" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 2</text>
+<circle cx="631" cy="470" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="476" font-size="17" fill="#fff" text-anchor="end" font-weight="600">10</text>
+<polyline points="640,470 697,470" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="455" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="737" y="477" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 1</text>
+<circle cx="631" cy="516" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="522" font-size="17" fill="#fff" text-anchor="end" font-weight="600">9</text>
+<polyline points="640,516 697,516" fill="none" stroke="#8e3bc9" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="501" width="147.2" height="30" rx="6" fill="#8e3bc9" stroke="none" stroke-width="0"/>
+<text x="770.6" y="523" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 2 push</text>
+<circle cx="631" cy="562" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="615" y="568" font-size="17" fill="#fff" text-anchor="end" font-weight="600">8</text>
+<polyline points="640,562 697,562" fill="none" stroke="#8e3bc9" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="697" y="547" width="113.6" height="30" rx="6" fill="#8e3bc9" stroke="none" stroke-width="0"/>
+<text x="753.8" y="569" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 2 B</text>
+<text x="60" y="666" font-size="24" fill="#141414" text-anchor="start" font-weight="800">The back of the board: small pads</text>
+<text x="60" y="694" font-size="18" fill="#6b6b6b" text-anchor="start" font-weight="400">Turned over, USB still at the top. Keys 5 to 9 start here. Other pads aren't drawn. Use thin wire.</text>
+<rect x="370" y="720" width="260" height="270" rx="14" fill="#1c1c1c" stroke="none" stroke-width="0"/>
+<rect x="458" y="706" width="84" height="40" rx="8" fill="#c9c9c9" stroke="none" stroke-width="0"/>
+<circle cx="430" cy="758" r="9" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="450" y="764" font-size="17" fill="#fff" text-anchor="start" font-weight="600">21</text>
+<text x="358" y="764" font-size="16" fill="#6b6b6b" text-anchor="end" font-weight="400">free</text>
+<circle cx="430" cy="798" r="9" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="450" y="804" font-size="17" fill="#fff" text-anchor="start" font-weight="600">18</text>
+<polyline points="420,798 310,798" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="230" y="783" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="270" y="805" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 9</text>
+<circle cx="430" cy="838" r="9" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="450" y="844" font-size="17" fill="#fff" text-anchor="start" font-weight="600">17</text>
+<polyline points="420,838 310,838" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="230" y="823" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="270" y="845" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 8</text>
+<circle cx="430" cy="878" r="9" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="450" y="884" font-size="17" fill="#fff" text-anchor="start" font-weight="600">16</text>
+<polyline points="420,878 310,878" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="230" y="863" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="270" y="885" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 7</text>
+<circle cx="430" cy="918" r="9" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="450" y="924" font-size="17" fill="#fff" text-anchor="start" font-weight="600">15</text>
+<polyline points="420,918 310,918" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="230" y="903" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="270" y="925" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 6</text>
+<circle cx="430" cy="958" r="9" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
+<text x="450" y="964" font-size="17" fill="#fff" text-anchor="start" font-weight="600">14</text>
+<polyline points="420,958 310,958" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="230" y="943" width="80" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="270" y="965" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 5</text>
+<text x="60" y="1046" font-size="24" fill="#141414" text-anchor="start" font-weight="800">How each dial and key is wired</text>
+<text x="60" y="1074" font-size="18" fill="#6b6b6b" text-anchor="start" font-weight="400">All the ground wires can share one wire. No resistors needed.</text>
+<polyline points="110,1128 110,1390 780,1390" fill="none" stroke="#141414" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="150" y="1401" width="236.8" height="30" rx="6" fill="#141414" stroke="none" stroke-width="0"/>
+<text x="268.4" y="1423" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">To GND on the board</text>
+<rect x="220" y="1154" width="160" height="150" rx="10" fill="#00937f" stroke="#141414" stroke-width="3"/>
+<circle cx="300" cy="1228" r="27" fill="#bdbdbd" stroke="#141414" stroke-width="3"/>
+<text x="204" y="1234" font-size="22" fill="#00705f" text-anchor="end" font-weight="800">Dial</text>
+<text x="262" y="1178" font-size="16" fill="#fff" text-anchor="middle" font-weight="700">push</text>
+<text x="338" y="1178" font-size="16" fill="#fff" text-anchor="middle" font-weight="700">push</text>
+<text x="250" y="1294" font-size="16" fill="#fff" text-anchor="middle" font-weight="700">A</text>
+<text x="300" y="1294" font-size="16" fill="#fff" text-anchor="middle" font-weight="700">middle</text>
+<text x="350" y="1294" font-size="16" fill="#fff" text-anchor="middle" font-weight="700">B</text>
+<polyline points="262,1146 262,1128 110,1128" fill="none" stroke="#141414" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="262" cy="1146" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<circle cx="110" cy="1128" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<polyline points="338,1146 338,1128 390,1128" fill="none" stroke="#e66f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="338" cy="1146" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<rect x="390" y="1113" width="113.6" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="446.8" y="1135" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">push pin</text>
+<polyline points="250,1312 250,1344" fill="none" stroke="#e66f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="250" cy="1312" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<rect x="200" y="1339" width="80" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="240" y="1361" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">A pin</text>
+<polyline points="350,1312 350,1344" fill="none" stroke="#e66f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="350" cy="1312" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<rect x="326" y="1339" width="80" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="366" y="1361" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">B pin</text>
+<polyline points="300,1312 300,1390" fill="none" stroke="#141414" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="300" cy="1312" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<circle cx="300" cy="1390" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<rect x="710" y="1154" width="140" height="150" rx="10" fill="#f4f5ee" stroke="#141414" stroke-width="3"/>
+<circle cx="780" cy="1229" r="25" fill="none" stroke="#949494" stroke-width="3"/>
+<text x="866" y="1234" font-size="22" fill="#4a4a4a" text-anchor="start" font-weight="800">Key</text>
+<polyline points="740,1190 740,1128 790,1128" fill="none" stroke="#006fd6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="740" cy="1190" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<rect x="790" y="1113" width="124.8" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="852.4" y="1135" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">key's pin</text>
+<polyline points="780,1274 780,1390" fill="none" stroke="#141414" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="780" cy="1274" r="7" fill="#141414" stroke="none" stroke-width="0"/>
+<text x="60" y="1484" font-size="24" fill="#141414" text-anchor="start" font-weight="800">The list</text>
+<rect x="60" y="1507" width="91.2" height="30" rx="6" fill="#e66f00" stroke="none" stroke-width="0"/>
+<text x="105.6" y="1529" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 1</text>
+<text x="220" y="1529" font-size="19" fill="#141414" text-anchor="start" font-weight="400">A to 4, B to 5, push to 6</text>
+<rect x="60" y="1549" width="91.2" height="30" rx="6" fill="#8e3bc9" stroke="none" stroke-width="0"/>
+<text x="105.6" y="1571" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Dial 2</text>
+<text x="220" y="1571" font-size="19" fill="#141414" text-anchor="start" font-weight="400">A to 7, B to 8, push to 9</text>
+<rect x="60" y="1591" width="113.6" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="116.8" y="1613" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Keys 1-5</text>
+<text x="220" y="1613" font-size="19" fill="#141414" text-anchor="start" font-weight="400">10, 11, 12, 13, 14 (in that order)</text>
+<rect x="60" y="1633" width="113.6" height="30" rx="6" fill="#006fd6" stroke="none" stroke-width="0"/>
+<text x="116.8" y="1655" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Keys 6-9</text>
+<text x="220" y="1655" font-size="19" fill="#141414" text-anchor="start" font-weight="400">15, 16, 17, 18 (in that order)</text>
+<rect x="60" y="1675" width="91.2" height="30" rx="6" fill="#141414" stroke="none" stroke-width="0"/>
+<text x="105.6" y="1697" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Ground</text>
+<text x="220" y="1697" font-size="19" fill="#141414" text-anchor="start" font-weight="400">Middle pin and one push pin of each dial, one leg of each key: to GND</text>
+<text x="60" y="1744" font-size="18" fill="#333" text-anchor="start" font-weight="400">Easier: with 6 keys or fewer, move Key 5 to pin 1 and Key 6 to pin 2 and skip the back pads.</text>
+<text x="60" y="1772" font-size="18" fill="#333" text-anchor="start" font-weight="400">This is how the pad is set up when new. Any pin can be changed on the pad's page.</text>
+<text x="60" y="1800" font-size="18" fill="#333" text-anchor="start" font-weight="400">Other S3 boards start with the same pin numbers, but the pins sit in a different order.</text>
+</svg>

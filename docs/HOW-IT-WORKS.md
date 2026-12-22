@@ -182,4 +182,4 @@ If a page password is set, every endpoint needs it (`authed()`, HTTP basic auth,
 2. `BTL_Macropad.ino`: pick its `BOARD_ID` from the chip type near the top.
 3. `.github/workflows/build.yml`: add a compile line, a `merge_bin` line (check that chip's bootloader offset) and the two files to copy.
 4. `web/manifest.json`: add a build entry for the chip family. `updater.h` builds the download name from the board id.
-5. `README.md` and `web/index.html`: list the board and its pins.
+5. `README.md` and `web/index.html`: list the board and its pins. `tools/make_wiring.py` draws the wiring diagrams in `web/` (all but the ESP32 DevKit's); run it again after changing a board's default pins.

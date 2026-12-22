@@ -142,6 +142,7 @@ jobs:
         run: |
           # the firmware carries the settings page packed (web_page_gz.h): it must be made from the web_page.h in this commit
           python3 tools/pack_page.py --check
+          python3 tools/make_wiring.py --check
           tests/run.sh "$HOME/Arduino/libraries/ArduinoJson/src"
 
       - name: Stack check (no function may use more than 2 KB of the 8 KB loop stack)
@@ -208,7 +209,7 @@ jobs:
           cp build/esp32/BTL_Macropad.ino.bin site/firmware/btl-macropad-esp32-update.bin
           cp build/c3/BTL_Macropad.ino.bin site/firmware/btl-macropad-c3-update.bin
           cp build/s3/BTL_Macropad.ino.bin site/firmware/btl-macropad-s3-update.bin
-          cp web/index.html web/wiring-esp32.png site/
+          cp web/index.html web/wiring-esp32.png web/wiring-*.svg site/
           # BTL Patterns lives in its own repo (BTLtech1/BTL-Patterns, tested there). Publish its site/ folder
           # here too, for the player the pad's page loads. If GitHub can't be reached, skip it rather
           # than block a firmware release.
