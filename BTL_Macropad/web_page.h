@@ -13,7 +13,7 @@ static const char WEB_PAGE[] = R"BTLPAGE(<!doctype html>
 header{padding:16px;border-bottom:1px solid var(--line);background:var(--card)}
 a{color:var(--acc)}a:visited{color:var(--acc)}
 h1{margin:0;font-size:20px;letter-spacing:.2px}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:0 0 8px}
-.sub{color:var(--mute);font-size:13px}main{max-width:820px;margin:0 auto;padding:12px 16px 120px}
+.sub{color:var(--mute);font-size:13px}#batTop{margin-top:6px}.cell{display:inline-block;width:30px;height:14px;border:1.5px solid var(--mute);border-radius:3px;padding:1.5px;margin-right:7px;vertical-align:-2px}.cell[hidden]{display:none}.cell i{display:block;height:100%;background:var(--ok)}.cell.low i{background:var(--bad)}main{max-width:820px;margin:0 auto;padding:12px 16px 120px}
 section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin:12px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .ctl{border:1px solid var(--line);border-radius:6px;padding:12px}
@@ -78,7 +78,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 .patplayer[hidden]{display:none}
 #patnow{font-weight:600}
 </style></head><body>
-<header><h1>BTL Macropad for WLED</h1><div class="sub" id="who">Loading…</div></header>
+<header><h1>BTL Macropad for WLED</h1><div class="sub" id="who">Loading…</div><div class="sub" id="batTop" hidden><span class="cell"><i></i></span><b></b></div></header>
 <div id="updbanner" hidden><span id="updbtext"></span><button class="sm pri" onclick="updRun()">Update now</button><button class="sm" onclick="updLater()">Later</button></div>
 <main>
 <section><h2>Lights</h2>
@@ -187,7 +187,7 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <label>Battery level pin</label><select id="batPin"></select>
 <label>What it measures</label><select id="batMode"><option value="0">The board's 5V pin (S3 or C3 SuperMini with a battery added)</option><option value="1">The battery itself (boards with a battery reading built in)</option></select>
 <div class="sub" id="batNow"></div>
-<div class="sub">Optional. Lets the pad show its battery level and, when it measures the 5V pin, stay awake while it's on USB power. Wiring for the 5V pin: two 100 kΩ resistors in a row from the board's <b>5V</b> pin to <b>GND</b>, and a wire from the point between them to the pin picked here. Never wire 5V or a battery straight to a pin. Changing the pin restarts the pad.</div></div>
+<div class="sub">Optional. Shows the battery level at the top of this page (it reads a little high while charging) and, when it measures the 5V pin, keeps the pad awake while it's on USB power. Wiring for the 5V pin: two 100 kΩ resistors in a row from the board's <b>5V</b> pin to <b>GND</b>, and a wire from the point between them to the pin picked here. Never wire 5V or a battery straight to a pin. Changing the pin restarts the pad.</div></div>
 <details id="otherBox"><summary>Other lights (Shelly plugs and similar)</summary>
 <label><input type="checkbox" id="otherAll"> Include these when a key switches all WLED lights on or off</label>
 <div class="sub">Off unless you tick it. Works with the "All WLED lights on", "off" and "on/off" actions.</div>
@@ -507,7 +507,7 @@ function renderAll(){renderLights();renderTarget();renderDials();renderKeys();co
   renderStrips();$("#barRepeat").value=C.barRepeat?"1":"0";$("#toyFlip").checked=!!C.toyFlip;$("#toyFlip").onchange=e=>{C.toyFlip=e.target.checked;touch()};$("#toyDual").checked=C.toyDual!==false;$("#toyDual").onchange=e=>{C.toyDual=e.target.checked;touch()};
   $("#wifiPower").value=String(C.wifiPower||0);$("#wifiPower").onchange=e=>{C.wifiPower=+e.target.value;touch();wifiLine()};
   {const bp=$("#batPin");bp.innerHTML="";const adc=M.board=="s3"?[1,2,3,4,5,6,7,8,9,10]:M.board=="c3"?[0,1,2,3,4]:[32,33,34,35,36,39],used=new Set([C.led]);C.dials.forEach(d=>[d.a,d.b,d.sw].forEach(q=>used.add(q)));C.keys.forEach(k=>used.add(k.pin));
-    bp.append(opt(-1,"None",C.batPin));for(const g of adc)if(!used.has(g)||g==C.batPin)bp.append(opt(g,pinName(g),C.batPin));bp.onchange=e=>{C.batPin=+e.target.value;touch()};
+    bp.append(opt(-1,"None",C.batPin));for(const g of adc)if(!used.has(g)||g==C.batPin)bp.append(opt(g,pinName(g)+(M.board=="s3"&&g==3?" (built in on the LILYGO T-Energy-S3)":""),C.batPin));bp.onchange=e=>{C.batPin=+e.target.value;if(M.board=="s3"&&C.batPin==3){C.batMode=1;$("#batMode").value="1"}touch()};
     $("#batMode").value=String(C.batMode||0);$("#batMode").onchange=e=>{C.batMode=+e.target.value;touch()}}
   {const oa=$("#otherAll"),of=$("#otherOff"),on=$("#otherOn"),show=()=>{const f=urlLines(C.otherOff||"").length,o=urlLines(C.otherOn||"").length;$("#otherNow").textContent=(f||o)?f+" to turn off, "+o+" to turn on"+(C.otherAll?". Included with the all-lights keys.":". Not included yet: tick the box above."):""};
     oa.checked=!!C.otherAll;of.value=C.otherOff||"";on.value=C.otherOn||"";if(C.otherAll||C.otherOff||C.otherOn)$("#otherBox").open=true;
@@ -753,7 +753,11 @@ const shortUrl=u=>u.replace(/^http:\/\//,"");
 // the same switch and action, however it's written: .../relay/0?turn=off and .../rpc/Switch.Set?id=0&on=false
 function urlKey(u){u=shortUrl(u);const m=/^([^\/]+)\/(?:relay\/(\d+)\?turn=(on|off|toggle)|rpc\/Switch\.(Set|Toggle)\?id=(\d+)(?:&on=(true|false))?)$/.exec(u);
   if(!m)return u;return m[1]+"|"+(m[2]!==undefined?m[2]+"|"+m[3]:m[5]+"|"+(m[4]=="Toggle"?"toggle":m[6]=="true"?"on":"off"))}
-function batLine(){const s=lastSt,b=$("#batNow");if(!b||!s)return;b.textContent=s.usbPower?"Now: on USB power.":s.batMv!==undefined?"Now: battery at "+(s.batMv/1000).toFixed(2)+" V, about "+s.batPct+"%"+(s.batPct<=10?" (low: charge it soon)":"")+".":(C&&C.batPin>=0?"Now: no reading yet.":"")}
+// battery pads: the level at the top of the page. A reading under 2.5 V isn't a working cell: say there is none.
+function batTop(s){const t=$("#batTop"),none=s.batMv<2500,has=s.usbPower||s.batMv!==undefined;t.hidden=!has;if(!has)return;const c=t.querySelector(".cell"),low=!s.usbPower&&s.batPct<=10;
+  c.hidden=!!s.usbPower||none;c.classList.toggle("low",low);c.firstChild.style.width=(s.batPct||0)+"%";
+  t.querySelector("b").textContent=s.usbPower?"On USB power":none?"No battery found":"Battery about "+s.batPct+"% ("+(s.batMv/1000).toFixed(2)+" V)"+(low?": charge it soon":"")}
+function batLine(){const s=lastSt,b=$("#batNow");if(!b||!s)return;batTop(s);b.textContent=s.usbPower?"Now: on USB power.":s.batMv<2500?"Now: no battery found (is it in, and the right way round?).":s.batMv!==undefined?"Now: battery at "+(s.batMv/1000).toFixed(2)+" V, about "+s.batPct+"%"+(s.batPct<=10?" (low: charge it soon)":"")+".":(C&&C.batPin>=0?"Now: no reading yet.":"")}
 function wifiLine(){const s=lastSt;if(!s||s.txPower===undefined||!C)return;const pending=(C.wifiPower||0)!=savedWifi;
   const w=$("#wifiNow");w.className=pending?"sub err":"sub";
   w.textContent=(pending?"Not applied yet: press Save to switch. ":"")+"Sending at "+s.txPower+" dBm now"+((C.wifiPower||0)==1&&!pending?" (automatic: it steps down every 10 s while the signal is strong)":"")+". Router signal here: "+s.rssi+" dBm ("+(s.rssi>-55?"strong":s.rssi>-68?"good":s.rssi>-78?"weak":"very weak")+"). "+(s.txBoost?"The pad lost Wi-Fi on the lower setting, so it went back to full power by itself. Pick a higher setting, or move it closer to the router.":"If the signal ever gets too weak on a low setting, the pad goes back to full power by itself.")}

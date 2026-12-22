@@ -114,7 +114,7 @@ inline void run(const char* apName, int8_t ledPin, uint32_t timeoutMs, void (*id
       "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
       "<body style='font-family:system-ui;max-width:420px;margin:24px auto;padding:0 16px'>"
       "<h2>Saved</h2><p>The macropad is restarting and joining your Wi-Fi.</p>"
-      "<p>Then switch your phone back to your home Wi-Fi and open <b>http://" + String(hostName) + ".local</b> "
+      "<p>Then switch your phone back to your home Wi-Fi and open <a href='http://" + String(hostName) + ".local'><b>http://" + String(hostName) + ".local</b></a> "
       "to set up the buttons. (If that address doesn't open, look for the macropad's IP in your router.)</p>");
     saved = true;
   });

@@ -45,7 +45,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.49.6"
+#define FW_VERSION "1.49.7"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -2530,7 +2530,9 @@ void runPortal() {
 void batLoop(uint32_t now) {
   static uint32_t lastMs = 0;
   if (conf.batPin < 0 || (lastMs && now - lastMs < 2000)) return;
+  bool first = !lastMs;
   lastMs = now ? now : 1;
+  if (first) { analogReadMilliVolts(conf.batPin); return; }   // the first reading after a start is well off (seen: 4.54 V for a 4.15 V cell)
   long sum = 0;
   for (int i = 0; i < 8; i++) sum += analogReadMilliVolts(conf.batPin);
   int mv = (int)(sum / 8);
