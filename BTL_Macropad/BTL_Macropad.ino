@@ -40,12 +40,16 @@
 #include "setup_portal.h"
 #include "web_page_gz.h"   // the settings page (web_page.h), packed by tools/pack_page.py
 #include "btlvm.h"         // the BTL board pattern player (copied from btl-patterns/board)
+#if CONFIG_IDF_TARGET_ESP32
+#define STARTERS_FEW          // the classic ESP32 has little room left: the four small ones
+#endif
+#include "starters.h"      // the patterns a brand new pad starts with (made by btl-patterns/tools/make-starters.mjs)
 #include "updater.h"
 #include "shelly_find.h"     // Find Shelly devices (settings page)
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.49.8"
+#define FW_VERSION "1.50.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -891,6 +895,23 @@ bool storedIdOk(const String& id) {
   return true;
 }
 String storedPath(const String& id) { return "/p/" + id + ".btlp"; }
+// A brand new pad (or one that was erased) starts with a few patterns, so it can play something with no internet.
+// Only then: an update never adds them to a pad that is already in use, and one you remove stays removed.
+void addStarters() {
+  if (LittleFS.exists("/config.json") || LittleFS.exists("/p")) return;
+  setup_portal::Config w;
+  if (setup_portal::load(w)) return;             // Wi-Fi is saved: not new
+  LittleFS.mkdir("/p");
+  int n = 0;
+  for (int i = 0; i < starters::COUNT && i < STORED_MAX; i++) {
+    const starters::Starter& s = starters::ALL[i];
+    File f = LittleFS.open(storedPath(s.id), "w");
+    bool ok = f && f.write(s.data, s.len) == s.len;
+    if (f) f.close();
+    if (ok) n++; else LittleFS.remove(storedPath(s.id));
+  }
+  Serial.printf("New pad: added %d starter patterns\n", n);
+}
 void storedFree() {
   storedOn = false;
   if (padVm) { delete padVm; padVm = nullptr; }
@@ -2602,6 +2623,7 @@ void setup() {
   Serial.printf("\n%s %s on %s (%s)\n", FW_NAME, FW_VERSION, BOARD.name, devName.c_str());
 
   LittleFS.begin(true);                      // formats on first run
+  addStarters();                             // (before loadConfig, which writes the first settings file)
   loadConfig();
   if (conf.led >= 0) { pinMode(conf.led, OUTPUT); led(false); }
   setupInputs();

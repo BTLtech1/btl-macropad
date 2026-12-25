@@ -126,6 +126,8 @@ polarity before the cell goes in. Not tried on a real board yet (December 2026).
 
 The pad can keep up to 12 light patterns from the [BTL Patterns](https://btlstudios.org/patterns/) library and play them by itself: no page open, no internet.
 
+- **A new pad comes with eight:** Candle, Aurora, Amber Ember, Fireflies, Ocean Waves, Rainbow Comet, Rolling Wipe and BTL Hourglass (a classic ESP32 has less room: it gets Candle, Aurora, Fireflies and Ocean Waves). They go on once, the first time a blank or erased pad starts. An update never adds them to a pad you already use, and one you remove stays removed. (They're in `BTL_Macropad/starters.h`, made by `tools/make-starters.mjs` in BTL-Patterns.)
+- **The BOOT button (new ESP32-C3 and S3 pads):** press = lights on/off, press twice quickly = next stored pattern, hold = stop. It works before you've wired anything, and you can change it on the pad's page like any other key.
 - **Save one:** on a pattern's page on the website, press **Copy for my pad**, then paste it into the **Paste** box on your pad's page (quickest). Or press **Save to my pad**: your pad's page opens and stores it. With no internet where the pad is, download the pattern's **Board file (.btlp)** on the website first and load it on the pad's page (Patterns and toys, **Load a board file**).
 - **Play one:** press **Play** next to it on the pad's page, or give a key the action **Next stored pattern** to step through them from the pad.
 - It plays where the light toy plays (same light, same part of the strip). A key for another look, the toy, or Stop ends it.

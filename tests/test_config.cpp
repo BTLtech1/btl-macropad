@@ -19,11 +19,16 @@ int main() {
   char err[96];
   CHECK(validate(d, board("esp32"), err, sizeof err));
   Config c3; defaults(c3, "c3");
-  CHECK(c3.keyCount == 4 && c3.led == 8 && c3.ledInv);
+  CHECK(c3.keyCount == 5 && c3.led == 8 && c3.ledInv);
+  // the BOOT button works on a new C3 or S3 pad: lights on/off, two presses = next stored pattern
+  CHECK(c3.key[4].pin == 9 && c3.key[4].press.a == Act::AllToggle && clicksFor(c3, 4, 2) && clicksFor(c3, 4, 2)->act.a == Act::PatNext && maxClicksFor(c3, 0) == 1);
+  CHECK(d.clickCount == 0);                                // (not on the classic ESP32: a computer can pull that pin)
+  { char e2[96]; CHECK(validate(c3, board("c3"), e2, sizeof e2)); JsonDocument j; toJson(c3, j); Config r2; fromJson(j.as<JsonVariantConst>(), r2); CHECK(r2.keyCount == 5 && clicksFor(r2, 4, 2)); }
   CHECK(validate(c3, board("c3"), err, sizeof err));
   CHECK(!validate(d, board("c3"), err, sizeof err));   // ESP32 pins don't exist on C3
   Config s3d; defaults(s3d, "s3");                     // ESP32-S3: 2 dials + 9 keys on pins every S3 board has, no LED
-  CHECK(s3d.keyCount == 9 && s3d.led == -1 && strcmp(board("s3").id, "s3") == 0);
+  CHECK(s3d.key[9].pin == 0 && clicksFor(s3d, 9, 2) && clicksFor(s3d, 9, 2)->act.a == Act::PatNext);
+  CHECK(s3d.keyCount == 10 && s3d.led == -1 && strcmp(board("s3").id, "s3") == 0);
   CHECK(validate(s3d, board("s3"), err, sizeof err));
   CHECK(!validate(d, board("s3"), err, sizeof err));   // ESP32 DevKit pins like 32/33 aren't on S3 boards
 

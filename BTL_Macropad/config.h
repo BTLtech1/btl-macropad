@@ -499,6 +499,19 @@ inline void defaults(Config& c, const char* boardId) {
     c.key[i].press = makeAction(Act::Preset, i + 1);
     c.key[i].hold  = Action();                 // no hold action out of the box (add "Save current look to preset" yourself if wanted)
   }
+  // The board's own BOOT button, so a new pad does something before anything is wired: press = lights on/off,
+  // double press = next stored pattern, hold = stop. Not on the classic ESP32: its USB chip can pull that pin
+  // when a computer opens the port, which would look like a press.
+  if (c3 || s3) {
+    Key& k = c.key[c.keyCount];
+    k.pin = c3 ? 9 : 0;
+    copyStr(k.name, sizeof(k.name), "BOOT button");
+    k.press = makeAction(Act::AllToggle);
+    k.hold = makeAction(Act::ToyStop);
+    c.clicks[0].key = c.keyCount; c.clicks[0].n = 2; c.clicks[0].act = makeAction(Act::PatNext);
+    c.clickCount = 1;
+    c.keyCount++;
+  }
 }
 
 // ---------------- JSON ----------------

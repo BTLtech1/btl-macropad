@@ -127,7 +127,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 </table>
 <p><img src="wiring-esp32.png" alt="Wiring diagram for the ESP32 DevKit"></p>
 <p class="sub">ESP32-C3 SuperMini default: Dial 1 = 0 / 1 / push 3, Dial 2 = 4 / 5 / push 6, Keys 1-4 = 7, 10, 20, 21.</p>
-<p class="sub">ESP32-S3 default (SuperMini, DevKit and others): Dial 1 = 4 / 5 / push 6, Dial 2 = 7 / 8 / push 9, Keys 1-9 = 10 to 18. Safe pins are 1, 2, 4 to 18 and 21. On the <b>SuperMini</b>, 14 to 18 and 21 are small pads on the back. The <b>T-Energy</b> doesn't bring out 15 and 16, so Keys 6 and 7 go on 1 and 2 there. Avoid 0 (the BOOT button) and 3, and leave 19 and 20 alone: they are the USB socket.</p>
+<p class="sub">ESP32-S3 default (SuperMini, DevKit and others): Dial 1 = 4 / 5 / push 6, Dial 2 = 7 / 8 / push 9, Keys 1-9 = 10 to 18. Safe pins are 1, 2, 4 to 18 and 21. The board's <b>BOOT</b> button works too: press = lights on/off, twice quickly = next pattern, hold = stop. On the <b>SuperMini</b>, 14 to 18 and 21 are small pads on the back. The <b>T-Energy</b> doesn't bring out 15 and 16, so Keys 6 and 7 go on 1 and 2 there. Don't wire anything to 0 (BOOT is already on it) or 3, and leave 19 and 20 alone: they are the USB socket.</p>
 <h2>How many dials and keys fit</h2>
 <p>Each dial uses 3 pins and each key uses 1.</p>
 <table>

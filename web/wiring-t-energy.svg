@@ -140,7 +140,7 @@
 <text x="737" y="801" font-size="19" fill="#fff" text-anchor="middle" font-weight="700">Key 9</text>
 <circle cx="631" cy="831" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
 <text x="615" y="837" font-size="17" fill="#fff" text-anchor="end" font-weight="600">0</text>
-<text x="655" y="837" font-size="16" fill="#6b6b6b" text-anchor="start" font-weight="400">the BOT button (can be a key)</text>
+<text x="655" y="837" font-size="16" fill="#6b6b6b" text-anchor="start" font-weight="400">the BOT button (a key)</text>
 <circle cx="631" cy="868" r="8" fill="#e8c35a" stroke="#8a6d1c" stroke-width="2"/>
 <text x="615" y="874" font-size="17" fill="#fff" text-anchor="end" font-weight="600">8</text>
 <polyline points="640,868 697,868" fill="none" stroke="#8e3bc9" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>

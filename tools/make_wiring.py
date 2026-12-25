@@ -141,7 +141,7 @@ BOARDS = {
     "wiring-c3.svg": dict(title="BTL Macropad: ESP32-C3 SuperMini", sub="Chip side facing you, USB at the top. The numbers are printed on the board.",
         dials=dials(True), keys=keys("c3Keys"), left="5 6 7 8 9 10 20 21".split(), right="5V G 3.3 4 3 2 1 0".split(), gname="G",
         step=46, w=270, pad=44, usb="top", parts=[btn(-66, 74, "BOOT"), btn(6, 74, "RST"), chip(150, "ESP32-C3")],
-        notes={"8": "leave free: the blue LED", "9": "leave free: BOOT button", "2": "leave free: start-up pin", "5V": "not used", "3.3": "not used"},
+        notes={"8": "leave free: the blue LED", "9": "the BOOT button (a key)", "2": "leave free: start-up pin", "5V": "not used", "3.3": "not used"},
         tips=["Want more keys? Use one dial (up to 7 keys) or none (up to 10). Set the pins on the pad's page.", "This is how the pad is set up when new. Any pin can be changed on the pad's page."]),
     "wiring-s3-supermini.svg": dict(title="BTL Macropad: ESP32-S3 SuperMini", sub="Chip side facing you, USB at the top. The numbers are printed on the board.",
         dials=dials(False), keys=keys("s3Keys"), left="TX RX 1 2 3 4 5 6 7".split(), right="5V GND 3V3 13 12 11 10 9 8".split(), gname="GND",
@@ -153,7 +153,7 @@ BOARDS = {
         left="3V REST 37 35 36 45 48 47 21 14 13 12 11 G 10 9 46 NC 5V NC".split(), right="G 1 2 TXD RXD 42 G 4 5 6 7 17 18 0 8 41 40 39 38 NC".split(), gname="G",
         step=37, w=290, pad=200, foot=120, lower=44, usb="left",
         parts=[(-105, 18, 210, 150, "ESP32-S3", "#a9a9a9", INK), (-64, 520, 128, 60, "18650 battery|on the back", "#333", "#fff"), btn(-52, 1020, "RST"), btn(18, 1020, "BOT"), (90, 966, 48, 84, "ON||OFF", "#e9e9e9", INK)],
-        notes={"21": "free: good for a key", "0": "the BOT button (can be a key)", "5V": "not used"},
+        notes={"21": "free: good for a key", "0": "the BOT button (a key)", "5V": "not used"},
         tips=["First pick \"LILYGO T-Energy-S3\" as the board on the pad's page: it sets these pins and the battery level.", "Pins with nothing next to them aren't used by the pad. The battery reading (pin 3) is wired inside the board.", "Any of these three G pins works for ground. Put the battery in the right way round: match + and -."]),
 }
 
