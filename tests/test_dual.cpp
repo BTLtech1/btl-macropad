@@ -611,7 +611,7 @@ int main() {
       b.input(999); CHECK(b.target <= b.pongZone() + 0.01f); }
     // the computer returns most balls until a second player takes the far paddle; with a human who never swings it always scores
     { Toy a; a.begin(N); a.setSeed(11); a.setMode(Mode::Pong); int hits = 0, tries = 0;
-      for (int r = 0; r < 40; r++) { a.pongPause = 0; a.pongWin = 0; a.pongScore[0] = a.pongScore[1] = 0; a.pongX = 150; a.pongV = 120; a.pongAi = 0;
+      for (int r = 0; r < 40; r++) { a.pongPause = 0; a.pongWin = 0; a.pongScore[0] = a.pongScore[1] = 0; a.pongX = 150; a.pongV = 120; a.pongAi[1] = 0;
         bool done = false; for (int f = 0; f < 400 && !done; f++) { a.step(0.02f); if (a.pongV < 0) { hits++; done = true; } else if (a.pongScore[0]) done = true; }
         tries++; }
       printf("Pong computer returned %d of %d\n", hits, tries); CHECK(hits > tries * 0.6 && hits < tries);

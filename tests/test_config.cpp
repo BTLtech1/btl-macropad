@@ -43,7 +43,7 @@ int main() {
   CHECK(validate(bad, board("esp32"), err, sizeof err));
 
   // JSON round trip keeps everything
-  d.dial[0].rev = true; d.toyMode = 3; d.toyDual = false; d.toyFlip = true; copyStr(d.pagePass, sizeof d.pagePass, "pw");
+  d.dial[0].rev = true; d.toyMode = 3; d.toyDual = false; d.selfPlay = false; d.toyFlip = true; copyStr(d.pagePass, sizeof d.pagePass, "pw");
   d.lightCount = 2; copyStr(d.lights[0], 40, "192.168.1.148"); copyStr(d.lights[1], 40, "192.168.1.128");
   d.key[4].press = makeAction(Act::Url, 1, "http://192.168.1.50/relay/0?turn=toggle", "GET");
   d.key[5].press = makeAction(Act::Json, 1, "", "all", "{\"seg\":{\"col\":[[0,0,255]]}}");
@@ -53,8 +53,8 @@ int main() {
   CHECK(s.size() < 6000);
   JsonDocument doc2; CHECK(!deserializeJson(doc2, s));
   Config r; defaults(r, "esp32"); r.lightCount = 0; fromJson(doc2, r);
-  CHECK(r.dial[0].rev && r.toyMode == 3 && !r.toyDual && r.toyFlip && strcmp(r.pagePass, "pw") == 0);
-  { Config fresh; CHECK(fresh.toyDual && !fresh.toyFlip); }                     // on unless switched off
+  CHECK(r.dial[0].rev && r.toyMode == 3 && !r.toyDual && !r.selfPlay && r.toyFlip && strcmp(r.pagePass, "pw") == 0);
+  { Config fresh; CHECK(fresh.toyDual && fresh.selfPlay && !fresh.toyFlip); }                     // on unless switched off
   { // brightness dial's lowest level: 5 by default, saved, and clamped to 1-128 (0 would let the dial switch lights off)
     Config a; CHECK(a.briMin == 5);
     a.briMin = 40; JsonDocument j; toJson(a, j); Config b; fromJson(j, b); CHECK(b.briMin == 40);

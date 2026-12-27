@@ -49,7 +49,7 @@
 static_assert(cfg::TOY_MODES == (int)toy::Mode::Count, "config.h TOY_MODES must match toy::Mode::Count");
 
 #define FW_NAME    "BTL Macropad"
-#define FW_VERSION "1.50.0"
+#define FW_VERSION "1.51.0"
 #if CONFIG_IDF_TARGET_ESP32C3
   #define BOARD_ID  "c3"
   #define CHIP_NAME "ESP32-C3"
@@ -396,7 +396,10 @@ void loadConfig() {
   File f = LittleFS.open("/config.json", "r");
   if (f) {
     JsonDocument doc;
-    if (!deserializeJson(doc, f)) cfg::fromJson(doc, conf);
+    if (!deserializeJson(doc, f)) {
+      cfg::fromJson(doc, conf);
+      if (doc["selfPlay"].isNull()) conf.selfPlay = conf.batPin < 0;   // settings from before 1.51: on, except on a battery pad (a game that never ends drains it)
+    }
     f.close();
   }
   char err[96];
@@ -1147,6 +1150,7 @@ void runToy() {
   if (nowUs - lastFrameUs < 20000) return;   // ~50 fps
   float dt = (nowUs - lastFrameUs) / 1e6f;
   lastFrameUs = nowUs;
+  game.selfPlay = conf.selfPlay;
   game.step(dt);
   toy::render(game, frame, dt);
   sendFrame();
