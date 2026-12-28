@@ -150,9 +150,9 @@ body.touch .mrows,body.touch #mhint{display:none}#mtouch{display:none;margin-top
 <div id="patplayer" class="patplayer" hidden><div id="patnow"></div><div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button type="button" id="patgo" hidden>Play it</button><button type="button" id="patnext" hidden>Next</button><button type="button" id="patstop">Stop</button></div>
 <div class="sub" id="patnote" style="margin-top:6px">It plays where your light toy plays (same light, same part of the strip). The pattern runs in this page, so keep it open (on a phone, keep the screen on). The brightness dial still works; a key for another look stops it.</div></div>
 <div class="patplayer" id="patsaved"><b>On this pad</b>
-<div class="sub" style="margin-top:4px">Patterns saved here play from the pad itself: no page open, no internet. A new pad comes with a few. To add one, quickest: press <b>Copy for my pad</b> on the BTL Patterns website, then paste it into the box below. Or use <b>Save to my pad</b> there, or load a board file (.btlp) you downloaded. To step through them from the pad, give a key the action <b>Next stored pattern</b>.</div>
+<div class="sub" style="margin-top:4px">Patterns saved here play from the pad itself: no page open, no internet. A new pad comes with a few. To add one, quickest: press <b>Copy for my pad</b> on the BTL Patterns website, then paste it into the box below. Or use <b>Save to my pad</b> there, or load a board file (.btlp) you downloaded. <b>No internet where your lights are?</b> While you have it, star the patterns you like on the website, open Favourites there and press <b>One file for my pad</b>. Later, load that one file here: every pattern in it goes on. To step through them from the pad, give a key the action <b>Next stored pattern</b>.</div>
 <div id="patlist" style="margin-top:8px"></div>
-<div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><input type="text" id="patpaste" placeholder="Paste a pattern here (Ctrl+V)" style="flex:1 1 220px" autocomplete="off"><button type="button" class="sm" id="patfilebtn">Load a board file</button><input type="file" id="patfile" accept=".btlp" hidden><span class="sub" id="patsavemsg"></span></div></div>
+<div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><input type="text" id="patpaste" placeholder="Paste a pattern here (Ctrl+V)" style="flex:1 1 220px" autocomplete="off"><button type="button" class="sm" id="patfilebtn">Load a board file</button><input type="file" id="patfile" hidden><span class="sub" id="patsavemsg"></span></div><div id="patset" hidden style="margin-top:8px"></div></div>
 </section>
 
 <section><h2>Notepad</h2>
@@ -295,7 +295,32 @@ async function patStoreBytes(b){const msg=$("#patsavemsg");
     if(!/^[a-z0-9-]{1,48}$/.test(meta.id||""))throw new Error("The pattern has no proper name.");
     msg.textContent="Saving…";const r=await post("/api/patterns/save",{id:meta.id,file:patB64(b)});msg.textContent=r.ok?"Saved: "+(meta.name||meta.id)+(meta.flashing?" (⚠ it flashes)":""):"Couldn't save it: "+(r.err||"the pad said no")}
   catch(x){msg.textContent=x.message}loadStored()}
+// One file with several patterns (the website's One file for my pad): "BTLS", 1, how many, then each one's length
+// (two bytes, low first) and its board file. Saves them one after another. When they don't all fit it asks first:
+// only what fits, or take some off (the ones no key uses go first).
+function patSplit(b){const out=[];let at=6;if(b[4]!=1)throw new Error("This file is from a newer website: update the pad first.");
+  for(let i=0;i<b[5];i++){const n=b[at]|(b[at+1]<<8),f=b.subarray(at+2,at+2+n);if(n<8||f.length!=n)throw new Error("That file is damaged: download it again.");
+    const meta=JSON.parse(new TextDecoder().decode(f.subarray(7,7+(f[5]|(f[6]<<8)))));if(!/^[a-z0-9-]{1,48}$/.test(meta.id||""))throw new Error("A pattern in it has no proper name.");
+    out.push({id:meta.id,name:String(meta.name||meta.id).slice(0,48),flashing:!!meta.flashing,file:f});at+=2+n}
+  if(!out.length)throw new Error("There are no patterns in that file.");return out}
+async function patSet(b){const msg=$("#patsavemsg"),box=$("#patset");box.hidden=true;box.innerHTML="";
+  let L,d;try{L=patSplit(b);d=await api("/api/patterns")}catch(x){msg.textContent=x.message;return}
+  const isIn=id=>L.some(p=>p.id==id),has=id=>d.patterns.some(p=>p.id==id),over=d.patterns.length+L.filter(p=>!has(p.id)).length-d.max;
+  if(over<=0)return patSetGo(L,[]);
+  const keys=JSON.stringify(C&&C.keys||[]),used=id=>keys.includes('"s":'+JSON.stringify(id)),off=d.patterns.filter(p=>!isIn(p.id)).reverse().sort((a,c)=>used(a.id)-used(c.id)).slice(0,over);
+  let room=d.max-d.patterns.length;const fit=L.filter(p=>has(p.id)||room-->0);
+  const names=l=>l.map(p=>p.name+(used(p.id)?" (a key plays it)":"")).join(", "),go=(t,f)=>el("button",{type:"button",class:"sm",on:{click:()=>{box.hidden=true;f()}}},t);
+  msg.textContent="";box.append(el("div",{},"They don't all fit: a pad holds "+d.max+". To make room, "+(off.length==1?"this one comes":"these come")+" off the pad: "+names(off)+"."),
+    el("div",{class:"row",style:"justify-content:flex-start;gap:8px;margin-top:8px"},go("Take "+(off.length==1?"it":"them")+" off and save "+(L.length==1?L[0].name:"all "+L.length),()=>patSetGo(L,off)),fit.length?go("Only save the "+fit.length+" that fit"+(fit.length==1?"s":""),()=>patSetGo(fit,[])):"",go("Cancel",()=>{})));box.hidden=false}
+async function patSetGo(L,off){const msg=$("#patsavemsg"),bad=[],btn=$("#patfilebtn");let n=0;btn.disabled=true;
+  try{for(const p of off)await post("/api/patterns/delete",{id:p.id});
+    for(const p of L){msg.textContent="Saving "+(n+bad.length+1)+" of "+L.length+": "+p.name+"…";
+      try{const r=await post("/api/patterns/save",{id:p.id,file:patB64(p.file)});if(r.ok)n++;else bad.push(p.name+" ("+(r.err||"the pad said no")+")")}catch(x){bad.push(p.name+" ("+x.message+")")}}
+    const fl=L.filter(p=>p.flashing).map(p=>p.name);
+    msg.textContent="Saved "+n+" of "+L.length+"."+(bad.length?" Not saved: "+bad.join(", ")+".":"")+(fl.length?" ⚠ Flashing: "+fl.join(", ")+".":"")}
+  catch(x){msg.textContent=x.message}btn.disabled=false;loadStored()}
 $("#patfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  const top=new Uint8Array(await f.slice(0,4).arrayBuffer());if(String.fromCharCode(...top)=="BTLS"&&f.size<4e5){patSet(new Uint8Array(await f.arrayBuffer()));return}
   if(f.size>24576){$("#patsavemsg").textContent="That file is too big for a board pattern.";return}
   patStoreBytes(new Uint8Array(await f.arrayBuffer()))};
 $("#patpaste").addEventListener("input",e=>{const t=e.target.value.trim().replace(/^BTLP:/,"").replace(/\s+/g,"");if(t.length<16)return;e.target.value="";
