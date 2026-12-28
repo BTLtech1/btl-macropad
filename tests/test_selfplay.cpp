@@ -1,4 +1,4 @@
-// Self-play: Pong, Pinball, Breakout and Egg catch play themselves, and a turned dial takes over.
+// Self-play: every game plays itself, and a turned dial or a pressed key takes over.
 #include <cstdio>
 #include <cmath>
 #include <initializer_list>
@@ -51,6 +51,55 @@ int main() {
       while (t.pinLock > 0 || t.pinGrow > 0 || t.pinLaunch[0] > 0) t.step(0.02f);
       t.input(1); float was = t.target; int far = 0; for (int f = 0; f < 50 * 10; f++) { float p2 = t.target2; t.step(0.02f); far += t.target2 != p2; }
       CHECK(t.target == was && far > 3 && !t.bot(0) && t.bot(1)); }                                              // you against the computer
+    // The other ten: half an hour each. They go on by themselves, get somewhere, and don't always win
+    for (int g = (int)Mode::Drop; g < (int)Mode::Egg; g++) {
+      Mode m = (Mode)g; if (m == Mode::Breakout) continue;
+      { Toy o; o.begin(len); o.setSeed(3); o.setMode(m); run(o, 60); CHECK(o.canSelfPlay() && !o.bot(0)); bool stops = false; for (int f = 0; f < 50 * 10; f++) { o.step(0.02f); stops = stops || !o.moving(); } CHECK(stops); }   // off: it waits for you, then the toy ends
+      Toy t; t.selfPlay = true; t.begin(len); t.setSeed(11); t.setMode(m);
+      int ends = 0, wins = 0, best = 0; bool was = false, ok = true;
+      for (int f = 0; f < 50 * 1800; f++) {
+        t.step(0.02f);
+        int p = 0; bool e = false, w = false;
+        switch (m) {
+          case Mode::Drop: p = t.dropScore; e = t.dropOver > 0; break;
+          case Mode::Stacker: p = t.stkLevel; e = t.stkEnd > 0; w = t.stkWon; break;
+          case Mode::Simon: p = t.simLen; e = t.simState == 3 || t.simState == 4; w = t.simState == 4; break;
+          case Mode::Rhythm: p = t.rhyHits; e = t.rhyEnd > 0; w = t.rhyWon; break;
+          case Mode::Invaders: p = t.invWave; e = t.invEnd > 0; w = t.invWon; break;
+          case Mode::Missile: p = t.mcWave; e = t.mcEnd > 0; w = t.mcWon; break;
+          case Mode::Jump: p = t.jmpCleared; e = t.jmpEnd > 0; w = t.jmpWon; break;
+          case Mode::Tug: p = t.tugScore[0] + t.tugScore[1]; e = t.tugEnd > 0; w = t.tugWho == 0; break;
+          case Mode::Lander: p = t.lanScore; e = t.lanEnd > 0; w = t.lanWon; break;
+          case Mode::Kaboom: p = t.kbCaught; e = t.kbEnd > 0; w = t.kbWon; break;
+          default: break;
+        }
+        if (e && !was) { ends++; wins += w; }
+        was = e; if (p > best) best = p;
+        ok = ok && t.moving() && std::isfinite(t.pos) && t.pos >= -0.01f && t.pos <= len && t.mcAim[0] >= -0.01f && t.mcAim[0] <= len && !t.two;
+      }
+      CHECK(ok);
+      int least = m == Mode::Drop ? 3 : m == Mode::Stacker ? 9 : m == Mode::Simon ? 8 : m == Mode::Rhythm ? 50 : m == Mode::Invaders || m == Mode::Missile ? 3 : m == Mode::Tug ? 5 : 25;
+      if (len == 10 && m == Mode::Jump) continue;                       // (ten LEDs: too few for anyone to clear a barrel)
+      if (best < least) printf("toy %d: best %d\n", g, best);
+      CHECK(best >= least);
+      if (len >= 30 && len <= 300) { CHECK(ends > (m == Mode::Drop ? 0 : 3)); if (ends <= wins) printf("toy %d won all %d\n", g, ends); CHECK(wins < ends); }
+    }
+    // A key takes a game over at once, and 15 seconds later it's the computer's again
+    for (Mode m : {Mode::Stacker, Mode::Simon, Mode::Rhythm, Mode::Invaders, Mode::Jump, Mode::Lander}) {
+      Toy t; t.selfPlay = true; t.begin(len); t.setSeed(5); t.setMode(m); run(t, 10);
+      t.key(1); CHECK(!t.bot(0)); run(t, 14); CHECK(!t.bot(0)); run(t, 2); CHECK(t.bot(0) && t.bot(1));
+    }
+    { Toy t; t.selfPlay = true; t.begin(len); t.setSeed(5); t.setMode(Mode::Kaboom); run(t, 10);      // the bucket is yours: nothing else moves it
+      t.input(1); float was = t.target; run(t, 1); CHECK(t.target == was || t.kbEnd > 0); }
+    // Tug of war: you against the computer, on either side
+    { Toy t; t.selfPlay = true; t.begin(len); t.setSeed(5); t.setMode(Mode::Tug); run(t, 1.6f);
+      CHECK(t.tugPull[0] > 0 || t.tugPull[1] > 0);
+      t.input(1); run(t, 5); CHECK(t.tugPull[0] < 0.1f && !t.two);                                    // blue is yours, and you've stopped pulling
+      t.hands[0] = 99; t.input2(1); CHECK(t.two && t.bot(0) && !t.bot(1)); run(t, 16); CHECK(!t.two && t.bot(1)); }
+    // Missile command: a second player gets the right side, the computer keeps the left
+    { Toy t; t.selfPlay = true; t.begin(len); t.setSeed(5); t.setMode(Mode::Missile); t.input2(1); CHECK(t.two && t.bot(0));
+      bool left = true; for (int f = 0; f < 50 * 14; f++) { t.step(0.02f); left = left && t.mcAimTo[0] <= t.mcMid() + 0.01f; } CHECK(left);
+      t.key(1); CHECK(t.bot(0) && !t.bot(1)); t.key(0); CHECK(!t.bot(0)); run(t, 16); CHECK(t.bot(0) && t.bot(1) && !t.two); }
   }
   printf(fails ? "test_selfplay: %d FAILED\n" : "all self-play tests passed\n", fails);
   return fails != 0;

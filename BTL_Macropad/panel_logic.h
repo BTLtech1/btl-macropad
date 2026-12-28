@@ -368,7 +368,7 @@ struct Clicker {
 inline void deepenPixels(uint8_t* px, int n) {
   static uint8_t lut[256];
   static bool ready = false;
-  if (!ready) { for (int k = 0; k < 256; k++) lut[k] = (uint8_t)lround(255.0 * pow(k / 255.0, 2.2)); ready = true; }
+  if (!ready) { for (int k = 0; k < 256; k++) lut[k] = (uint8_t)(255.0f * powf(k / 255.0f, 2.2f) + 0.5f); ready = true; }
   for (int i = 0; i < n; i++) {
     uint8_t* c = px + i * 3;
     int m = c[0] > c[1] ? c[0] : c[1]; if (c[2] > m) m = c[2];

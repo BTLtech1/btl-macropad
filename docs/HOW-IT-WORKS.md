@@ -95,7 +95,7 @@ toy::render(game, frame, dt)  ──►  draws the strip into an RGB buffer
 - **State.** One `toy::Toy` object (`game`) holds everything: `pos`, `vel`, `target` for the main dot, plus arrays for sparks, particles and per-LED "heat" that different modes reuse.
 - **Modes.** `toy::Mode` lists them. Each mode has a branch in `input()`, usually its own `stepXxx()` function, and either its own `renderXxx()` or the shared dot-with-trail renderer at the end of `render()`.
 - **Trails.** The frame buffer is kept between frames. Most modes fade it a little each frame and draw on top, which is what makes trails.
-- **Self-play.** With `conf.selfPlay` on, `stepBot()` in `toy_logic.h` plays the games `canSelfPlay()` lists, using the same moves a dial makes. `hands[0]` and `hands[1]` count the seconds since each dial was turned: under 15 that part is a person's. Nothing may flash more than 3 times a second while it plays itself (BTL-Patterns' tests measure it).
+- **Self-play.** With `conf.selfPlay` on, `stepBot()` in `toy_logic.h` plays the games `canSelfPlay()` lists, using the same moves a dial or a key makes. `hands[0]` and `hands[1]` count the seconds since each dial was turned (a key counts as the first dial): under 15 that part is a person's. Nothing may flash more than 3 times a second while it plays itself (BTL-Patterns' tests measure it).
 - **Ending.** The toy stops 8 seconds after the last input, once `game.moving()` says everything is still. WLED then returns to its normal effect by itself, because each UDP packet carries a short timeout.
 
 ### Sending the picture
