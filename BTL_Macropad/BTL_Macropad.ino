@@ -31,6 +31,7 @@
 #include <ArduinoJson.h>
 #include "mbedtls/base64.h"
 #include "driver/gpio.h"
+#include "smaller.h"         // keeps unused library parts out of the firmware
 #include "panel_logic.h"
 #include "toy_logic.h"
 #include "music_link.h"
